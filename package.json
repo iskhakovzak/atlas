@@ -58,6 +58,8 @@
   },
   "type": "module",
   "overrides": {
-    "fflate": "0.7.5"
+    "satori": {
+      "fflate": "0.7.5"
+    }
   }
 }
