@@ -4,6 +4,7 @@
 - [ ] **dev-only moderate:** `eslint`/`eslint-config-next` (minimatch), `drizzle-kit` (`@esbuild-kit` → esbuild ≤0.24) — исправляются только мажорными версиями.
 - [ ] **`@next/next/no-location-assign-relative-destination`** выключено в `eslint.config.mjs`: 18 вызовов `window.location.assign` (выход, вход, слияние гостевой корзины, заказ по ссылке, оболочка приложения и др.) — разобрать, где можно `router.push`, и включить правило.
 - [ ] **`middleware.ts` → `proxy.ts`:** vinext/Next 16 предупреждают при сборке, что соглашение `middleware` устарело (`npx @next/codemod middleware-to-proxy`).
+- [ ] **Предупреждение React 19.3 в dev:** «Encountered a script tag while rendering React component» при переходе между страницами — встроенный `<script>` в `ViewMark` (`app/marketplace.tsx`) для первой отрисовки; на клиенте `dataset.view` и так ставит эффект, поведение прежнее, в прод-сборке сообщения нет. Можно рендерить скрипт только на сервере.
 - [ ] **`next/link`:** заметка 10.10.2026 о падении в vinext 1.0 beta — перепроверить на vinext 1.4 (`components/site-link.tsx`).
 - [ ] **Прод:** образ VPS не пересобирался; при деплое проверить по `deploy/vps/README.md` (ассеты, вход, импорт). В Docker ставятся и dev-зависимости (рантайм — `vinext`, он в `devDependencies`), поэтому `--omit=dev` не покрывает всё, что работает на сервере.
 
