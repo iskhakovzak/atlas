@@ -37,6 +37,12 @@ const securityHeaders = [
   { key: "Content-Security-Policy-Report-Only", value: contentSecurityPolicy },
 ];
 
+const publicAssetPaths = [
+  "/ocr/:path*", "/store-logos/:path*", "/store-marks/:path*", "/images/:path*",
+  "/robots.txt", "/llms.txt", "/manifest.webmanifest", "/favicon.ico", "/favicon.svg", "/apple-touch-icon.png",
+  "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og-image.png", "/og-image-en.png", "/og-image-uz.png",
+];
+
 const nextConfig: NextConfig = {
   // Metadata (title, canonical, hreflang, robots) goes into <head> for crawlers and link previews. Vinext streams it
   // into <body> for any user agent not on this list, and its default list leaves out Googlebot itself, so Google got
@@ -49,6 +55,11 @@ const nextConfig: NextConfig = {
     return [
       { source: "/", headers: securityHeaders },
       { source: "/:path*", headers: securityHeaders },
+      // Vinext 1.4 serves public/ files with Next.js's "public, max-age=0" (1.0 beta: max-age=3600), so the browser
+      // asked again for every store logo, photo and the 15 MB OCR engine on each reuse. These files are not gated
+      // by middleware and change only with a release, so they keep the hour (3 November 2026). push-sw.js and
+      // anything else in public/ keep the revalidating default.
+      ...publicAssetPaths.map((source) => ({ source, headers: [{ key: "Cache-Control", value: "public, max-age=3600" }] })),
     ];
   },
 };
