@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { combinedShipmentWeight, customsVersion, usdRates } from "./world.ts";
+import { purchaseOfferVersion } from "./legal-toc.ts";
 import {pickLocale} from './uz-cyrl.ts';
 import { isServedRegion } from "./addresses.ts";
 import type {Locale} from './i18n.ts';
@@ -958,6 +959,7 @@ const orderSchema = z.object({
   customsConsent: z
     .object({ version: z.string(), acceptedAt: amount })
     .optional(),
+  purchaseConsent: z.object({ version: z.string(), acceptedAt: amount, total: amount, payable: amount }).optional(),
   delivery: deliveryProfileSchema.optional(),
   deliveryProfileId: z.string().min(1).max(80).optional(),
   identity: identityProfileSchema.optional(),
@@ -1950,6 +1952,7 @@ export function checkoutCart(
   expectedCustomsDuty?: number,
   /** A promo code the server found valid for this checkout, and the discount the customer saw (lib/market/promo.ts). */
   promo?: { rule: AppliedPromo; expected: number },
+  purchaseConfirmation?: { version: string; payable: number },
 ): State {
   if (state.checkoutKeys.includes(key)) return state;
   if (!state.cart.length) throw Error("Корзина пуста.");
@@ -2019,6 +2022,12 @@ export function checkoutCart(
   const overStock = lines.find((i) => i.quantity > maxLineQuantity(i.product));
   if (overStock) throw Error(`В магазине осталось ${overStock.product.stockQuantity} шт. «${overStock.product.name}». Уменьшите количество.`);
   let available = useBalance ? Math.max(0, balanceOf(state)) : 0;
+  if (purchaseConfirmation) {
+    if (purchaseConfirmation.version !== purchaseOfferVersion)
+      throw codedError("err_99", "Условия выкупа обновились. Обновите страницу и проверьте их перед оформлением.");
+    if (purchaseConfirmation.payable !== Math.max(0, totalOf(cart) - available))
+      throw codedError("err_98", "Сумма к оплате изменилась. Проверьте итог и повторите оформление.");
+  }
   const selectedDelivery = deliveryProfileId ? state.deliveryProfiles.find((profile) => profile.id === deliveryProfileId) : undefined;
   if (deliveryProfileId && !selectedDelivery) throw Error("Выбранный получатель больше не сохранён. Обновите профиль.");
   const checkedDelivery = selectedDelivery
@@ -2089,6 +2098,7 @@ export function checkoutCart(
         updatedAt: now,
       },
       customsConsent: { version: customsVersion, acceptedAt: now },
+      ...(purchaseConfirmation ? { purchaseConsent: { version: purchaseOfferVersion, acceptedAt: now, total: i.quote.total, payable } } : {}),
       // Each option keeps its own note (owner, 7.10.2026): nothing is merged across sizes.
       ...(i.note ? { note: i.note } : {}),
       ...(customs ? { customs } : {}),

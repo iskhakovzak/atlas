@@ -30,6 +30,7 @@ import { CheckoutSignIn } from "./checkout-signin";
 import { shownVariant } from "./checkout-review";
 import { LazyProductSheet, preloadProductSheet } from "./product-sheet-lazy";
 import { catalogUrlKey } from "@/lib/market/catalog-query";
+import { purchaseOfferVersion } from "@/lib/market/legal-toc";
 import { useGuestCart, useGuestMerging } from "./use-guest-cart";
 
 /*
@@ -225,6 +226,7 @@ export function CheckoutView() {
       const sentDelivery = manual && onlyServedCity ? { ...delivery, region: onlyServedCity, city: onlyServedCity } : delivery;
       const ok = await act({
         type: "checkout", key, signature, useBalance, expectedCredit: credit, consentVersion: customsVersion,
+        purchaseConfirmation: { version: purchaseOfferVersion, payable },
         customsDuty: customsChoices.help ? duty : undefined,
         delivery: sentDelivery, deliveryProfileId: manual ? undefined : selected,
         identityProfileId: manual ? undefined : (state.identityProfiles ?? (state.identityProfile ? [state.identityProfile] : [])).find((identity) => identity.recipientProfileId === selected)?.documentId,
@@ -323,8 +325,11 @@ export function CheckoutView() {
   const canPay = signedIn && lines.length > 0 && !busyNow && !blocked && !customsBusy;
   const payLabel = (short = false) => paying === "order" ? t.checkout.pay.busy : paying === "pay" ? t.checkout.pay.paying : short ? t.checkout.pay.short : merging || (waitingGuest && signedIn) ? t.merge.moving : check === "running" ? t.checkout.check.running : t.checkout.pay.button(formatSum(signedIn ? payable : shownSums.total, locale));
 
+  const purchaseNotice = (id: string) => <p id={id} className="co-demo co-purchase-notice">
+    {t.checkout.purchase.before}<Link href="/terms#offer" target="_blank">{t.checkout.purchase.link}</Link>{t.checkout.purchase.after}
+  </p>;
   const payButton = (short = false) => signedIn
-    ? <button type="button" className="btn primary co-pay" disabled={!canPay} aria-busy={busyNow || undefined} onClick={() => void pay()}>{busyNow ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}<span>{payLabel(short)}</span></button>
+    ? <button type="button" className="btn primary co-pay" disabled={!canPay} aria-busy={busyNow || undefined} aria-describedby={short ? "co-purchase-mobile" : "co-purchase-desktop"} onClick={() => void pay()}>{busyNow ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}<span>{payLabel(short)}</span></button>
     : <a className="btn primary co-pay" href="#co-signin-title" onClick={(event) => { event.preventDefault(); const title = document.getElementById("co-signin-title"); title?.scrollIntoView({ block: "start", behavior: "smooth" }); title?.focus({ preventScroll: true }); }}><UserRound size={16} aria-hidden="true" /><span>{t.checkout.pay.signinFirst}</span></a>;
 
   // Until the account answers, the blocks keep their room unseen: a member's page no longer shows the guest's layout first
@@ -470,8 +475,8 @@ export function CheckoutView() {
         </div>}
         {signedIn && dutyDue <= 0 && <p className="co-hint">{cc.checkout.consentImplied.before}<Link href="/customs" target="_blank">{cc.checkout.consentImplied.link}</Link>{cc.checkout.consentImplied.after}</p>}
         {/* On a wide screen the button stands under the sum it pays (the aside stays in view); on a phone it is in the pinned bar. */}
-        <div className="co-summary-pay">{payButton()}</div>
-        <p className="co-demo">{t.checkout.pay.demo}</p>
+        <div className="co-summary-pay">{payButton()}{signedIn && purchaseNotice("co-purchase-desktop")}</div>
+        {!signedIn && <p className="co-demo">{t.checkout.pay.demo}</p>}
       </aside>
     </div>
 
@@ -481,6 +486,7 @@ export function CheckoutView() {
         <div className="co-paybar-sum"><span>{signedIn ? t.checkout.sum.total : t.checkout.sum.items(shownLines.reduce((sum, item) => sum + item.quantity, 0))}</span><strong>{!signedIn && "≈ "}<Money value={signedIn ? payable : shownSums.total} locale={locale} /></strong></div>
         {payButton(true)}
       </div>
+      {signedIn && purchaseNotice("co-purchase-mobile")}
     </div>
     <LazyProductSheet product={sheetProduct} variant={sheetVariant} onClose={() => setSheetProduct(null)} />
   </div>;

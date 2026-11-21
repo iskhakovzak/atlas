@@ -126,6 +126,8 @@ export const actionSchema = z.discriminatedUnion("type", [
     useBalance: z.boolean(),
     expectedCredit: amount,
     consentVersion: z.literal(customsVersion),
+    // Older demo clients omit this. Only a checkout that presents the draft offer sends it.
+    purchaseConfirmation: z.object({ version: z.string().trim().min(1).max(40), payable: amount }).optional(),
     delivery: deliveryProfileSchema.optional(),
     deliveryProfileId: z.string().min(1).max(80).optional(),
     identityProfileId: z.string().min(1).max(100).optional(),
@@ -437,6 +439,7 @@ export function applyAction(
         customs,
         a.customsDuty,
         promo,
+        a.purchaseConfirmation,
       );
     }
     case "payment-demo":

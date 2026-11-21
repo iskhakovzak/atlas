@@ -7,9 +7,10 @@ import {useMarket} from "@/lib/market/store";
 import type {Locale} from "@/lib/market/i18n";
 import {PageHeading} from "./market-ui";
 import {withCyrillic} from '@/lib/market/uz-cyrl';
+import {purchaseOfferVersion} from '@/lib/market/legal-toc';
 
 /** Edition date shared by every public legal page (/legal, /privacy, /terms). */
-export const legalEdition="03.11.2026";
+export const legalEdition=purchaseOfferVersion.split("-").reverse().join(".");
 const copy=/*@__PURE__*/withCyrillic({
  ru:{overline:"ЮРИДИЧЕСКИЕ ДОКУМЕНТЫ",title:"Правила работы Atlas.",description:"Atlas действует как посредник по выкупу и логистический агент. Здесь собраны условия сервиса, комиссии, обработка данных и возвраты.",draft:"Проект до заполнения реквизитов и проверки юристом",language:"Основная проектная редакция документов подготовлена на русском языке. Узбекская и английская юридические версии должны быть сверены после утверждения текста.",edition:"Редакция",
   nav:["Публичная оферта","Конфиденциальность","Паспортные данные","Оплата и возвраты"],navLabel:"Содержание документов",doc:(n:number)=>`Документ ${n}`,

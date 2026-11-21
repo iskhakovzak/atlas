@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToCart, blank, cancelOrder, cartSignature, checkoutCart, confirmDemoPayment, pendingBatchPayments, products } from '../lib/market/domain.ts';
+import { addToCart, blank, cancelOrder, cartSignature, checkoutCart, confirmDemoPayment, pendingBatchPayments, products, stateSchema, totalOf } from '../lib/market/domain.ts';
 import { actionSchema, applyAction } from '../lib/market/actions.ts';
 import { actionPermission } from '../lib/market/access.ts';
 import { groupOrders, groupStageText } from '../lib/market/order-groups.ts';
 import { customsVersion } from '../lib/market/world.ts';
+import { purchaseOfferVersion } from '../lib/market/legal-toc.ts';
 import { noticePanel } from '../lib/market/notice-panel.ts';
 import { renderHistory, renderNotification } from '../lib/market/history-copy.ts';
 
@@ -92,4 +93,46 @@ test('a cancelled line leaves the payment; a line paid on its own leaves the res
   const paid = act(state, { type: 'payment-demo-batch', batchId: 'batch-pay', amount: rest });
   assert.ok(paid.orders.filter((order) => !order.cancelled).every((order) => order.payment.status === 'paid'));
   assert.equal(paid.orders.find((order) => order.id === first.id).payment.status, state.orders.find((order) => order.id === first.id).payment.status);
+});
+
+function checkoutForConfirmation() {
+  const now = Date.now();
+  let cart = addToCart(blank(), nike, nike.variants[0], now);
+  cart = addToCart(cart, zara, zara.variants[0], now);
+  const payable = totalOf(cart.cart);
+  const action = {
+    type: 'checkout',
+    key: 'confirmed-purchase',
+    signature: cartSignature(cart.cart),
+    useBalance: false,
+    expectedCredit: 0,
+    consentVersion: customsVersion,
+    delivery: { recipient: 'Test Customer', phone: '+998901234567', city: 'Ташкент', region: 'Ташкент', address: 'Test street, 15', postalCode: '100000', comment: '' },
+    purchaseConfirmation: { version: purchaseOfferVersion, payable },
+  };
+  return { cart, action, now, payable };
+}
+
+test('checkout retains a dated purchase consent for the exact shares of one payment', () => {
+  const { cart, action, now, payable } = checkoutForConfirmation();
+  const checkedOut = act(cart, { ...action, purchaseConfirmation: { ...action.purchaseConfirmation, acceptedAt: 1 } });
+  const restored = stateSchema.parse(JSON.parse(JSON.stringify(checkedOut)));
+  assert.equal(restored.orders.length, 2);
+  assert.equal(restored.orders.reduce((sum, order) => sum + order.purchaseConsent.payable, 0), payable);
+  const acceptedAt = restored.orders[0].purchaseConsent.acceptedAt;
+  assert.ok(acceptedAt >= now && acceptedAt <= Date.now());
+  for (const order of restored.orders) {
+    assert.deepEqual(order.purchaseConsent, { version: purchaseOfferVersion, acceptedAt, total: order.quote.total, payable: order.payment.amount });
+  }
+  assert.equal(act(checkedOut, action), checkedOut);
+  assert.ok(stateSchema.parse(placed()).orders.every((order) => order.purchaseConsent === undefined));
+});
+
+test('checkout refuses changes to the confirmed price or terms before creating orders', () => {
+  const { cart, action, payable } = checkoutForConfirmation();
+  assert.throws(() => act(cart, { ...action, purchaseConfirmation: { version: purchaseOfferVersion, payable: payable - 1 } }), { code: 'err_98' });
+  assert.throws(() => act(cart, { ...action, purchaseConfirmation: { version: '2026-01-01', payable } }), { code: 'err_99' });
+  assert.equal(cart.orders.length, 0);
+  assert.equal(cart.checkoutKeys.length, 0);
+  assert.equal(cart.entries.length, 0);
 });

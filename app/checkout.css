@@ -164,6 +164,9 @@ html .co-block-head .text-button.co-aside { margin-left: auto; min-height: 44px;
 .co-pay { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--space-2); min-width: min(320px, 56vw); min-height: var(--h-lg); padding-inline: var(--space-6); border-radius: var(--r-control); font-size: var(--fs-16); font-weight: var(--fw-semibold); }
 .co-pay[aria-busy="true"] { cursor: progress; }
 .co-demo { margin: 0; color: var(--text-2); font-size: var(--fs-12); line-height: var(--lh-snug); }
+.co-purchase-notice { width: min(1120px, 100%); margin: var(--space-2) auto 0; }
+.co-purchase-notice a { color: var(--link); }
+html:has(main[data-view="checkout"] .co-paybar > .co-purchase-notice) { --co-purchase-space: 24px; }
 /* Wide screens: «Оплатить» stands under the sum in the aside (which stays in view), so the pinned bar is not needed. */
 .co-summary-pay .co-pay { width: 100%; min-width: 0; }
 
@@ -232,7 +235,7 @@ html .co-block-head .text-button.co-aside { margin-left: auto; min-height: 44px;
   .co-summary { position: static; max-height: none; overflow: visible; }
   .co-summary-pay { position: static; margin-block: 0; padding-block: 0; }
   .co-paybar { display: block; }
-  main.site-main[data-view="checkout"]:has(.co-paybar) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  main.site-main[data-view="checkout"]:has(.co-paybar) { padding-bottom: calc(96px + env(safe-area-inset-bottom) + var(--co-purchase-space, 0px)); }
 }
 
 /* ---------- Phones ---------- */
@@ -246,7 +249,7 @@ html .co-block-head .text-button.co-aside { margin-left: auto; min-height: 44px;
   /* The checkout is a focused step: the bottom navigation steps aside, so the pinned bar alone sits above the home indicator. */
   html:has(main[data-view="checkout"] .co-paybar) { --atlas-mobile-nav-clearance: 0px; }
   html:has(main[data-view="checkout"] .co-paybar) .mobile-nav { display: none !important; }
-  main.site-main[data-view="checkout"]:has(.co-paybar), body:has(.mobile-nav) main.site-main[data-view="checkout"]:has(.co-paybar) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  main.site-main[data-view="checkout"]:has(.co-paybar), body:has(.mobile-nav) main.site-main[data-view="checkout"]:has(.co-paybar) { padding-bottom: calc(96px + env(safe-area-inset-bottom) + var(--co-purchase-space, 0px)); }
   .co-head { margin-bottom: var(--space-4); }
   .co-head h1 { font-size: var(--fs-24); }
   .co-block, .co-summary { padding: var(--space-4); }
@@ -258,7 +261,7 @@ html .co-block-head .text-button.co-aside { margin-left: auto; min-height: 44px;
   /* The sum keeps its room: a long label («Войдите, чтобы оплатить», a large sum) wraps inside the button instead. */
   .co-paybar-sum { flex: 1 0 auto; }
   .co-paybar .co-pay { flex: 0 1 auto; min-width: 0; min-height: var(--h-md); padding-inline: var(--space-4); font-size: var(--fs-14); line-height: var(--lh-snug); text-align: center; }
-  html:has(main[data-view="checkout"]) { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  html:has(main[data-view="checkout"]) { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom) + var(--co-purchase-space, 0px)); }
   .guest-problems li { grid-template-columns: 48px minmax(0, 1fr) auto; }
   .guest-problems li .btn { grid-column: 2 / -1; justify-self: start; }
   .co-placed { padding: var(--space-6) var(--space-4); }
