@@ -101,6 +101,7 @@ import { calcCopy } from "@/lib/market/calc-copy";
 import { customsDutyAmount, usdText } from "./calc-summary";
 import { Money } from "./money";
 import { CustomerExtraCharge, ExtraChargeHistory, OperatorExtraCharges, insuranceShare } from "./order-extra-charges";
+import {launchCopy} from '@/lib/market/launch-copy';
 import { OperatorTelegramHint, TelegramSettingsRow } from "./telegram-notices-link";
 import { PushSettingsRow } from "./push-toggle";
 import { CustomerParcelClaim, OperatorParcelClaims } from "./parcel-claim";
@@ -1170,7 +1171,7 @@ function OrderGroupCard({ group, locale, pricing, busy, allowanceUsd, passports,
         {/* The balance part is said here, so "Итого" or a row's sum above the button never reads as a different bill. */}
         <p>{gc.payCovers(itemCount(group.orders.reduce((sum, order) => sum + (!order.cancelled && order.payment?.status === "pending" ? order.quantity : 0), 0), locale))}{group.payment.fromBalance ? ` ${gc.payBalance(formatSum(group.payment.fromBalance, locale))}` : ""}</p>
       </div>
-      <button type="button" className="btn primary" disabled={busy} onClick={() => onPay(group)}>{gc.payButton(formatSum(group.payment.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>
+      {group.batchId&&group.orders.some(order=>order.manualCheckout) ? <Link className="btn primary" href={'/cart/checkout?placed='+encodeURIComponent(group.batchId)}>{launchCopy[locale].proceed}<ArrowRight size={16} aria-hidden="true"/></Link> : <button type="button" className="btn primary" disabled={busy} onClick={() => onPay(group)}>{gc.payButton(formatSum(group.payment.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>}
     </div>}
     {group.stores.map((store) => {
       // Several lines of one store parcel (two colors, two models) share one block and one details panel (owner, 11 October 2026).
@@ -1943,10 +1944,18 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 <div>
                    <h3>{o.payment.status === "pending" ? (o.cancelled ? ow.cancelled : ow.paymentWaiting) : o.payment.status === "paid" ? ow.paymentPaid : ow.paymentRefunded}</h3>
                    <p>{ow.paymentLine} {o.payment.id} · {money(o.payment.amount)}.</p>
-                   <strong>{o.payment.status === "pending" ? ow.noCharge : ow.providerPassed}</strong>
+                   <strong>{o.manualCheckout ? launchCopy[locale].payment : o.payment.status === "pending" ? ow.noCharge : ow.providerPassed}</strong>
                    {!operations&&managerChecks(o)&&<div className="payment-reserve-hint"><Clock3 size={16}/><div><b>{ow.managerChecking}</b><p>{storeReserveText([o], locale, pricing)}</p><small>{locale==='ru'?'Резерв — часть предварительного расчёта, это не отметка об оплате.':isUzbek(locale)?uzText(locale, 'Zaxira dastlabki hisobning bir qismi, bu to‘lov qaydi emas.'):'This reserve is part of the preliminary total, not a payment status.'}</small></div></div>}
                 </div>
-                {!operations && !o.cancelled && o.payment.status === "pending" && (
+                {operations&&o.manualCheckout&&o.batchId&&!o.cancelled&&o.payment.status==='pending'&&hasPermission(user,'finance.write')&&<button type="button" className="btn secondary" disabled={busy} onClick={async()=>{
+                  if(!o.batchId||busy)return;
+                  const lines=orderAccount.get(o.id)?.state.orders.filter(order=>order.batchId===o.batchId&&!order.cancelled&&order.payment?.status==='pending')??[];
+                  const amount=lines.reduce((sum,order)=>sum+(order.payment?.amount??0),0);
+                  if(!lines.length||!window.confirm(ow.recordPayment+' · '+money(amount)+'?'))return;
+                  setBusy(true);
+                  try{if(await runOrderAction({type:'manual-payment-record',id:o.id,batchId:o.batchId,amount}))toast.success(ow.statusUpdated)}finally{setBusy(false)}
+                }}>{ow.recordPayment}</button>}
+                {!operations && !o.manualCheckout && !o.cancelled && o.payment.status === "pending" && (
                   <button className="btn primary" onClick={() => setConfirmation({ id: o.id, cancel: false, amount: o.payment!.amount, payment: true })}>
                      {ow.recordPayment} <ArrowRight size={16} />
                   </button>
@@ -2071,7 +2080,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 <ArrowRight size={16} />
               </button>
             )}
-            {operations && <OperatorExtraCharges order={o} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
+            {operations && <OperatorExtraCharges order={o} run={runOrderAction} locale={locale} canRecord={hasPermission(user,'finance.write')} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorParcelClaims order={o} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorOrderTools order={o} notifications={orderAccount.get(o.id)?.state.notifications.filter((item) => item.orderId === o.id) ?? []} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorOrderCommunication order={o} customerName={orderAccount.get(o.id)?.name ?? ""} customerEmail={orderAccount.get(o.id)?.id.replace(/^email:/, "") ?? ""} recipientAvailable={Boolean(orderAccount.get(o.id))} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}

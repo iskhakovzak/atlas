@@ -101,6 +101,7 @@ export async function createSession(signedIn:AuthUser){
  const user=await resolveAccount(signedIn),token=randomToken(32),now=Date.now();
  await db().prepare('INSERT INTO market_auth_sessions (id,user_id,method,email,display_name,contact,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)')
   .bind(await sha256Hex(token),user.userId,user.method,user.email||null,user.displayName,user.contact,now,now+SESSION_TTL_MS).run();
+ waitUntil(import('@/lib/market/customer-activity').then(({customerEvent})=>customerEvent(db(),user.userId,'sign-in',user.method,now)).catch(()=>undefined));
  return cookie(SESSION_COOKIE,token,SESSION_TTL_MS/1000);
 }
 
@@ -562,12 +563,12 @@ async function botApi(method:string,body:Record<string,unknown>){
  return data;
 }
 /** A Bot API call that never throws: Telegram's answer with its HTTP status (0 — network error or timeout). */
-async function botCall(method:string,body:Record<string,unknown>,timeoutMs=5000):Promise<{ok:boolean;status:number;description?:string;retryAfter?:number}>{
+async function botCall(method:string,body:Record<string,unknown>,timeoutMs=5000):Promise<{ok:boolean;status:number;description?:string;retryAfter?:number;messageId?:number}>{
  try{
   const response=await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
-  const data=await response.json().catch(()=>({})) as {ok?:boolean;description?:unknown;parameters?:{retry_after?:unknown}};
+  const data=await response.json().catch(()=>({})) as {ok?:boolean;description?:unknown;parameters?:{retry_after?:unknown};result?:{message_id?:number}};
   const retry=data.parameters?.retry_after;
-  return {ok:response.ok&&data.ok===true,status:response.status,...(typeof data.description==='string'?{description:data.description.slice(0,200)}:{}),...(typeof retry==='number'?{retryAfter:retry}:{})};
+  return {ok:response.ok&&data.ok===true,status:response.status,messageId:data.result?.message_id,...(typeof data.description==='string'?{description:data.description.slice(0,200)}:{}),...(typeof retry==='number'?{retryAfter:retry}:{})};
  }catch{return {ok:false,status:0}}
 }
 
@@ -613,11 +614,15 @@ export async function telegramAccountsOf(subject:string):Promise<string[]>{
  return ids;
 }
 /** One message (or chat action) to the Telegram "tg:<id>"; never throws, 5 seconds at most. */
-export async function sendTelegram(subject:string,payload:Record<string,unknown>,method:'sendMessage'|'sendChatAction'='sendMessage'):Promise<{ok:true}|{ok:false;failure:BotFailure}>{
+export async function sendTelegram(subject:string,payload:Record<string,unknown>,method:'sendMessage'|'sendChatAction'='sendMessage'):Promise<{ok:true;messageId?:number}|{ok:false;failure:BotFailure}>{
  if(!configured.telegram()||!/^tg:\d{1,20}$/.test(subject))return {ok:false,failure:{kind:'unavailable'}};
  const reply=await botCall(method,{...payload,chat_id:subject.slice(3)});
- return reply.ok?{ok:true}:{ok:false,failure:classifyBotFailure(reply)};
+ return reply.ok?{ok:true,messageId:reply.messageId}:{ok:false,failure:classifyBotFailure(reply)};
 }
+export async function answerTelegramCallback(callbackId:string,text:string){
+ return botCall('answerCallbackQuery',{callback_query_id:callbackId,text:text.slice(0,180)});
+}
+
 /** What the bot does with order-notice commands; the routes pass them in (lib/market/telegram-notices-server.ts). */
 export type TelegramNoticeHooks={
  /** /start notify, or plain /start (`plain`): true when it answered (a plain Start with nothing pending gets the usual welcome). */
@@ -684,10 +689,25 @@ async function sendWelcome(chatId:number,caption:string,replyMarkup:unknown,site
  }
 }
 
-export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks){
+export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks,commerce?:(raw:unknown)=>Promise<boolean>){
  if(!configured.telegram())throw new AuthError(503,'method_unavailable');
  if(!constantTimeEqual(request.headers.get('x-telegram-bot-api-secret-token')??'',await webhookSecret()))throw new AuthError(403,'forbidden_origin');
- const update=parseBotUpdate(await request.json().catch(()=>null));
+ // Telegram messages and file metadata are small; cap the body before JSON parsing.
+ const chunks:Uint8Array[]=[];
+ const reader=request.body?.getReader();
+ let bytes=0;
+ if(!reader)return;
+ try{
+  for(;;){
+   const {value,done}=await reader.read();if(done)break;
+   bytes+=value.byteLength;
+   if(bytes>64*1024){await reader.cancel();throw new AuthError(413,'invalid_body')}
+   chunks.push(value);
+  }
+ }finally{reader.releaseLock()}
+ const raw:unknown=await new Response(new Blob(chunks.map(chunk=>new Uint8Array(chunk)))).json().catch(()=>null);
+ if(commerce&&await commerce(raw))return;
+ const update=parseBotUpdate(raw);
  if(!update)return;
  // Order notices: /stop, /start notify and replies to the bot. Limits per person; past the reply limit, silence.
  if(update.kind==='stop'||update.kind==='notify'||update.kind==='text'){

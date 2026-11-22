@@ -1,5 +1,6 @@
 "use client";
 
+import {launchCopy} from '@/lib/market/launch-copy';
 import { productTitle, titleOf } from "@/lib/market/product-name";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "@/components/site-link";
@@ -657,7 +658,7 @@ export function CartView() {
           {lines.length > 0 && <PriceHold expiresAt={earliestExpiry} c={c} />}
           <button ref={setSummaryCta} type="button" className="btn primary basket-cta" disabled={verifying} aria-busy={verifying || selecting} aria-disabled={!lines.length || selecting || undefined} aria-describedby={!lines.length ? "basket-none-hint" : undefined} onClick={() => void openCheckout()}>{verifying ? <>{c.summary.verifying}<Loader2 size={18} className="spin" aria-hidden="true" /></> : selecting ? <>{s.saving}<Loader2 size={18} className="spin" aria-hidden="true" /></> : <>{s.checkoutN(count)}<ArrowRight size={18} aria-hidden="true" /></>}</button>
           {/* What the button leads to (14.10.2026): the recipient and the checks come first; nothing is paid without a yes. */}
-          {lines.length > 0 && <ul className="basket-assurance basket-cta-assurance"><li><ShieldCheck size={16} aria-hidden="true" />{c.summary.assurance}</li></ul>}
+          {lines.length > 0 && <ul className="basket-assurance basket-cta-assurance"><li><ShieldCheck size={16} aria-hidden="true" />{launchCopy[locale].price}</li></ul>}
           {!lines.length && <p id="basket-none-hint" className="basket-none-hint" role="status"><Info size={16} aria-hidden="true" />{s.noneSelected}</p>}
           {lines.length > 0 && laterCount > 0 && <p className="basket-later-note">{s.laterCount(laterCount)}</p>}
         </div>

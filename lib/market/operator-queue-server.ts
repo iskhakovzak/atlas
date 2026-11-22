@@ -26,7 +26,7 @@ export type QueueSummary={accountId:string;id:string;createdAt:number;order:Orde
 export async function queueSummaries(db:QueueDb):Promise<QueueSummary[]>{
  const [orders,accounts,credits]=await Promise.all([
   db.prepare(summarySql).all<SummaryRow>(),
-  db.prepare("SELECT user_id,name,json_extract(state,'$.communication.phone') AS phone FROM market_accounts").all<{user_id:string;name:string;phone:string|null}>(),
+  db.prepare("SELECT user_id,name,COALESCE(json_extract(state,'$.launchContact.phone'),json_extract(state,'$.communication.phone')) AS phone FROM market_accounts").all<{user_id:string;name:string;phone:string|null}>(),
   db.prepare("SELECT a.user_id AS account_id,json_extract(e.value,'$.orderId') AS order_id,SUM(json_extract(e.value,'$.amount')) AS credit FROM market_accounts a, json_each(a.state,'$.entries') e WHERE json_extract(e.value,'$.credit')='customer-credit' AND json_extract(e.value,'$.orderId') IS NOT NULL GROUP BY a.user_id,json_extract(e.value,'$.orderId')").all<{account_id:string;order_id:string;credit:number}>(),
  ]);
  const owners=new Map(accounts.results.map(row=>[row.user_id,row]));

@@ -11,6 +11,8 @@ import {addCustomerLinkDraft,readStoredCatalogDocument} from '@/lib/market/catal
 import {customerPromoUses,findPromo,reconcilePromoUses,returnPromoUses} from '@/lib/market/promo-store';
 import {customerState} from '@/lib/market/customer-state';
 import {promoReturnable,promoReturns,type PromoRule} from '@/lib/market/promo';
+import {needsContactPhone} from '@/lib/market/launch-contact';
+import {customerEvent, trackedCartEvent} from '@/lib/market/customer-activity';
 /**
  * The catalog's delivery record for a product link, read once per request and only when an action needs it.
  * Read-only: the bundled cards are merged in memory, nothing is written. Without the stored catalog
@@ -58,6 +60,8 @@ export async function POST(request:Request){try{
     promoCode?rateLimit(`${user.userId}:promo`,30,10*60_000).then(()=>readPromo(promoCode)).catch(error=>{if(error instanceof HttpError)throw error;console.error('Promo code read failed',error);return null}):undefined,
   ]);
   if(status==='blocked')throw new HttpError(403, 'err_11');
+  if(parsed.data.type==='checkout'&&needsContactPhone(user.method,current.state.launchContact?.phone))throw new HttpError(400,'err_100');
+  if(parsed.data.type==='manual-payment-record'||parsed.data.type==='manual-extra-record')throw new HttpError(403,'err_18');
   if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
   if(identityAction){
     if(identityAction.documentId&&!owned)throw new HttpError(404, 'err_13');
@@ -92,7 +96,7 @@ export async function POST(request:Request){try{
     const source=parsed.data.type==='cart-add'||parsed.data.type==='cart-add-many'
       ?withRecentImport(live,async(url,since)=>{const row=await database().prepare('SELECT payload,updated_at FROM market_import_cache WHERE url=? AND updated_at>?').bind(url,since).first<{payload:string;updated_at:number}>();return row?{payload:row.payload,updatedAt:row.updated_at}:undefined},now,recentCheckMs)
       :{fetchProduct:live,snapshotAt:undefined};
-    ({next,refusal,verifiedSource}=await prepareAction(current.state,action,{fetchProduct:source.fetchProduct,snapshotAt:source.snapshotAt,pricing,policy,operator:operator(user.email),now,recentCheckMs,editorialShipping:editorialShippingLookup(),promo}));
+    ({next,refusal,verifiedSource}=await prepareAction(current.state,action,{fetchProduct:source.fetchProduct,snapshotAt:source.snapshotAt,pricing,policy,operator:operator(user.email),now,recentCheckMs,editorialShipping:editorialShippingLookup(),promo,manualCheckout:true}));
   }catch(e){
     if(e instanceof HttpError)throw e;
     const coded=codedActionError(e);
@@ -113,6 +117,9 @@ export async function POST(request:Request){try{
   const returning=promoReturns(current.state,next);
   if(returning.length)await returnPromoUses(database(),user.userId,returning).catch(error=>console.error('Promo use return failed',error));
   if(refusal)return json({error:serverError(requestLocale(request),refusal),errorCode:refusal,state:customerState(next),revision:current.revision+1},409);
+  if(action.type==='checkout')deferBackground(import('@/lib/market/telegram-commerce-server').then(({flushLiveTelegram})=>flushLiveTelegram(request)),'Telegram checkout alert failed');
+  const event=trackedCartEvent(action.type);
+  if(event)deferBackground(customerEvent(database(),user.userId,event,null,Date.now()),'Customer activity write failed');
   const addedProduct=parsed.data.type==='cart-add'?parsed.data.product:parsed.data.type==='cart-add-many'?parsed.data.items[0].product:undefined;
   if(addedProduct?.sourceUrl&&verifiedSource){
     deferBackground(addCustomerLinkDraft(addedProduct,verifiedSource,user),'Customer catalog draft sync failed');

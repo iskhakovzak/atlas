@@ -6,6 +6,7 @@ import { isServedRegion } from "./addresses.ts";
 import type {Locale} from './i18n.ts';
 import { promoDiscount, promoErrors, promoKinds, type AppliedPromo } from "./promo.ts";
 import { buildCheckoutSnapshot, checkoutSnapshotSchema } from "./checkout-snapshot.ts";
+import { launchContactSchema } from "./launch-contact.ts";
 
 export const money = (n: number) =>
   new Intl.NumberFormat("ru-RU").format(n) + " сум";
@@ -957,6 +958,7 @@ const orderSchema = z.object({
   quantity: z.number().int().min(1).max(10).default(1),
   cancelled: z.boolean().default(false),
   batchId: z.string().optional(),
+  manualCheckout: z.literal(true).optional(),
   balanceUsed: amount.default(0),
   customsConsent: z
     .object({ version: z.string(), acceptedAt: amount })
@@ -1551,6 +1553,7 @@ export const stateSchema = z.object({
   cartRemoved: z.array(z.object({ at: amount, index: z.number().int().nonnegative(), item: cartSchema })).max(20).optional(),
   favorites: z.array(z.string()).default([]),
   checkoutKeys: z.array(z.string()).default([]),
+  launchContact: launchContactSchema.optional(),
   notifications: z.array(notificationSchema).default([]),
   deliveryProfile: deliveryProfileSchema.optional(),
   deliveryProfiles: z.array(savedDeliveryProfileSchema).default([]),
@@ -1960,6 +1963,7 @@ export function checkoutCart(
   /** A promo code the server found valid for this checkout, and the discount the customer saw (lib/market/promo.ts). */
   promo?: { rule: AppliedPromo; expected: number },
   purchaseConfirmation?: { version: string; payable: number },
+  manualCheckout = false,
 ): State {
   if (state.checkoutKeys.includes(key)) return state;
   if (!state.cart.length) throw Error("Корзина пуста.");
@@ -2092,6 +2096,7 @@ export function checkoutCart(
       cancelled: false,
       balanceUsed,
       batchId: key,
+      ...(manualCheckout ? { manualCheckout: true } : {}),
       delivery: checkedDelivery,
       deliveryProfileId: selectedDelivery?.id,
       identity: selectedIdentity,
@@ -2099,7 +2104,7 @@ export function checkoutCart(
       payment: {
         // One payment for the whole checkout: every line carries the same id with its own share.
         id: paymentId,
-        status: payable === 0 ? "paid" : "pending",
+        status: !manualCheckout && payable === 0 ? "paid" : "pending",
         method: payable === 0 ? "balance" : "payment-link",
         amount: payable,
         createdAt: now,
@@ -2117,8 +2122,8 @@ export function checkoutCart(
           text:
             "Заказ оформлен в Atlas. Сумма " +
             money(i.quote.total) +
-            (payable ? ". Ожидается подтверждение платёжного провайдера." : ". Учтено из внутреннего баланса Atlas."),
-          code: "checkout",
+            (manualCheckout ? ". Оператор уточнит сумму и способ оплаты." : payable ? ". Ожидается подтверждение платёжного провайдера." : ". Учтено из внутреннего баланса Atlas."),
+          code: manualCheckout ? "checkout-manual" : "checkout",
           params: { total: i.quote.total, fromBalance: payable ? 0 : 1 },
         },
         ...(i.quote.storeShippingHold
@@ -2197,6 +2202,7 @@ export function confirmDemoPayment(
 ): State {
   const o = getOrder(state, id);
   if (!o.payment || o.payment.status === "paid") return state;
+  if (o.manualCheckout) throw codedError("err_101", "По этой заявке оплату сверяет оператор Atlas в Telegram.");
   if (o.cancelled || o.payment.status !== "pending")
     throw Error("Оплата недоступна: платёжный провайдер не подключён.");
   const next = replace(state, {
@@ -2244,12 +2250,15 @@ export function confirmDemoBatchPayment(
   batchId: string,
   expectedAmount: number,
   now = Date.now(),
+  recordedByOperator = false,
 ): State {
   const lines = pendingBatchPayments(state, batchId);
   if (!lines.length) {
     if (!state.orders.some((order) => order.batchId === batchId)) throw Error("Заказ не найден.");
     return state;
   }
+  if (lines.some(order => Boolean(order.manualCheckout) !== recordedByOperator))
+    throw codedError("err_101", "По этой заявке оплату сверяет оператор Atlas в Telegram.");
   const total = lines.reduce((sum, order) => sum + order.payment!.amount, 0);
   if (total !== expectedAmount) throw Error("Сумма изменилась. Проверьте расчёт.");
   let next = state;
@@ -2260,29 +2269,29 @@ export function confirmDemoBatchPayment(
       payment: { ...o.payment!, status: "paid", updatedAt: now },
       history: [
         ...o.history,
-        { at: now, text: "Статус оплаты отмечен в Atlas. Платёжный провайдер не подтвердил списание.", code: "payment-recorded" },
+        { at: now, text: recordedByOperator ? "Оператор Atlas записал отметку об оплате." : "Статус оплаты отмечен в Atlas. Платёжный провайдер не подтвердил списание.", code: recordedByOperator ? "payment-manual-recorded" : "payment-recorded" },
       ],
     });
     next.entries = [
       ...next.entries,
       {
-        id: "demo-payment:" + o.id,
+        id: (recordedByOperator ? "manual-payment:" : "demo-payment:") + o.id,
         orderId: o.id,
         at: now,
         amount: o.payment!.amount,
-        debit: "demo-provider",
+        debit: recordedByOperator ? "operator-payment-record" : "demo-provider",
         credit: "order-funds",
-        description: "Статус оплаты записан в Atlas; провайдер не подключён",
+        description: recordedByOperator ? "Оператор записал отметку об оплате" : "Статус оплаты записан в Atlas; провайдер не подключён",
       },
     ];
   }
   return withPassportRequests(withNotification(
     next,
     "Статус оплаты обновлён в Atlas",
-    "Платёжный провайдер не подключён: списания и банковского подтверждения нет.",
+    recordedByOperator ? "Оператор Atlas записал отметку об оплате заказа." : "Платёжный провайдер не подключён: списания и банковского подтверждения нет.",
     lines[0].id,
     now,
-    { code: "payment-recorded" },
+    { code: recordedByOperator ? "payment-manual-recorded" : "payment-recorded" },
   ), lines.map((order) => order.id), now);
 }
 
@@ -2778,8 +2787,9 @@ export function cancelExtraCharge(state: State, id: string, chargeId: string, no
  * The customer pays an extra invoice. As with the order's payment, Atlas records the mark only: no provider is
  * connected and nothing is charged. The amount must be the one the customer saw.
  */
-export function payExtraCharge(state: State, id: string, chargeId: string, expectedAmount: number, now = Date.now()): State {
+export function payExtraCharge(state: State, id: string, chargeId: string, expectedAmount: number, now = Date.now(), recordedByOperator=false): State {
   const o = getOrder(state, id);
+  if(Boolean(o.manualCheckout)!==recordedByOperator)throw codedError('err_101','По этой заявке оплату сверяет оператор Atlas в Telegram.');
   const charge = (o.extraCharges ?? []).find((item) => item.id === chargeId);
   if (!charge) throw Error("Счёт на доплату не найден.");
   if (charge.status === "paid") return state;
@@ -2793,7 +2803,7 @@ export function payExtraCharge(state: State, id: string, chargeId: string, expec
   });
   next.entries = [
     ...state.entries,
-    { id: "extra-charge:" + charge.id, orderId: id, at: now, amount: charge.amount, debit: "demo-provider", credit: "order-funds", description: "Доплата по счёту оператора записана в Atlas; провайдер не подключён" },
+    { id: "extra-charge:" + charge.id, orderId: id, at: now, amount: charge.amount, debit: recordedByOperator ? "operator-payment-record" : "demo-provider", credit: "order-funds", description: recordedByOperator ? "Оператор записал отметку о доплате" : "Доплата по счёту оператора записана в Atlas; провайдер не подключён" },
   ];
   return withNotification(
     next,

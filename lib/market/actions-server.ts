@@ -100,6 +100,7 @@ export type PrepareDeps = {
   pricing: Pricing;
   policy: Policy;
   operator: boolean;
+  manualCheckout?: boolean;
   now: number;
   recentCheckMs: number;
   /** When a cart-add answer was fetched, if it is a stored one (withRecentImport); a live answer is checked at `now`. */
@@ -233,7 +234,7 @@ export async function prepareAction(state: State, action: Action, deps: PrepareD
       state = renewed;
     }
   }
-  let next = refusal ? state : applyAction(state, action, deps.operator, currentPricing, currentPolicy, { promo: deps.promo, now });
+  let next = refusal ? state : applyAction(state, action, deps.operator, currentPricing, currentPolicy, { promo: deps.promo, now, manualCheckout: deps.manualCheckout });
   if (mergedChange && action.type === 'cart-add') {
     // The line shows what moved («было $X, стало $Y»), as after a cart check (CartItem.priceChange).
     const change = mergedChange, product = action.product;

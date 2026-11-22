@@ -31,6 +31,7 @@ import { SafeDeleteButton } from "./safe-delete-button";
 import { ThemeToggle } from "./theme-control";
 import { RecipientForm } from "./recipient-form";
 import { SignInMethods } from "./sign-in-methods";
+import {LaunchContactForm} from './launch-contact-form';
 import { TelegramNoticesSetting, TelegramNudge } from "./telegram-notices";
 import { PushSettingsRow } from "./push-toggle";
 import { ProfileActionCard, ParcelCard } from "./profile-parcels";
@@ -445,6 +446,7 @@ export function SettingsView() {
       </div>
       <div className="pf-settings-col">
         <SignInMethods locale={lang} />
+        <LaunchContactForm />
         <SettingsCard c={c} locale={lang} state={state} ready={ready} act={act} refresh={refresh} onSignOut={signOut} onSupport={() => window.location.assign("/account?support=new#support")} />
       </div>
     </div>

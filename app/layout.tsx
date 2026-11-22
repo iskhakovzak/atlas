@@ -105,7 +105,7 @@ export default async function RootLayout({
       <body className="antialiased">
         <AmbientBackdrop />
         <AtlasThemeProvider>
-          <MarketProvider initialLocale={locale} initialPricing={pricing} initialSiteContent={siteContent} sessionHint={sessionHint}><PageLang requested={requested}>{children}</PageLang><ShellExtras /><StaleBuildReload /><NativeShell /><PressFeedback /></MarketProvider>
+          <MarketProvider initialLocale={locale} initialPricing={pricing} initialSiteContent={siteContent} sessionHint={sessionHint} telegramBot={env.TELEGRAM_BOT_TOKEN ? env.TELEGRAM_BOT_USERNAME : null}><PageLang requested={requested}>{children}</PageLang><ShellExtras /><StaleBuildReload /><NativeShell /><PressFeedback /></MarketProvider>
         </AtlasThemeProvider>
         <JsonLd data={siteGraph(locale, siteContent.contacts, siteContent.legal)} />
       </body>

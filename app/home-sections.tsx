@@ -1,6 +1,8 @@
 'use client';
 import {Suspense,lazy,useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {ArrowRight,ArrowUpRight,Check,ChevronDown,Link2,Loader2,ReceiptText,Scale,Search,SearchCheck,ShieldCheck} from 'lucide-react';
+import {launchCopy} from '@/lib/market/launch-copy';
+import {telegramHelpUrl} from '@/lib/market/telegram-commerce';
+import {ArrowRight,ArrowUpRight,Check,ChevronDown,Link2,Loader2,MessageCircle,ReceiptText,Scale,Search,SearchCheck,ShieldCheck} from 'lucide-react';
 import {useRouter} from 'next/navigation';
 import Link from '@/components/site-link';
 import {PasteButton} from '@/components/paste-button';
@@ -140,12 +142,14 @@ function HomeLinkForm(){
 const HomeResume=lazy(()=>loadChunk(()=>import('./home-resume')).then(module=>({default:module.HomeResume})));
 
 export function HomeHero(){
- const {status,ready,sessionHint,state}=useMarket();
- const {c}=useHomeCopy();
+ const {status,ready,sessionHint,state,telegramBot}=useMarket();
+ const {c,locale}=useHomeCopy();
+ const help=telegramHelpUrl(telegramBot,locale);
  return <section className="home-hero" aria-labelledby="home-title">
   <h1 id="home-title">{c.hero.title}</h1>
   <p className="home-hero-lead">{c.hero.lead}</p>
   <HomeLinkForm/>
+  {help&&<a className="btn secondary home-telegram-help" href={help}><MessageCircle size={20} aria-hidden="true"/>{launchCopy[locale].help}</a>}
   {/* A signed-in visitor (session cookie) keeps the card's place while the account loads, so the products below do not
       jump down when it arrives (mobile CLS, 26 October 2026). */}
   {/* Once the account is known, the place is kept only when there is a step to continue: an empty slot left a blank

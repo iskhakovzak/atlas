@@ -3,9 +3,10 @@ import {useEffect,useLayoutEffect,useRef,type ReactNode} from 'react';
 import {LockKeyhole,ShieldCheck} from 'lucide-react';
 import Link from '@/components/site-link';
 import {useMarket} from '@/lib/market/store';
-import {hasStaffAccess,signInPath,viewAccess} from '@/lib/market/access';
+import {adminViews,hasStaffAccess,memberViews,signInPath,viewAccess} from '@/lib/market/access';
 import {withCyrillic} from '@/lib/market/uz-cyrl';
 import {LoadingCards} from './market-ui';
+import {LaunchContactForm} from './launch-contact-form';
 
 const copy=/*@__PURE__*/withCyrillic({
  ru:{loading:'Проверяем вход…',back:'На главную',denied:'Этот раздел доступен сотрудникам Atlas',deniedHint:'В вашем аккаунте доступны покупки, заказы и личные документы.',roleDenied:'У вашей роли нет доступа к этому разделу',roleDeniedHint:'Доступ к разделам задаёт администратор во вкладке «Команда». Если раздел нужен для работы, попросите расширить роль.',retry:'Повторить',error:'Не удалось открыть кабинет',session:'Вход в Atlas'},
@@ -31,7 +32,10 @@ export function AccessView({view,children}:{view:string;children:ReactNode}){
  // Without a session cookie (sign-in is cookie-only) there is nothing to wait for, so it goes before /api/account answers.
  const toSignIn=access==='signin'||(access==='loading'&&!sessionHint);
  useEffect(()=>{if(toSignIn)window.location.replace(signInPath(window.location.pathname+window.location.search+window.location.hash))},[toSignIn]);
- if(access==='allow')return children;
+ if(access==='allow'){
+  if(user?.phoneRequired&&!state.launchContact?.phone&&(memberViews.has(view)||adminViews.has(view)||view==='checkout'))return <LaunchContactForm required/>;
+  return children;
+}
  // Page-shaped placeholders instead of a "checking your session" card; they only show if the answer takes a moment.
  if(access==='loading'||access==='signin')return view==='account'?<AccountSkeleton label={c.loading}/>:<div className="access-loading"><LoadingCards label={c.loading} rows={view==='cart'?2:view==='orders'?3:4} shape={view==='cart'?'basket':view==='orders'?'order':'list'}/></div>;
  // Only a failed session check or a role without access gets a card; a guest has already been sent to sign-in.

@@ -29,7 +29,7 @@ async function canProjectCheckoutSnapshot(db: ProjectionDb): Promise<boolean> {
  * ledger reads it). Two equal fingerprints give identical rows, so an unchanged order needs no write.
  */
 export function orderFingerprint(order:Order,entries:State['entries']){
- const payment=entries.find(entry=>entry.id==='demo-payment:'+order.id);
+ const payment=entries.find(entry=>entry.id==='demo-payment:'+order.id||entry.id==='manual-payment:'+order.id);
  return JSON.stringify(payment?[order,payment]:[order]);
 }
 

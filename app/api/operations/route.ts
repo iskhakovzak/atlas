@@ -44,6 +44,8 @@ import { telegramNoticesLive } from "@/lib/auth/server";
 import { purgePassportScans } from "@/lib/market/passport-scans-server";
 import { vitalsSummary } from "@/lib/market/telemetry-store";
 import { database } from "@/lib/market/server";
+import {customerActivity} from '@/lib/market/customer-activity';
+import {customerTelegramDialogs,orderRequest} from '@/lib/market/telegram-commerce-server';
 import { operatorQueue, operatorQueueCounts } from "@/lib/market/operator-queue-server";
 import { operatorQueueTabs, type OperatorQueueTab } from "@/lib/market/operator-queue";
 
@@ -124,11 +126,16 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
   }
   if(section==='customer'){
     const id=params.get('customer')??'';
-    const [account,status,notes]=await Promise.all([storedAccount(id),customerStatus(id),customerNotes(id)]);
+    const [account,status,notes,activity,dialogs]=await Promise.all([
+      storedAccount(id),customerStatus(id),customerNotes(id),customerActivity(database(),id),
+      hasPermission(access,'support.reply')?customerTelegramDialogs(id):[],
+    ]);
     const orders=account.state.orders.map(order=>({id:order.id,status:order.status,cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,name:order.product.name,brand:order.product.brand,payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express'})).sort((a,b)=>b.createdAt-a.createdAt);
     const tickets=account.state.supportTickets.map(ticket=>({id:ticket.id,subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt,replies:ticket.replies.length})).sort((a,b)=>b.updatedAt-a.updatedAt);
     const recipients=(account.state.deliveryProfiles??[]).map(profile=>({recipient:profile.recipient,city:profile.city??'',phone:profile.phone??''}));
-    return json({customer:customerRow(account,status as 'active'|'review'|'blocked'),revision:account.revision,orders,tickets,notes,recipients,language:account.state.communication.language});
+    const cart=account.state.cart.map(line=>({id:line.id,name:line.product.name,brand:line.product.brand,variant:line.variant,quantity:line.quantity,total:line.quote.total,selected:line.selected!==false}));
+    const canDelete=operator(user.email)&&account.id!==user.userId&&account.id!=='email:'+user.email.trim().toLowerCase();
+    return json({customer:customerRow(account,status as 'active'|'review'|'blocked'),revision:account.revision,orders,tickets,notes,recipients,cart,activity,dialogs,canDelete,telegramUsername:account.state.launchContact?.telegramUsername,language:account.state.communication.language});
   }
   if(section==='investor'){
     // The investor showcase: an anonymised snapshot (customers are c1, c2, …; no emails). `?investor=csv` exports the report for the chosen period and filters.
@@ -278,6 +285,13 @@ export async function POST(request: Request) {
     if (!operatorActionTypes.includes(parsedAction.data.type)) throw new HttpError(403, 'err_18');
     if (!canPerformAction(access, parsedAction.data.type)) throw new HttpError(403, 'err_50');
     const current = await storedAccount(payload.data.accountId);
+    const manual=parsedAction.data.type==='manual-payment-record'||parsedAction.data.type==='manual-extra-record'?parsedAction.data:null;
+    if(manual){
+      const order=current.state.orders.find(item=>item.id===manual.id);
+      if(!order?.manualCheckout||!order.batchId||(manual.type==='manual-payment-record'&&order.batchId!==manual.batchId))throw new HttpError(404,'err_6');
+      const review=await orderRequest(current.id,order.batchId);
+      if(!review?.confirmed_at)throw new HttpError(409,'err_101');
+    }
     if (current.revision !== payload.data.revision) {
       const locale=requestLocale(request);
       return json(

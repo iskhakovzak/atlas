@@ -7,12 +7,12 @@ import { toast } from "@/lib/market/toast";
 import {localizedStatuses} from "@/lib/market/i18n";
 import {customerRow,searchCustomers,type CustomerRow} from "@/lib/market/admin-dashboard";
 import {useMarket} from "@/lib/market/store";
-import {pickLocale} from "@/lib/market/uz-cyrl";
+import {intlLocale,pickLocale,withCyrillic} from "@/lib/market/uz-cyrl";
 import {agoLocalized} from "@/lib/market/relative-time";
 import {Modal} from "./modal";
 import {customerStatusLabelsFor,dateOnly,dateTime,downloadCsv,getOperations,money,postOperations,type AdminData,type CustomerNote,type CustomerStatus} from "./admin-shared";
 
-type Card={customer:CustomerRow;revision:number;orders:Array<{id:string;status:number;cancelled:boolean;payable:number;createdAt:number;name:string;brand:string;payment:string|null;deliverySpeed:string}>;tickets:Array<{id:string;subject:string;status:string;updatedAt:number;replies:number}>;notes:CustomerNote[];recipients:Array<{recipient:string;city:string;phone:string}>;language:string};
+type Card={customer:CustomerRow;revision:number;canDelete:boolean;telegramUsername?:string;cart:Array<{id:string;name:string;brand:string;variant:string;quantity:number;total:number;selected:boolean}>;activity:Array<{id:string;kind:string;reference:string|null;at:number}>;dialogs:Array<{subject:string;name:string;username:string}>;orders:Array<{id:string;status:number;cancelled:boolean;payable:number;createdAt:number;name:string;brand:string;payment:string|null;deliverySpeed:string}>;tickets:Array<{id:string;subject:string;status:string;updatedAt:number;replies:number}>;notes:CustomerNote[];recipients:Array<{recipient:string;city:string;phone:string}>;language:string};
 type StatusFilter='all'|CustomerStatus|'cart';
 // Closing access or sending a customer for review asks first: both stop checkout (app/api/actions) and land in the log.
 const confirmCopy={
@@ -48,7 +48,13 @@ const customersCopy={
   notes:'Operator notes',noNotes:'No notes yet. Only staff see them, and each one is logged.',newNote:'New note',notePlaceholder:'What matters about the customer: agreements, delivery details…',saving:'Saving…',addNote:'Add note',noteSaved:'Note saved and logged.'},
 };
 
-export function AdminCustomers({data,busy,canBlock,onStatus,initialCustomer}:{data:AdminData;busy:boolean;canBlock:boolean;onStatus:(accountId:string,status:CustomerStatus)=>Promise<void>;initialCustomer?:string}){
+const cardCopy=withCyrillic({
+ ru:{cart:'Товары в корзине',emptyCart:'Корзина пуста.',later:'Отложено',activity:'Действия клиента',noActivity:'Событий пока нет.',telegram:'Переписка в Telegram',remove:'Удалить аккаунт',warning:'Профиль, корзина, сохранённые контакты и сессии будут удалены. Учётные записи по заказам сохранятся обезличенными.',balance:'Подтверждаю удаление оставшегося внутреннего баланса',cancel:'Отмена',removed:'Аккаунт удалён',failure:'Удалить аккаунт не удалось.',events:{'sign-in':'Вход','checkout':'Заявка сохранена','telegram-confirmed':'Подтвердил в Telegram','cart-add':'Добавил в корзину','cart-remove':'Убрал из корзины','cart-quantity':'Изменил количество','cart-check':'Сверил цены в корзине','contact-profile':'Сохранил контактные данные'} as Record<string,string>},
+ uz:{cart:'Savatdagi tovarlar',emptyCart:'Savat bo‘sh.',later:'Keyinga qoldirilgan',activity:'Mijoz harakatlari',noActivity:'Hozircha harakatlar yo‘q.',telegram:'Telegram yozishmalari',remove:'Hisobni o‘chirish',warning:'Profil, savat, kontaktlar va seanslar o‘chiriladi. Buyurtmalarning shaxssiz yozuvlari saqlanadi.',balance:'Ichki balans qoldig‘ini o‘chirishni tasdiqlayman',cancel:'Bekor qilish',removed:'Hisob o‘chirildi',failure:'Hisob o‘chirilmadi.',events:{'sign-in':'Kirish','checkout':'Ariza saqlandi','telegram-confirmed':'Telegramda tasdiqlandi','cart-add':'Savatga qo‘shdi','cart-remove':'Savatdan olib tashladi','cart-quantity':'Miqdorni o‘zgartirdi','cart-check':'Savat narxlarini tekshirdi','contact-profile':'Kontaktlarni saqladi'} as Record<string,string>},
+ en:{cart:'Items in basket',emptyCart:'The basket is empty.',later:'Saved for later',activity:'Customer activity',noActivity:'No activity yet.',telegram:'Telegram conversations',remove:'Delete account',warning:'This removes the profile, basket, saved contacts, and sessions. Anonymised order records are retained.',balance:'I confirm deletion of the remaining internal balance',cancel:'Cancel',removed:'Account deleted',failure:'Could not delete the account.',events:{'sign-in':'Signed in','checkout':'Saved a request','telegram-confirmed':'Confirmed in Telegram','cart-add':'Added to basket','cart-remove':'Removed from basket','cart-quantity':'Changed quantity','cart-check':'Checked basket prices','contact-profile':'Saved contact details'} as Record<string,string>},
+});
+
+export function AdminCustomers({data,busy,canBlock,onStatus,initialCustomer,onDeleted}:{data:AdminData;busy:boolean;canBlock:boolean;onStatus:(accountId:string,status:CustomerStatus)=>Promise<void>;initialCustomer?:string;onDeleted:()=>void|Promise<void>}){
  const {state}=useMarket(),lang=state.communication.language,k=pickLocale(confirmCopy,lang),t=pickLocale(customersCopy,lang),statusLabels=customerStatusLabelsFor(lang);
  const [query,setQuery]=useState(''),[statusFilter,setStatusFilter]=useState<StatusFilter>('all'),[open,setOpen]=useState<string|null>(initialCustomer??null);
  const rows=useMemo(()=>searchCustomers(data.accounts,query).map(account=>customerRow(account,data.customerStatuses[account.id]??'active')).filter(row=>statusFilter==='all'||(statusFilter==='cart'?row.cartLines>0&&row.orders===0:row.status===statusFilter)).sort((a,b)=>b.updatedAt-a.updatedAt),[data,query,statusFilter]);
@@ -82,7 +88,7 @@ export function AdminCustomers({data,busy,canBlock,onStatus,initialCustomer}:{da
    {!rows.length&&<tr><td colSpan={7} className="micro">{t.nobody}</td></tr>}
   </tbody></table></div>
   <p className="micro">{t.exportNote}</p>
-  <CustomerCard key={open??'none'} id={open} busy={busy} canBlock={canBlock} onClose={()=>setOpen(null)} onStatus={requestStatus} status={open?data.customerStatuses[open]??'active':'active'}/>
+  <CustomerCard key={open??'none'} id={open} busy={busy} canBlock={canBlock} onClose={()=>setOpen(null)} onStatus={requestStatus} onDeleted={()=>{setOpen(null);void onDeleted()}} status={open?data.customerStatuses[open]??'active':'active'}/>
   <Modal open={!!pendingStatus} onClose={()=>setPendingStatus(null)} title={pendingStatus?(pendingStatus.status==='blocked'?k.blocked(pendingStatus.name):k.review(pendingStatus.name)):''} description={pendingStatus?.status==='blocked'?k.blockedText:k.reviewText} locale={state.communication.language}>
    <div className="admin-confirm-actions">
     <button type="button" className="btn secondary" onClick={()=>setPendingStatus(null)}>{k.cancel}</button>
@@ -92,14 +98,26 @@ export function AdminCustomers({data,busy,canBlock,onStatus,initialCustomer}:{da
  </section>;
 }
 
-function CustomerCard({id,busy,canBlock,onClose,onStatus,status}:{id:string|null;busy:boolean;canBlock:boolean;onClose:()=>void;onStatus:(accountId:string,status:CustomerStatus)=>Promise<void>;status:CustomerStatus}){
+function CustomerCard({id,busy,canBlock,onClose,onStatus,onDeleted,status}:{id:string|null;busy:boolean;canBlock:boolean;onClose:()=>void;onStatus:(accountId:string,status:CustomerStatus)=>Promise<void>;onDeleted:()=>void;status:CustomerStatus}){
  const [card,setCard]=useState<Card|null>(null),[error,setError]=useState(''),[note,setNote]=useState(''),[saving,setSaving]=useState(false);
  const {state}=useMarket(),lang=state.communication.language,t=pickLocale(customersCopy,lang),statusLabels=customerStatusLabelsFor(lang),stages=localizedStatuses(lang),now=new Date().getTime();
  // The parent keys this component by `id`, so every card starts empty; the effect only runs the request.
  useEffect(()=>{if(!id)return;let cancelled=false;getOperations<Card>(`customer=${encodeURIComponent(id)}`).then(next=>{if(!cancelled)setCard(next)}).catch(failure=>{if(!cancelled)setError((failure as Error).message)});return()=>{cancelled=true}},[id]);
  async function addNote(){if(!id||!note.trim())return;setSaving(true);try{const next=await postOperations<{notes:CustomerNote[]}>({kind:'customer-note',accountId:id,text:note.trim()});setCard(current=>current?{...current,notes:next.notes}:current);setNote('');toast.success(t.noteSaved)}catch(failure){toast.error((failure as Error).message)}finally{setSaving(false)}}
- const customer=card?.customer;
- return <Modal open={!!id} onClose={onClose} title={customer?.name??t.cardFallback} description={customer?[customer.email,customer.phone].filter(Boolean).join(' · ')||customer.id:t.cardLoading} locale={lang}>
+ const customer=card?.customer, cardText=cardCopy[lang];
+ const [removing,setRemoving]=useState(false),[confirmed,setConfirmed]=useState(false),[acknowledged,setAcknowledged]=useState(false);
+ const exactTime=new Intl.DateTimeFormat(intlLocale(lang),{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'medium'});
+ async function remove(){
+  if(!customer||!card||!confirmed||removing)return;
+  setRemoving(true);
+  try{
+   const response=await fetch('/api/operations/customers/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({accountId:customer.id,revision:card.revision,confirm:true,acknowledgeBalance:acknowledged})});
+   const result=await response.json() as {deleted?:boolean;error?:string};
+   if(!response.ok||!result.deleted)throw new Error(result.error??cardText.failure);
+   toast.success(cardText.removed);onDeleted();
+  }catch(error){toast.error((error as Error).message)}finally{setRemoving(false)}
+ }
+ return <Modal className="atlas-customer-modal" open={!!id} onClose={removing?()=>{}:onClose} title={customer?.name??t.cardFallback} description={customer?[customer.email,customer.phone,card?.telegramUsername?'@'+card.telegramUsername:''].filter(Boolean).join(' · ')||customer.id:t.cardLoading} locale={lang}>
   {error&&<p className="notice error" role="alert">{error}</p>}
   {card&&customer&&<div className="admin-card">
    <div className="admin-card-facts">
@@ -107,13 +125,27 @@ function CustomerCard({id,busy,canBlock,onClose,onStatus,status}:{id:string|null
    </div>
    <label className="field admin-card-status"><span>{t.access}</span><select disabled={busy} value={status} onChange={event=>void onStatus(customer.id,event.target.value as CustomerStatus)}><option value="active">{statusLabels.active}</option><option value="review">{statusLabels.review}</option><option value="blocked" disabled={!canBlock}>{statusLabels.blocked}</option></select></label>
    {card.recipients.length>0&&<p className="micro">{t.recipients(card.recipients.map(item=>`${item.recipient}${item.city?` (${item.city})`:''}`).join(', '))}</p>}
+   <h3>{cardText.cart}</h3>
+   {card.cart.length?<ul className="admin-plain-list admin-customer-cart">{card.cart.map(line=><li key={line.id}>
+    <b>{line.brand} · {line.name}</b><span>{[line.variant,'×'+line.quantity,money(line.total,lang),!line.selected?cardText.later:''].filter(Boolean).join(' · ')}</span>
+   </li>)}</ul>:<p className="micro">{cardText.emptyCart}</p>}
    <h3>{t.orders}</h3>
-   {card.orders.length?<div className="admin-scroll"><table className="admin-grid"><thead><tr><th>{t.order}</th><th>{t.item}</th><th>{t.stage}</th><th className="num">{t.payable}</th><th>{t.payment}</th><th className="num">{t.created}</th></tr></thead><tbody>{card.orders.map(order=><tr key={order.id} className={order.cancelled?'muted':''}><td><Link href={`/operations#${encodeURIComponent(order.id)}`}>{order.id}</Link></td><td>{order.brand} · {order.name}</td><td>{order.cancelled?t.cancelled:stages[order.status]}</td><td className="num">{money(order.payable,lang)}</td><td>{order.payment?t.paymentLabels[order.payment]??order.payment:t.noRecord}</td><td className="num">{dateOnly(order.createdAt,lang)}</td></tr>)}</tbody></table></div>:<p className="micro">{t.noOrders}</p>}
+   {card.orders.length?<div className="admin-scroll"><table className="admin-grid"><thead><tr><th>{t.order}</th><th>{t.item}</th><th>{t.stage}</th><th className="num">{t.payable}</th><th>{t.payment}</th><th className="num">{t.created}</th></tr></thead><tbody>{card.orders.map(order=><tr key={order.id} className={order.cancelled?'muted':''}><td><Link href={`/operations#${encodeURIComponent(order.id)}`}>{order.id}</Link></td><td>{order.brand} · {order.name}</td><td>{order.cancelled?t.cancelled:stages[order.status]}</td><td className="num">{money(order.payable,lang)}</td><td>{order.payment?t.paymentLabels[order.payment]??order.payment:t.noRecord}</td><td className="num"><time dateTime={new Date(order.createdAt).toISOString()}>{exactTime.format(order.createdAt)}</time></td></tr>)}</tbody></table></div>:<p className="micro">{t.noOrders}</p>}
+   {card.dialogs.length>0&&<><h3>{cardText.telegram}</h3><ul className="admin-plain-list">{card.dialogs.map(dialog=><li key={dialog.subject}><Link href={'/admin?tab=support&dialog='+encodeURIComponent(dialog.subject)}>{dialog.name||dialog.username||cardText.telegram}{dialog.username&&' · @'+dialog.username}</Link></li>)}</ul></>}
+   <h3>{cardText.activity}</h3>
+   {card.activity.length?<ol className="admin-plain-list admin-customer-activity">{card.activity.map(event=><li key={event.id}><b>{cardText.events[event.kind]??event.kind}{event.reference?.startsWith('AT-')&&<> · <Link href={'/operations#'+encodeURIComponent(event.reference)}>{event.reference}</Link></>}</b><time dateTime={new Date(event.at).toISOString()}>{exactTime.format(event.at)}</time></li>)}</ol>:<p className="micro">{cardText.noActivity}</p>}
    <h3>{t.tickets}</h3>
    {card.tickets.length?<ul className="admin-plain-list">{card.tickets.map(ticket=><li key={ticket.id}><b>{ticket.subject}</b><span>{t.ticketStatus[ticket.status]??ticket.status} · {t.messages(ticket.replies)} · {agoLocalized(ticket.updatedAt,lang,now)}</span></li>)}</ul>:<p className="micro">{t.noTickets}</p>}
    <h3><UserRound size={16} aria-hidden="true"/> {t.notes}</h3>
    <ul className="admin-plain-list admin-notes">{card.notes.map(item=><li key={item.id}><span>{item.text}</span><small>{item.authorEmail} · {dateTime(item.createdAt,lang)}</small></li>)}{!card.notes.length&&<li className="micro">{t.noNotes}</li>}</ul>
    <form className="admin-note-form" onSubmit={event=>{event.preventDefault();void addNote()}}><label className="field" htmlFor="customer-note"><span>{t.newNote}</span><textarea id="customer-note" rows={3} maxLength={1000} value={note} onChange={event=>setNote(event.target.value)} placeholder={t.notePlaceholder}/></label><button type="submit" className="btn primary" disabled={saving||!note.trim()}>{saving?t.saving:t.addNote}</button></form>
+   {canBlock&&card.canDelete&&<div className="admin-customer-delete">
+    {confirmed?<><p>{cardText.warning}</p>
+      {customer.balance>0&&<label className="admin-delete-ack"><input type="checkbox" checked={acknowledged} onChange={event=>setAcknowledged(event.target.checked)}/>{cardText.balance}</label>}
+      <div className="admin-confirm-actions"><button type="button" className="btn secondary" disabled={removing} onClick={()=>setConfirmed(false)}>{cardText.cancel}</button>
+      <button type="button" className="btn secondary admin-delete-button" disabled={removing||customer.balance>0&&!acknowledged} onClick={()=>void remove()}>{cardText.remove}</button></div>
+    </>:<button type="button" className="text-button admin-delete-button" onClick={()=>setConfirmed(true)}>{cardText.remove}</button>}
+   </div>}
   </div>}
  </Modal>;
 }

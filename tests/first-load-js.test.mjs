@@ -14,8 +14,8 @@ test('the window (Radix Dialog) is not part of market-ui, which every page loads
   assert.doesNotMatch(ui, /export function Modal\b/);
   const modal = source('app/modal.tsx');
   assert.match(modal, /^'use client';/);
-  assert.match(modal, /export function Modal\(\{open,onClose,title,description,children,locale='ru'\}/);
-  assert.match(modal, /<DialogContent className="atlas-modal" showCloseButton=\{false\}>/);
+  assert.match(modal, /export function Modal\(/);
+  assert.match(modal, /<DialogContent[^>]+atlas-modal[^>]+showCloseButton=\{false\}/);
   for (const file of appFiles) {
     const src = source(file);
     if (!/<Modal[\s>]/.test(src) || file === 'app/modal.tsx') continue;

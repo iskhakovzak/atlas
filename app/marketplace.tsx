@@ -9,6 +9,7 @@ import {money,balanceOf} from '@/lib/market/domain';
 import {useMarket} from '@/lib/market/store';
 import {loadChunk} from '@/lib/market/stale-build';
 import {AccessView} from './access-view';
+import {telegramHelpUrl,validBotName} from '@/lib/market/telegram-commerce';
 import {navCopy,routeTitle,ui,type Locale,type NavCopy} from '@/lib/market/i18n';
 import {useTheme} from 'next-themes';
 import {HeaderLanguage} from './header-language';
@@ -125,9 +126,9 @@ function HeaderSearch({nav}:{nav:NavCopy}){
  * with `crumbPath` (the page's own address) its BreadcrumbList names all three. */
 export default function Marketplace({view,children,crumb,crumbPath}:{view:string;children?:ReactNode;crumb?:string;crumbPath?:string}) {
  useKeyboardInset();
-  const {state,ready,status,error,user,refresh,setLocale,sessionHint,siteContent}=useMarket();
+  const {state,ready,status,error,user,refresh,setLocale,sessionHint,siteContent,telegramBot}=useMarket();
   const router=useRouter();
-  const supportBot=siteContent.contacts.telegramSupport;
+  const configuredSupport=validBotName(siteContent.contacts.telegramSupport);
   const {theme}=useTheme();
   const locale=state.communication.language as Locale,words=ui(locale),pageLang=usePageLang();
   const modalWords=marketplaceWords(locale);
@@ -135,6 +136,7 @@ export default function Marketplace({view,children,crumb,crumbPath}:{view:string
   const guestCart=useGuestCart().cart;
   const count=ready?state.cart.reduce((s,i)=>s+i.quantity,0):status==='guest'?guestUnits(guestCart):0,balance=balanceOf(state);
   const nav=navCopy[locale];
+  const supportUrl=telegramHelpUrl(telegramBot,locale)??(configuredSupport?'https://t.me/'+configuredSupport:null);
   // The notifications panel belongs to the page it was opened on: moving to another page closes it.
   const [noticesFor,setNoticesFor]=useState<string|null>(null);
   const noticesOpen=noticesFor===view,setNoticesOpen=(open:boolean)=>setNoticesFor(open?view:null);
@@ -215,8 +217,7 @@ export default function Marketplace({view,children,crumb,crumbPath}:{view:string
     {(user?.operator||!!user?.permissions?.length)&&<Link className="operator-entry shell-operator" href="/admin" aria-label={modalWords.manage}><Settings2 size={18} aria-hidden="true"/><span>{modalWords.manage}</span></Link>}
     <Link className="shell-icon shell-search-icon" href="/catalog" aria-label={nav.search} onClick={openSearch}><Search size={20} aria-hidden="true"/></Link>
     <HeaderLanguage locale={locale} label={nav.language} themeLabel={nav.theme} onChange={setLocale}/>
-    {/* Help in one tap, only once the owner has set the support bot (admin, «Контент сайта»). */}
-    {supportBot&&<a className="header-help shell-help" href={`https://t.me/${supportBot}`} target="_blank" rel="noopener noreferrer" aria-label={`${nav.help} — Telegram`}><MessageCircle size={18} aria-hidden="true"/><span>{nav.help}</span></a>}
+    {supportUrl&&<a className="header-help shell-help" href={supportUrl} target="_blank" rel="noopener noreferrer" aria-label={`${nav.help} — Telegram`}><MessageCircle size={18} aria-hidden="true"/><span>{nav.help}</span></a>}
     {member&&<NotificationsPanel open={noticesOpen} onOpenChange={setNoticesOpen} label={modalWords.notifications} active={view==='notifications'}/>}
     <Link aria-label={modalWords.favorites} href={favoritesHref} className={'shell-icon shell-wide'+(view==='favorites'?' active':'')}><Heart size={20} aria-hidden="true"/></Link>
     <Link href={cartHref} className={'shell-cart shell-wide'+(view==='cart'||view==='checkout'?' active':'')} aria-label={cartLabel}><ShoppingBag size={18} aria-hidden="true"/><span className="shell-cart-label">{words.cart}</span>{(known||status==='guest')&&shownCount>0&&<b>{shownCount}</b>}</Link>

@@ -15,6 +15,7 @@ import '../catalog-admin.css';
 import '../catalog-import.css';
 import '../admin-promo.css';
 import '../admin-wide.css';
+import '../admin-launch.css';
 import '../accounting.css';
 import '../admin-investor.css';
 import '../site-content-admin.css';

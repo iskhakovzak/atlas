@@ -105,6 +105,8 @@ export function resolveAccess(input: { email?: string | null; method?: string | 
  * Customer-only actions (cancel, approve-extra, checkout…) are never operator actions: `undefined`.
  */
 export const operatorActions: Record<string, { permission: Permission; roles?: readonly StaffRole[] }> = {
+  'manual-payment-record': { permission: 'finance.write' },
+  'manual-extra-record': { permission: 'finance.write' },
   'advance': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-store-shipping': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-customs-duty': { permission: 'operations.act', roles: ['procurement'] },

@@ -331,3 +331,7 @@ html[data-theme="dark"] .co-layout .co-summary { border-color: var(--line); back
 html[data-theme="dark"] .co-rcard { background: var(--surface); }
 html[data-theme="dark"] .co-rcard.selected { background: color-mix(in srgb, var(--brand) 12%, var(--surface)); }
 @media (prefers-reduced-motion: reduce) { .co-rcards ~ .co-form, .co-layout .co-promo-form { animation: none; } }
+
+.co-telegram { display: grid; gap: var(--space-3); justify-items: center; width: 100%; }
+.co-telegram p { margin: 0; max-width: 43ch; }
+.co-telegram-action { display: flex; width: min(100%, 22rem); justify-content: center; }

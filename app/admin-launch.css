@@ -1,0 +1,33 @@
+.atlas-customer-modal:not([data-side]) { width: min(calc(100% - 24px), 60rem); max-width: 60rem; }
+.atlas-customer-modal .admin-card { min-width: 0; }
+.admin-customer-cart li, .admin-customer-activity li { display: grid; gap: 4px 16px; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; overflow-wrap: anywhere; }
+.admin-customer-activity { max-height: 17rem; overflow-y: auto; }
+.admin-customer-activity time { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.admin-customer-delete { border-top: 1px solid var(--line); padding-top: var(--space-3); margin-top: var(--space-2); }
+.admin-delete-button { color: var(--danger, #a1261c); }
+.admin-delete-ack { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+.admin-telegram h2 { display: flex; gap: 8px; align-items: center; margin: 0; }
+.admin-telegram-grid { display: grid; grid-template-columns: minmax(14rem, .55fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r-card); }
+.admin-telegram-list { padding: var(--space-3); border-inline-end: 1px solid var(--line); min-width: 0; }
+.admin-telegram-list ul { list-style: none; display: grid; gap: 3px; max-height: 31rem; overflow-y: auto; padding: 0; margin: var(--space-2) 0 0; }
+.admin-telegram-list button { text-align: start; display: grid; width: 100%; min-height: 48px; padding: 8px 10px; border-radius: var(--r-control); overflow-wrap: anywhere; }
+.admin-telegram-list button[aria-pressed=true] { background: var(--hover); }
+.admin-telegram-late { font-size: var(--fs-13); color: var(--danger, #a1261c); }
+.admin-telegram-thread { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
+.admin-telegram-thread h3 { margin: 0; overflow-wrap: anywhere; }
+.admin-telegram-references, .admin-telegram-templates { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.admin-telegram-references a { display: inline-flex; gap: 5px; align-items: center; min-height: 36px; }
+.admin-telegram-messages { list-style: none; display: grid; justify-items: start; gap: var(--space-2); max-height: min(50vh, 31rem); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 0 0; margin: 0; }
+.admin-telegram-messages li { display: grid; gap: 5px; width: fit-content; max-width: 94%; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-control); }
+.admin-telegram-messages li[data-author=operator] { justify-self: end; background: var(--hover); }
+.admin-telegram-messages li div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--space-2); }
+.admin-telegram-messages p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.admin-telegram-messages time, .admin-telegram-messages small { color: var(--text-2); font-size: var(--fs-12); }
+.admin-telegram-thread form { display: grid; justify-items: start; gap: var(--space-2); }
+.admin-telegram-thread form .field { width: 100%; }
+@media (max-width: 720px) {
+  .admin-telegram-grid, .admin-customer-cart li, .admin-customer-activity li { grid-template-columns: 1fr; }
+  .admin-telegram-list { border-inline-end: 0; border-block-end: 1px solid var(--line); }
+  .admin-telegram-list ul { max-height: 13rem; }
+  .admin-telegram-thread { padding: var(--space-3); }
+}

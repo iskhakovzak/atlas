@@ -27,6 +27,8 @@ import { ProductImage } from "./market-ui";
 import { Money } from "./money";
 import { UzPhoneInput } from "./phone-input";
 import { CheckoutSignIn } from "./checkout-signin";
+import { OrderTelegramLink } from "./order-telegram-link";
+import { launchCopy } from "@/lib/market/launch-copy";
 import { shownVariant } from "./checkout-review";
 import { LazyProductSheet, preloadProductSheet } from "./product-sheet-lazy";
 import { catalogUrlKey } from "@/lib/market/catalog-query";
@@ -39,9 +41,7 @@ import { useGuestCart, useGuestMerging } from "./use-guest-cart";
  * when a duty applies) → Из чего сумма → Промокод → the pinned «Оплатить N сум». Every amount here is the server's
  * pricing (lib/market/domain.ts); the server checks the stores, the tariff, the customs duty, the promo code and the
  * balance again when the order is placed, and refuses with the new total rather than taking an old one.
- * Payment is simulated: «Оплатить» places the orders and marks them paid in Atlas (payment-demo-batch) while no payment
- * provider is connected; the screen says so and never claims a card was charged. The passport is asked for after
- * payment, on «Заказ принят».
+ * Atlas saves the requests before opening Telegram. The operator confirms the total and payment arrangements.
  */
 
 const emptyDelivery: DeliveryProfile = { recipient: "", phone: "", region: "Ташкент", city: "Ташкент", address: "", postalCode: "", comment: "" };
@@ -99,6 +99,7 @@ export function CheckoutView() {
   const merging = useGuestMerging();
   // «Заказ принят»: the checkout key in the address, so a reload shows the same screen.
   const [placed, setPlaced] = useState("");
+  const [openTelegramFor,setOpenTelegramFor]=useState('');
   useEffect(() => { const key = new URLSearchParams(window.location.search).get("placed"); if (key) queueMicrotask(() => setPlaced(key.slice(0, 80))); }, []);
 
   const lines = checkoutLines(state.cart);
@@ -133,7 +134,7 @@ export function CheckoutView() {
   const personName = (() => { const name = user?.name?.trim() ?? ""; return name && !name.includes("@") && !/^[+\d\s()-]+$/.test(name) ? name : ""; })();
   const manual = selected === "manual";
   const savedProfile = manual ? undefined : state.deliveryProfiles.find((profile) => profile.id === selected);
-  const delivery: DeliveryProfile = manual ? draft ?? { ...emptyDelivery, recipient: personName, phone: state.communication.phone } : savedProfile ?? emptyDelivery;
+  const delivery: DeliveryProfile = manual ? draft ?? { ...emptyDelivery, recipient: personName, phone: state.launchContact?.phone ?? state.communication.phone } : savedProfile ?? emptyDelivery;
   const setDelivery = (next: DeliveryProfile) => setDraft(next);
   const savedNeedsPostal = Boolean(savedProfile && !isPostalCode(savedProfile.postalCode));
   const [savedPostal, setSavedPostal] = useState("");
@@ -216,7 +217,7 @@ export function CheckoutView() {
   // ---- Оплатить
   const checkoutKey = useRef<{ signature: string; key: string } | null>(null);
   const placing = useRef(false);
-  const [paying, setPaying] = useState<"" | "order" | "pay">("");
+  const [paying, setPaying] = useState(false);
   const blocked = lines.some(blockingSourceIssue);
   async function pay() {
     if (placing.current || !ready || !lines.length || check === "running" || merging) return;
@@ -236,7 +237,7 @@ export function CheckoutView() {
     // The quote lives 15 minutes (lib/market/domain.ts): an older one is checked with the stores again first, so the
     // server never answers «Расчёт истёк» to a page that cannot renew it. The customer sees the new total, then pays.
     if (quoteExpired(lines)) { await recheck(); return; }
-    placing.current = true; setPaying("order");
+    placing.current = true; setPaying(true);
     try {
       const signature = cartSignature(state.cart);
       if (checkoutKey.current?.signature !== signature) checkoutKey.current = { signature, key: crypto.randomUUID() };
@@ -267,11 +268,10 @@ export function CheckoutView() {
         return;
       }
       checkoutKey.current = null;
-      setPaying("pay");
-      flushSync(() => setPlaced(key));
       window.history.replaceState(window.history.state, "", "/cart/checkout?placed=" + encodeURIComponent(key));
+      flushSync(() => {setOpenTelegramFor(key);setPlaced(key)});
       window.scrollTo({ top: 0, behavior: "instant" });
-    } finally { placing.current = false; setPaying(""); }
+    } finally { placing.current = false; setPaying(false); }
   }
   async function recheck() {
     if ((await runCheck()) === "done") toast.message(t.checkout.check.rechecked);
@@ -288,16 +288,7 @@ export function CheckoutView() {
       window.scrollTo({ top: 0, behavior: "instant" });
     });
   }, [state.orders, placed, paying]);
-  // Placed: the orders still waiting are marked paid at once — the demo stands in for the payment page (one mark per checkout).
   const placedOrders = placed ? state.orders.filter((order) => order.batchId === placed) : [];
-  const waitingPay = placedOrders.filter((order) => !order.cancelled && order.payment?.status === "pending");
-  const markStarted = useRef("");
-  useEffect(() => {
-    if (!ready || !placed || !waitingPay.length || markStarted.current === placed) return;
-    markStarted.current = placed;
-    const amount = waitingPay.reduce((sum, order) => sum + (order.payment?.amount ?? 0), 0);
-    queueMicrotask(() => void act({ type: "payment-demo-batch", batchId: placed, amount }, { queue: true }).then((ok) => { if (!ok) toast.error(serverError(locale, "err_10")); }));
-  }, [ready, placed, waitingPay, act, locale]);
 
   // Signed in on this page (a code, Telegram): focus moves to the next step, Получатель, instead of falling to the page.
   const signedInHere = useRef(false);
@@ -308,7 +299,7 @@ export function CheckoutView() {
     window.requestAnimationFrame(() => document.getElementById("co-recipient-title")?.focus());
   }, [status, ready]);
 
-  if (placed) return <PlacedView orders={placedOrders} loading={!ready && status !== "guest"} guest={status === "guest"} paying={waitingPay.length > 0} locale={locale} onSignedIn={() => void refresh()} />;
+  if (placed) return <PlacedView orders={placedOrders} loading={!ready && status !== "guest"} guest={status === "guest"} auto={openTelegramFor===placed} locale={locale} onSignedIn={() => void refresh()} />;
 
   // ---- An item tapped in the summary: its catalog card in the product sheet (the catalog is read on the first tap).
   function openItem(item: CartItem) {
@@ -345,15 +336,15 @@ export function CheckoutView() {
     </section>
   </div>;
 
-  const busyNow = paying !== "" || check === "running" || merging || waitingGuest && signedIn;
+  const busyNow = paying || check === "running" || merging || waitingGuest && signedIn;
   const canPay = signedIn && lines.length > 0 && !busyNow && !blocked && !customsBusy;
-  const payLabel = (short = false) => paying === "order" ? t.checkout.pay.busy : paying === "pay" ? t.checkout.pay.paying : short ? t.checkout.pay.short : merging || (waitingGuest && signedIn) ? t.merge.moving : check === "running" ? t.checkout.check.running : t.checkout.pay.button(formatSum(signedIn ? payable : shownSums.total, locale));
+  const payLabel = paying ? t.checkout.pay.busy : merging || (waitingGuest && signedIn) ? t.merge.moving : check === "running" ? t.checkout.check.running : launchCopy[locale].proceed;
 
   const purchaseNotice = (id: string) => <p id={id} className="co-demo co-purchase-notice">
     {t.checkout.purchase.before}<Link href="/terms#offer" target="_blank">{t.checkout.purchase.link}</Link>{t.checkout.purchase.after}
   </p>;
   const payButton = (short = false) => signedIn
-    ? <button type="button" className="btn primary co-pay" disabled={!canPay} aria-busy={busyNow || undefined} aria-describedby={short ? "co-purchase-mobile" : "co-purchase-desktop"} onClick={() => void pay()}>{busyNow ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}<span>{payLabel(short)}</span></button>
+    ? <button type="button" className="btn primary co-pay" disabled={!canPay} aria-busy={busyNow || undefined} aria-describedby={short ? "co-purchase-mobile" : "co-purchase-desktop"} onClick={() => void pay()}>{busyNow ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}<span>{payLabel}</span></button>
     : <a className="btn primary co-pay" href="#co-signin-title" onClick={(event) => { event.preventDefault(); const title = document.getElementById("co-signin-title"); title?.scrollIntoView({ block: "start", behavior: "smooth" }); title?.focus({ preventScroll: true }); }}><UserRound size={16} aria-hidden="true" /><span>{t.checkout.pay.signinFirst}</span></a>;
 
   // Until the account answers, the blocks keep their room unseen: a member's page no longer shows the guest's layout first
@@ -500,7 +491,7 @@ export function CheckoutView() {
         {signedIn && dutyDue <= 0 && <p className="co-hint">{cc.checkout.consentImplied.before}<Link href="/customs" target="_blank">{cc.checkout.consentImplied.link}</Link>{cc.checkout.consentImplied.after}</p>}
         {/* On a wide screen the button stands under the sum it pays (the aside stays in view); on a phone it is in the pinned bar. */}
         <div className="co-summary-pay">{payButton()}{signedIn && purchaseNotice("co-purchase-desktop")}</div>
-        {!signedIn && <p className="co-demo">{t.checkout.pay.demo}</p>}
+        <p className="co-hint">{launchCopy[locale].review}</p>
       </aside>
     </div>
 
@@ -516,11 +507,15 @@ export function CheckoutView() {
   </div>;
 }
 
-/** «Заказ принят»: the order numbers, the paid mark (demo), and the passport as the next step. */
-function PlacedView({ orders, loading, guest, paying, locale, onSignedIn }: { orders: Order[]; loading: boolean; guest: boolean; paying: boolean; locale: Locale; onSignedIn: () => void }) {
+/** The saved request survives leaving the browser or opening Telegram on another device. */
+function PlacedView({ orders, loading, guest, auto, locale, onSignedIn }: { orders: Order[]; loading: boolean; guest: boolean; auto: boolean; locale: Locale; onSignedIn: () => void }) {
   const { state } = useMarket();
   const t = checkoutCopy[locale].success;
+  const launch=launchCopy[locale];
   const first = orders[0];
+  const manual=orders.some(order=>order.manualCheckout);
+  const activeManual=orders.find(order=>order.manualCheckout&&!order.cancelled&&(order.payment?.status==='pending'||order.extraCharges?.some(charge=>charge.status==='pending')));
+  const title=manual?launch.saved:t.title;
   const recipientId = first?.deliveryProfileId;
   const identities = state.identityProfiles ?? (state.identityProfile ? [state.identityProfile] : []);
   const passportReady = Boolean(first?.identity || (recipientId && identities.some((identity) => identity.recipientProfileId === recipientId)));
@@ -529,26 +524,27 @@ function PlacedView({ orders, loading, guest, paying, locale, onSignedIn }: { or
   useEffect(() => {
     document.getElementById("co-placed-title")?.focus();
     const before = document.title;
-    document.title = t.title + " · Atlas";
+    document.title = title + " · Atlas";
     return () => { document.title = before; };
-  }, [t.title]);
+  }, [title]);
   return <div className="co-page co-placed-page">
     <section className="co-placed" aria-labelledby="co-placed-title">
       <svg className="co-placed-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" /><path d="M20 33.5l8 8 16-17" /></svg>
-      <h1 id="co-placed-title" tabIndex={-1}>{t.title}</h1>
+      <h1 id="co-placed-title" tabIndex={-1}>{title}</h1>
       {guest ? <div className="co-placed-signin"><p>{t.signin}</p><CheckoutSignIn locale={locale} onDone={onSignedIn} /></div>
-        : loading || !first ? <p className="co-hint"><Loader2 size={16} className="spin" aria-hidden="true" /></p> : <>
-        <p>{t.text(orders.length)}</p>
+        : loading ? <p className="co-hint"><Loader2 size={16} className="spin" aria-hidden="true" /></p> : !first ? <p>{launch.checkoutMissing}</p> : <>
+        {!manual&&paid&&<p>{t.text(orders.length)}</p>}
         <dl className="co-placed-facts">
           <div><dt>{t.numbers}</dt><dd>{orders.map((order) => <Link key={order.id} href={"/orders#" + encodeURIComponent(order.id)}>{order.id}</Link>)}</dd></div>
-          <div><dt>{t.total}</dt><dd><Money value={orders.reduce((sum, order) => sum + order.quote.total, 0)} locale={locale} />{paid ? <em className="co-paid"><CircleCheck size={14} aria-hidden="true" />{t.paid}</em> : paying ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}</dd></div>
+          <div><dt>{manual?launch.amount:t.total}</dt><dd><Money value={orders.reduce((sum, order) => sum + order.quote.total, 0)} locale={locale} />{paid && <em className="co-paid"><CircleCheck size={14} aria-hidden="true" />{t.paid}</em>}</dd></div>
         </dl>
-        <p className="co-demo">{t.demo}</p>
+        {activeManual?.batchId&&<OrderTelegramLink key={activeManual.batchId} batchId={activeManual.batchId} locale={locale} auto={auto}/>}
+        {!manual&&!paid&&<p className="co-hint">{launch.payment}</p>}
       </>}
       {/* Only the paid mark is announced when it arrives, not the whole screen again. */}
       <p className="sr-only" aria-live="polite">{paid ? t.paidNow : ""}</p>
     </section>
-    {first && <section className="co-passport" aria-labelledby="co-passport-title">
+    {first && paid && <section className="co-passport" aria-labelledby="co-passport-title">
       <IdCard size={22} aria-hidden="true" />
       <div>
         <h2 id="co-passport-title">{t.passportTitle}</h2>

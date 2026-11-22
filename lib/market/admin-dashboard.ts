@@ -177,7 +177,7 @@ export function customerRow(account: DashboardAccount, status: CustomerRow["stat
   const state = account.state, orders = state.orders.filter((order) => !order.cancelled);
   const firstOrder = state.orders.length ? Math.min(...state.orders.map((order) => order.createdAt)) : account.updatedAt;
   return {
-    id: account.id, name: account.name, email: state.communication.email || (account.id.startsWith("email:") ? account.id.slice(6) : ""), phone: state.communication.phone || state.deliveryProfile?.phone || "", locale: state.communication.language, status,
+    id: account.id, name: account.name, email: state.communication.email || (account.id.startsWith("email:") ? account.id.slice(6) : ""), phone: state.launchContact?.phone || state.communication.phone || state.deliveryProfile?.phone || "", locale: state.communication.language, status,
     orders: state.orders.length, activeOrders: orders.filter((order) => order.status < 5).length, payable: orders.reduce((sum, order) => sum + orderPayable(order), 0), balance: balanceOf(state),
     openTickets: state.supportTickets.filter((ticket) => ticket.status === "open").length, cartLines: state.cart.length, cartPriceChanges: state.cart.filter((item) => item.priceChange).length, createdAt: firstOrder, updatedAt: account.updatedAt,
   };

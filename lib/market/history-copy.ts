@@ -42,6 +42,16 @@ const historyCopy: Record<string, Copy> = {
     en: v => `Order placed in Atlas. Total ${v.sum('total')}.${v.has('fromBalance') ? ' Accounted for from the Atlas internal balance.' : ''}`,
   }),
   // The stored text keeps the provider note for operators and older clients; the customer reads the status only.
+  'checkout-manual': /*@__PURE__*/withCyrillic({
+    ru:()=>'Заявка сохранена. Оператор уточнит сумму и способ оплаты.',
+    uz:()=>'Ariza saqlandi. Operator summa va to‘lov usulini tekshiradi.',
+    en:()=>'Request saved. An operator will verify the total and payment arrangement.',
+  }),
+  'payment-manual-recorded': /*@__PURE__*/withCyrillic({
+    ru:()=>'Оператор Atlas записал отметку об оплате.',
+    uz:()=>'Atlas operatori to‘lov qaydini yozdi.',
+    en:()=>'The Atlas operator recorded a payment update.',
+  }),
   'payment-recorded': /*@__PURE__*/withCyrillic({
     ru: () => 'Оплата отмечена.',
     uz: () => 'To‘lov belgilandi.',
