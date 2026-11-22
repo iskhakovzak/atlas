@@ -66,9 +66,9 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
 
 export const commerceCopy = {
   ru:{
-    help:'Здравствуйте! Напишите ваш вопрос. Обычно оператор отвечает в течение 3 минут. Номер карты, коды из SMS и паспортные данные сюда отправлять не нужно.',
+    help:'Здравствуйте! Напишите ваш вопрос. Ориентир ответа оператора — до 3 минут. Номер карты, коды из SMS и паспортные данные сюда отправлять не нужно.',
     received:'Получили ваш вопрос. Ориентир ответа оператора — до 3 минут.',
-    order:'Заявка %s сохранена. Нажмите «Подтвердить заявку», чтобы оператор проверил итоговую сумму и сообщил способ оплаты. Обычно это занимает до 3 минут.',
+    order:'Заявка %s сохранена. Нажмите «Подтвердить заявку», чтобы оператор проверил итоговую сумму и сообщил способ оплаты. Ориентир ответа — до 3 минут.',
     confirmed:'Заявка %s подтверждена. Оператор сверит сумму и напишет, нужна ли предоплата или доступна оплата при получении. Ориентир — до 3 минут.',
     confirm:'Подтвердить заявку',
     expired:'Ссылка устарела или заявка недоступна для этого аккаунта. Откройте заказ на сайте Atlas и перейдите в Telegram снова.',
@@ -115,7 +115,7 @@ export const commerceCopy = {
 export function faqReply(text:string, lang:BotLocale) {
   const question=text.toLowerCase();
   const copy=commerceCopy[lang];
-  if (/доплач|доплат|точн.{0,8}(цен|сумм)|актуальн.{0,8}цен|цены? .{0,12}актуальн|price.*(accurate|final)|narx.*(aniq|yakuniy)/.test(question)) return copy.price;
+  if (/доплач|доплат|точн.{0,8}(цен|сумм)|актуальн.{0,8}цен|цен[аы][\s,]+.{0,12}(точн|актуальн)|price.*(accurate|final)|narx.*(aniq|yakuniy)/.test(question)) return copy.price;
   if (/как (можно )?оплат|оплата при получен|how (can i|to) pay|cash on delivery|qanday to[‘’']?la/.test(question)) return copy.pay;
   if (/срок.{0,12}достав|сколько.{0,8}(дней|ид[её]т)|how long.*deliver|yetkazish muddati/.test(question)) return copy.shipping;
   return null;

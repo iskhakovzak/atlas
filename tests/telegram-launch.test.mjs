@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {routeHarness} from './support/route-harness.mjs';
 import {addToCart,blank,cartSignature,checkoutCart,confirmDemoPayment,products,tariff} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
-import {parseCommerceUpdate} from '../lib/market/telegram-commerce.ts';
+import {commerceCopy, faqReply, parseCommerceUpdate} from '../lib/market/telegram-commerce.ts';
 
 const buyerId='email:buyer@atlas.test';
 const phone='+998901234567';
@@ -95,6 +95,8 @@ test('a Google checkout requires a phone, persists an unpaid request once, and h
   const profile=await card.json();
   assert.deepEqual(profile.activity.filter(event=>event.reference===order.id).map(event=>event.kind).sort(),['checkout','telegram-confirmed']);
   assert.equal(profile.dialogs[0].subject,'tg:555666');
+  assert.equal(profile.orders[0].variant,article.variants[0]);
+  assert.equal(profile.orders[0].quantity,1);
   await h.settle();
 });
 
@@ -130,6 +132,12 @@ test('support messages are deduplicated, stay visible to staff, and delivered re
   await post(tg(112200,{message_id:581,text:'Отвечаю из Telegram',reply_to_message:{message_id:alertId}}));
   await h.settle();
   assert.equal(sent.filter(body=>body.text==='Отвечаю из Telegram'&&body.chat_id==='555666').length,1);
+});
+
+test('the price FAQ answers the shopper’s question about price accuracy',()=>{
+  assert.equal(faqReply('Здравствуйте. Цены точные?','ru'),commerceCopy.ru.price);
+  assert.equal(faqReply('Цена актуальна?','ru'),commerceCopy.ru.price);
+  assert.equal(faqReply('Мой заказ едет?','ru'),null);
 });
 
 test('launch parser ignores group chats, foreign contacts, and the legacy login and notification commands',()=>{

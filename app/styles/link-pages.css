@@ -686,6 +686,7 @@ html[data-theme="dark"] .calc-customs header b.ok { color: var(--night-jade); }
 
 /* The cart beside the order button on the link-order page: count bumps when something is added. */
 .lo-cta-row { display: flex; align-items: stretch; gap: 10px; }
+.lo-page .pd-telegram-help { display: flex; justify-content: center; width: 100%; min-height: 46px; margin-top: var(--space-3); text-align: center; }
 .lo-cta-row > .basket-cta { flex: 1; min-width: 0; }
 .lo-cart-entry { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px; border: 1.5px solid var(--home-accent, var(--c-brand)); border-radius: var(--r-card); background: var(--home-surface, #fff); color: var(--home-accent, var(--c-brand)); font-size: 14px; font-weight: 700; text-decoration: none; }
 .lo-cart-entry b { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--r-pill); background: var(--home-accent, var(--c-brand)); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; animation: lo-cart-bump .45s ease-out; }

@@ -130,7 +130,7 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
       storedAccount(id),customerStatus(id),customerNotes(id),customerActivity(database(),id),
       hasPermission(access,'support.reply')?customerTelegramDialogs(id):[],
     ]);
-    const orders=account.state.orders.map(order=>({id:order.id,status:order.status,cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,name:order.product.name,brand:order.product.brand,payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express'})).sort((a,b)=>b.createdAt-a.createdAt);
+    const orders=account.state.orders.map(order=>({id:order.id,status:order.status,cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,name:order.product.name,brand:order.product.brand,variant:order.variant,quantity:order.quantity,payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express'})).sort((a,b)=>b.createdAt-a.createdAt);
     const tickets=account.state.supportTickets.map(ticket=>({id:ticket.id,subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt,replies:ticket.replies.length})).sort((a,b)=>b.updatedAt-a.updatedAt);
     const recipients=(account.state.deliveryProfiles??[]).map(profile=>({recipient:profile.recipient,city:profile.city??'',phone:profile.phone??''}));
     const cart=account.state.cart.map(line=>({id:line.id,name:line.product.name,brand:line.product.brand,variant:line.variant,quantity:line.quantity,total:line.quote.total,selected:line.selected!==false}));

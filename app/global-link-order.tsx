@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowRight, BadgeCheck, Check, CircleHelp, ClipboardPaste, ExternalLink, PencilLine, Heart, Info, Link2, Loader2, Lock, LogIn, Minus, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Star, X } from "lucide-react";
+import { AlertCircle, ArrowRight, BadgeCheck, Check, CircleHelp, ClipboardPaste, ExternalLink, PencilLine, Heart, Info, Link2, Loader2, Lock, LogIn, MessageCircle, Minus, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Star, X } from "lucide-react";
 import Link from "@/components/site-link";
 import { toast } from "@/lib/market/toast";
 import { showCartAdded } from "./cart-toast";
 import { popHeart } from "@/lib/market/heart-pop";
 import { useMarket } from "@/lib/market/store";
+import { launchCopy } from "@/lib/market/launch-copy";
+import { telegramHelpUrl } from "@/lib/market/telegram-commerce";
 import { signInPath } from "@/lib/market/access";
 import { catalogOrderVariants, type MerchantFind } from "@/lib/market/catalog";
 import { catalogLinkSeed, catalogLinkPrice, catalogLinkWeight } from "@/lib/market/link-order-context";
@@ -297,7 +299,7 @@ export function GlobalLinkOrder() {
  * `inSheet`: inside the catalog's bottom sheet or side panel (the total bar sticks to the sheet, not the window).
  */
 export function ProductOrder({ mode = "link", product, inSheet = false, chosenVariant }: { mode?: "link" | "catalog"; product?: MerchantFind; inSheet?: boolean; chosenVariant?: string } = {}) {
-  const { ready, status, error: accountError, user, refresh, pricing, state, act, lastActionError, catalogProducts, loadCatalog } = useMarket();
+  const { ready, status, error: accountError, user, refresh, pricing, state, act, lastActionError, catalogProducts, loadCatalog, telegramBot } = useMarket();
   // Delivery is chosen only in the cart; estimates follow its current speed.
   const [previewSpeed, setPreviewSpeed] = useState<"express" | "standard">(defaultDeliverySpeed);
   // The heart beside a catalog item's name: the same favourites as in the catalog.
@@ -309,6 +311,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     return () => { active = false; };
   }, [ready, cartSpeed]);
   const lang=state.communication.language;
+  const supportHref=telegramHelpUrl(telegramBot,lang);
   const freeFrom=`$${pricing.storeShippingFreeFromUsd??50}`;
   // The store-delivery hold from the tariff constant, never typed into the copy.
   const holdText=`$${unknownStoreShippingUsd}`;
@@ -1986,6 +1989,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
             {/* For a guest, right under the button it explains: the item goes to the cart by itself after sign-in. */}
             {isGuest && <p className="lo-guest"><LogIn size={16} aria-hidden="true" /><span>{canKeep ? lc.guest : lc.guestNoKeep}</span></p>}
             </section>}
+            {!checking && supportHref && <a className="btn secondary pd-telegram-help" href={supportHref} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden="true" />{launchCopy[lang].help}</a>}
           </div>
           {/* "О товаре" and "Доставка", stacked, no tabs: under the photos on wide screens, so neither column runs empty. */}
           <div className="pd-more">

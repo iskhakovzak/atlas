@@ -76,7 +76,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       title: 'Как это работает',
       steps: [
         { title: 'Вставьте ссылку', text: 'Скопируйте ссылку на товар в зарубежном магазине и вставьте её в поле выше — или выберите товар в каталоге Atlas.' },
-        { title: 'Проверьте счёт и оплатите', text: 'Выберите цвет и размер и проверьте итог в сумах: товар, «Сервис Atlas» и доставка — каждая своей строкой. Товар у магазина выкупим мы сами.' },
+        { title: 'Подтвердите заявку в Telegram', text: 'Выберите вариант, проверьте расчёт и укажите адрес. Atlas сохранит заявку, а оператор подтвердит итоговую сумму и сообщит способ оплаты в Telegram.' },
         { title: 'Получите в Ташкенте', text: 'Привезём посылку в Ташкент. Статус заказа виден в кабинете на каждом этапе.' },
       ],
       paymentsLabel: 'Способы оплаты', deliveryLabel: 'Доставка', courier: 'Курьерская доставка',
@@ -115,7 +115,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     trust: {
       title: 'Деньги и гарантии', ordersDone: 'заказов уже доставили',
       facts: ({ fee }) => [
-        { title: 'Цена сверяется дважды', text: 'Сверяем цену с магазином, когда вы добавляете товар в корзину, и ещё раз перед оформлением. Если она изменилась, сначала покажем новую сумму. Курс фиксируется при оплате.' },
+        { title: 'Проверяем цену перед оплатой', text: 'В корзине показан текущий расчёт с доставкой до Ташкента. Перед оплатой оператор сверит цену и наличие. Если итог изменится, вы увидите новую сумму и сможете её согласовать.' },
         { title: 'Сервис и доставка — раздельно', text: `«Сервис Atlas» в счёте — это комиссия Atlas ${fee} от цены товаров. Международная доставка по весу — своя строка: видно, за что вы платите.` },
         { title: 'Легче расчёта — вернём разницу', text: 'Склад взвесит посылку: если она легче расчёта — разницу вернём на баланс. Оплата сверх счёта — только с вашего согласия.' },
       ],
@@ -157,7 +157,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       title: 'Bu qanday ishlaydi',
       steps: [
         { title: 'Havolani qo‘ying', text: 'Xorijiy do‘kondagi tovar havolasini nusxalab, yuqoridagi maydonga qo‘ying — yoki Atlas katalogidan tanlang.' },
-        { title: 'Hisobni tekshirib, to‘lang', text: 'Rang va o‘lchamni tanlang, yakuniy narxni so‘mda tekshiring: tovar, «Atlas xizmati» va yetkazish — har biri alohida satrda. Tovarni do‘kondan o‘zimiz sotib olamiz.' },
+        { title: 'Arizani Telegramda tasdiqlang', text: 'Variantni tanlang, hisob-kitobni tekshiring va manzilni kiriting. Atlas arizani saqlaydi, operator esa jami summani tasdiqlaydi va to‘lov usulini Telegramda aytadi.' },
         { title: 'Toshkentda qabul qiling', text: 'Jo‘natmani Toshkentga olib kelamiz. Buyurtma holati har bir bosqichda kabinetda ko‘rinadi.' },
       ],
       paymentsLabel: 'To‘lov usullari', deliveryLabel: 'Yetkazib berish', courier: 'Kuryer orqali yetkazib berish',
@@ -196,7 +196,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     trust: {
       title: 'Pul va kafolatlar', ordersDone: 'ta buyurtma yetkazildi',
       facts: ({ fee }) => [
-        { title: 'Narx ikki marta tekshiriladi', text: 'Tovarni savatga qo‘shganingizda va rasmiylashtirishdan oldin yana narxni do‘kon bilan solishtiramiz. U o‘zgargan bo‘lsa, avval yangi summani ko‘rsatamiz. Kurs to‘lov paytida qayd etiladi.' },
+        { title: 'Narx to‘lovdan oldin tekshiriladi', text: 'Savatda Toshkentgacha yetkazish bilan joriy hisob-kitob ko‘rsatiladi. Operator to‘lovdan oldin narx va mavjudlikni tekshiradi. Jami o‘zgarsa, yangi summani ko‘rib, uni tasdiqlashingiz mumkin.' },
         { title: 'Xizmat va yetkazish — alohida', text: `Hisobdagi «Atlas xizmati» — bu Atlas komissiyasi, tovarlar narxining ${fee}. Vazn bo‘yicha xalqaro yetkazish — alohida satr: nima uchun to‘layotganingiz ko‘rinib turadi.` },
         { title: 'Yengil chiqsa — farqni qaytaramiz', text: 'Ombor jo‘natmani tortadi: hisobdan yengil chiqsa — farqni balansga qaytaramiz. Hisobdan ortiq to‘lov — faqat roziligingiz bilan.' },
       ],
@@ -238,7 +238,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       title: 'How it works',
       steps: [
         { title: 'Paste the link', text: 'Copy a product link from a store abroad and paste it into the field above — or pick an item in the Atlas catalog.' },
-        { title: 'Check the bill and pay', text: 'Pick the colour and size and check the total in soum: the item, the “Atlas service” and delivery, each on its own line. We buy the item from the store ourselves.' },
+        { title: 'Confirm your request in Telegram', text: 'Choose an option, review the estimate and enter your address. Atlas saves your request, and an operator confirms the total and tells you how to pay in Telegram.' },
         { title: 'Collect it in Tashkent', text: 'We bring the parcel to Tashkent. Your account shows the order status at every stage.' },
       ],
       paymentsLabel: 'Payment methods', deliveryLabel: 'Delivery', courier: 'Courier delivery',
@@ -277,7 +277,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     trust: {
       title: 'Money and guarantees', ordersDone: 'orders delivered',
       facts: ({ fee }) => [
-        { title: 'The price is checked twice', text: 'We check the price with the store when you add an item to the cart and again before checkout. If it has changed, we show you the new total first. The rate is fixed at payment.' },
+        { title: 'We verify the price before payment', text: 'Your basket shows the current estimate including delivery to Tashkent. An operator checks price and stock before payment. If the total changes, you can review and approve the new amount.' },
         { title: 'Service and delivery, apart', text: `The “Atlas service” line in the bill is the Atlas fee, ${fee} of the item price. International delivery by weight is a line of its own, so you see what you pay for.` },
         { title: 'Lighter parcel — the difference back', text: 'The warehouse weighs the parcel: if it is lighter than estimated, the difference returns to your balance. Anything above the bill is paid only with your consent.' },
       ],
