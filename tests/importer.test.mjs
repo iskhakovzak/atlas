@@ -236,6 +236,25 @@ test('Amazon still rejects location API responses that do not confirm US ZIP 197
   } finally {globalThis.fetch=original;}
 });
 
+test('Amazon identifies a 200 continue-shopping page before it asks for a delivery address',async()=>{
+ const calls=[];
+ const page='<title>Amazon.com</title><p>Click the button below to continue shopping</p>';
+ await assert.rejects(fetchProduct('https://www.amazon.com/dp/B09XS7JWHH',async (url,init)=>{
+  calls.push(init.method??'GET');
+  return new Response(page,{headers:{'Content-Type':'text/html'}});
+ }),error=>error instanceof ManualEntryFallbackError&&error.reason==='blocked'&&error.diagnostic?.status===200);
+ assert.deepEqual(calls,['GET']);
+});
+
+test('Amazon rejects the warehouse session if the refreshed page changes route',async()=>{
+ const modal=`<span data-a-modal='{"ajaxHeaders":{"anti-csrftoken-a2z":"token"},"url":"/portal-migration/hz/glow/get-rendered-address-selections"}'></span>`;
+ await assert.rejects(fetchProduct('https://www.amazon.com/dp/B09XS7JWHH',async (_url,init)=>{
+  if(init.method==='POST')return Response.json({isValidAddress:1,address:{countryCode:'US',zipCode:'19701'}},{headers:{'x-atlas-route':'tashkent','set-cookie':'zip-code=19701'}});
+  const route=init.headers.Cookie?.includes('zip-code=19701')?'us-vps':'tashkent';
+  return new Response(modal,{headers:{'Content-Type':'text/html','x-atlas-route':route}});
+ }),error=>error instanceof ManualEntryFallbackError&&error.reason==='network');
+});
+
 test('fresh verification checks exact price, identity and merchant-confirmed sold-out stock',()=>{
   const p={id:'p',name:'Shoe',brand:'Allbirds',category:'Обувь',usd:110,weight:1.5,image:'',variants:['Black / 8'],sourceUrl:url,sourceVariantId:'1',sourceCurrency:'USD',sourcePrice:110};
   const fresh=extractShopify(product,{currency:'USD'},url+'?variant=1');

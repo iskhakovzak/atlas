@@ -301,24 +301,46 @@ function amazonLocationToken(html: string) {
 // isolate for 15 minutes: the next Amazon item needs one page instead of page → address → page (~2 s less through
 // the gateway). It is used only while the page it returns still names the ZIP; otherwise the full path runs again.
 const amazonSessionMs = 15 * 60_000;
-let amazonSession: {cookies: Map<string, string>; until: number} | undefined;
+let amazonSession: {cookies: Map<string, string>; until: number; route: string | null} | undefined;
 export function resetAmazonSession() { amazonSession = undefined; }
+
+async function readAmazonHtml(response: Response) {
+  const html = await readBody(response, 'html');
+  if (isMerchantChallengePage(html)) {
+    throw withDiagnostic(new ManualEntryFallbackError('Amazon показал экран проверки вместо карточки товара.', undefined, 'blocked'), responseDiagnostic(response, {vendor: 'Amazon'}));
+  }
+  return html;
+}
+
+async function requireAmazonRoute(response: Response, route: string | null) {
+  if (response.headers.get('x-atlas-route') === route) return;
+  await response.body?.cancel();
+  throw withDiagnostic(new ManualEntryFallbackError('Маршрут Amazon изменился во время проверки адреса доставки.', undefined, 'network'), responseDiagnostic(response));
+}
 
 async function readAmazonWithSession(url: URL, signal: AbortSignal, fetcher: MerchantFetch) {
   const session = amazonSession;
   if (!session || session.until < Date.now()) return undefined;
   const jar = new Map(session.cookies);
   const response = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
-  if (response.status !== 200) { await response.body?.cancel(); amazonSession = undefined; return undefined; }
+  if (response.status !== 200 || response.headers.get('x-atlas-route') !== session.route) {
+    await response.body?.cancel();
+    amazonSession = undefined;
+    return undefined;
+  }
   mergeCookies(jar, response);
-  const html = await readBody(response, 'html', maxHtmlBytes);
+  const html = await readAmazonHtml(response);
   if (!html.includes(AMAZON_US_POSTAL_CODE)) { amazonSession = undefined; return undefined; }
-  amazonSession = {cookies: jar, until: session.until};
+  amazonSession = {cookies: jar, until: session.until, route: session.route};
   return {text: html, url};
 }
 
 async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFetch = fetch) {
-  const reused = await readAmazonWithSession(start, signal, fetcher).catch(() => { amazonSession = undefined; return undefined; });
+  const reused = await readAmazonWithSession(start, signal, fetcher).catch(error => {
+    amazonSession = undefined;
+    if (error instanceof ManualEntryFallbackError && error.reason === 'blocked') throw error;
+    return undefined;
+  });
   if (reused) return reused;
   const jar = new Map<string, string>([['i18n-prefs', 'USD'], ['lc-main', 'en_US']]);
   let url = start;
@@ -338,12 +360,10 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
       await response.body?.cancel();
       throw Error('Магазин сообщил, что карточка товара не найдена. Проверьте ссылку.');
     }
-    // Amazon product pages carry a large client-side state payload. Keep a
-    // separate, still bounded ceiling for this allowlisted host so a valid
-    // post-location page is not mistaken for an unusable import.
-    const html = await readBody(response, 'html', maxHtmlBytes);
+    const html = await readAmazonHtml(response);
     const token = amazonLocationToken(html);
-    if (!token) throw new ManualEntryFallbackError();
+    if (!token) throw withDiagnostic(new ManualEntryFallbackError('Amazon не показал выбор региона доставки.', undefined, 'incomplete'), responseDiagnostic(response));
+    const route = response.headers.get('x-atlas-route');
 
     // Amazon's public location endpoint is the same action triggered by the
     // "Deliver to" dialog. It accepts an anonymous session; no account login
@@ -363,6 +383,7 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
       },
       body: new URLSearchParams({locationType: 'LOCATION_INPUT', countryCode: 'US', zipCode: AMAZON_US_POSTAL_CODE, storeContext: 'generic', deviceType: 'web', pageType: 'Gateway', actionSource: 'glow', almBrandId: 'undefined'}),
     }, fetcher);
+    await requireAmazonRoute(locationResponse, route);
     mergeCookies(jar, locationResponse);
     const locationText = await readBody(locationResponse, 'json');
     let locationData: {isValidAddress?: number; address?: {countryCode?: string; zipCode?: string}};
@@ -374,10 +395,11 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
     jar.set('i18n-prefs', 'USD');
     jar.set('lc-main', 'en_US');
     const refreshed = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
+    await requireAmazonRoute(refreshed, route);
     mergeCookies(jar, refreshed);
     if (refreshed.status >= 300 && refreshed.status < 400) throw new ManualEntryFallbackError('Amazon изменил адрес карточки после выбора региона. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect');
-    const refreshedHtml = await readBody(refreshed, 'html', maxHtmlBytes);
-    if (refreshedHtml.includes(AMAZON_US_POSTAL_CODE)) amazonSession = {cookies: new Map(jar), until: Date.now() + amazonSessionMs};
+    const refreshedHtml = await readAmazonHtml(refreshed);
+    if (refreshedHtml.includes(AMAZON_US_POSTAL_CODE)) amazonSession = {cookies: new Map(jar), until: Date.now() + amazonSessionMs, route};
     // Location validation is already done by verifying the locationData response
     // from the address-change endpoint above. The HTML representation of the ZIP
     // may change or be hidden behind JS.

@@ -7,5 +7,7 @@ export function isMerchantChallengePage(html: string) {
   if (/^(?:robot check|access denied|just a moment(?:\.\.\.)?|are you (?:a )?(?:human|robot)\??|captcha(?: challenge)?)$/i.test(title)) return true;
   if (/<form\b[^>]*action=["'][^"']*\/errors\/validateCaptcha\b/i.test(head)) return true;
   const visible = head.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ');
+  if (title === 'Amazon.com' && html.length < 12_000 &&
+      /click\s+the\s+button\s+below\s+to\s+continue\s+shopping/i.test(visible)) return true;
   return /verify (?:that )?you are (?:a )?human|pardon our interruption|robot check|press (?:and|&) hold to confirm/i.test(visible);
 }
