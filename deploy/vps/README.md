@@ -4,6 +4,8 @@ Production: `https://atlasmarket.uz`, Contabo `207.244.243.70`. Cloudflare owns 
 
 The production image sets `ATLAS_AMAZON_US_VPS_DIRECT=1` to use Contabo's US egress as the secondary Amazon US route. Override it with `0` when running outside the US. Amazon must still confirm the warehouse ZIP before imports can use the quoted price.
 
+`ATLAS_OH_POLLY_US_VPS_DIRECT=1` uses the same US egress for Oh Polly US, first for public Shopify data. Override it with `0` outside the US.
+
 ## Runtime and storage
 
 - `/opt/atlas/compose.yml`: `atlas-web`, Node 22 + the **production** Vinext server; no Wrangler dev process. Automatic Docker restart, non-root user, 2 CPU / 2 GiB ceiling, loopback-only port 18792.

@@ -18,22 +18,29 @@ const pageRequest:MerchantFetch=createEbayAwareMerchantFetch(
 async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Response>{
   const endpoint=env.ATLAS_IMPORT_PROXY_URL?.trim()??'';
   const secret=env.ATLAS_IMPORT_PROXY_SECRET??'';
-  const routing=env as unknown as {ATLAS_TASHKENT_PROXY_URL?:string;ATLAS_TASHKENT_PROXY_SECRET?:string;ATLAS_RESIDENTIAL_PROXY_URL?:string;ATLAS_RESIDENTIAL_PROXY_SECRET?:string;ATLAS_AMAZON_US_VPS_DIRECT?:string};
+  const routing=env as unknown as {ATLAS_TASHKENT_PROXY_URL?:string;ATLAS_TASHKENT_PROXY_SECRET?:string;ATLAS_RESIDENTIAL_PROXY_URL?:string;ATLAS_RESIDENTIAL_PROXY_SECRET?:string;ATLAS_AMAZON_US_VPS_DIRECT?:string;ATLAS_OH_POLLY_US_VPS_DIRECT?:string};
   const tashkent=routing.ATLAS_TASHKENT_PROXY_URL?.trim()??'';
   const tashkentSecret=routing.ATLAS_TASHKENT_PROXY_SECRET??'';
   const residential=routing.ATLAS_RESIDENTIAL_PROXY_URL?.trim()??'';
   const residentialSecret=routing.ATLAS_RESIDENTIAL_PROXY_SECRET??'';
   // The Contabo host has US egress. Amazon still confirms the warehouse ZIP before trusting the quote.
-  const localAmazon=routing.ATLAS_AMAZON_US_VPS_DIRECT==='1'&&isAmazonUsUrl(new URL(input));
-  if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon){
+  const target=new URL(input);
+  const localAmazon=routing.ATLAS_AMAZON_US_VPS_DIRECT==='1'&&isAmazonUsUrl(target);
+  // Oh Polly US exposes both the product and its USD currency over the public Shopify API.
+  const localOhPolly=routing.ATLAS_OH_POLLY_US_VPS_DIRECT==='1'&&target.hostname==='us.ohpolly.com';
+  // H&M's browser route delivered the real product page; a temporary timeout should not skip it for the next 5 minutes.
+  const hmBrowser=Boolean(tashkent)&&target.hostname.replace(/^www2?\./,'')==='hm.com';
+  if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon||localOhPolly){
     if(Boolean(tashkent)!==Boolean(tashkentSecret)||Boolean(residential)!==Boolean(residentialSecret)||Boolean(endpoint)!==Boolean(secret))throw new Error('Importer route is not fully configured.');
     const routes:MerchantRoute[]=[];
+    if(localOhPolly)routes.push({name:'us-vps',fetch});
     // Stores only the gateway's own Chrome reads, and slow pages like Amazon, get time for it (1-10 s); the rest keep 3 s.
     if(tashkent)routes.push({name:'tashkent',fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret}),attemptMs:target=>needsLongGatewayTurn(target.hostname)?9_000:undefined});
     if(localAmazon)routes.push({name:'us-vps',fetch});
-    else if(endpoint)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
+    else if(endpoint&&!localOhPolly&&!hmBrowser)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
     if(residential)routes.push({name:'residential',fetch:createMerchantProxyFetch({endpoint:residential,secret:residentialSecret})});
-    return withDirectFallback(withMerchantRoutes(routes,undefined,routeMemory),(target,options)=>fetch(target,options))(input,init);
+    const routed=withMerchantRoutes(routes,undefined,hmBrowser?undefined:routeMemory);
+    return (hmBrowser?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
   }
   if(!endpoint&&!secret)return fetch(input,init);
   if(!endpoint||!secret)throw new Error('Importer egress proxy is not fully configured.');

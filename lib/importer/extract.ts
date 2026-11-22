@@ -1687,7 +1687,8 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
         meta["product:price:currency"] ??
         meta["og:price:currency"] ??
         microdata("priceCurrency"),
-    ).toUpperCase() || (firstQuote && /^[A-Z]{3}$/.test(firstQuote.currency) && children.every((child: Record<string, unknown>) => childQuote(child).currency === firstQuote.currency) ? firstQuote.currency : undefined));
+    ).toUpperCase() || (firstQuote && /^[A-Z]{3}$/.test(firstQuote.currency) && children.every((child: Record<string, unknown>) => childQuote(child).currency === firstQuote.currency) ? firstQuote.currency : undefined)
+      || (sourceHost === 'newbalance.com' && ownQuote && /^[A-Z]{3}$/.test(ownQuote.currency) && ownSizes.every(child => childQuote(child).currency === ownQuote.currency) ? ownQuote.currency : undefined));
   // Douglas and some pharmacies put the pack size ("30 ML", "50 g") into the JSON-LD name; the page title names the product.
   const sizeOnlyName = /^\s*\d+(?:[.,]\d+)?\s*(?:ml|mL|cl|l|g|gr|kg|mg|oz|fl\.?\s?oz|мл|г|шт|uds?\.?|pcs?)\.?\s*$/i;
   const ldName = typeof p?.name === "string" && !sizeOnlyName.test(p.name) ? p.name : undefined;
@@ -1756,7 +1757,7 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
         ? number(offerQuote(childOffer).price) : undefined,
       image: safeImage(Array.isArray(child.image) ? child.image[0] : child.image, sourceUrl),
     };
-  }).filter((item: ProductVariant) => item.label).slice(0, 80);
+  }).filter((item: ProductVariant) => item.label).slice(0, sourceHost === 'newbalance.com' ? 250 : 80);
   // Some stores repeat a parent SKU across sizes. Such IDs cannot identify a
   // selected combination: retain the existing exact-label verification path.
   const variantIdCounts = new Map<string, number>();

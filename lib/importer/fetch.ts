@@ -3,6 +3,7 @@ import {normalizeMerchantVariants} from './variant-normalization.ts';
 import {adidasListingFamily,declarationFor,dedupeSafeImages,extractAdidasProduct,extractProduct,inferProductCategory,safeImage,type Extracted} from './extract.ts';
 import {extractTarget, targetRequest} from './target.ts';
 import {extractShopify, isShopifyStorefrontPage, shopifyEndpoints, shopifyPageCurrency, shopifyProductEndpoints} from './shopify.ts';
+import {completeNewBalanceProduct, isNewBalanceHost, newBalanceModelUrl} from './newbalance.ts';
 import {shopifyShopHandle} from './brand-name.ts';
 import {extractVictoriasSecret, victoriasSecretRequest} from './victoriassecret.ts';
 import {fillUltaVariantPrices, isUltaExtraction} from './ulta.ts';
@@ -686,6 +687,18 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
       throw new ManualEntryFallbackError(isEbay
         ? 'eBay не предоставил данные объявления в доступном формате. Проверьте и подтвердите цену и вариант вручную.'
         : 'Страница магазина не предоставила данные товара в доступном формате. Проверьте и подтвердите цену и вариант вручную.');
+    }
+    if (isNewBalanceHost(page.url.hostname)) {
+      const modelUrl = extracted.variantScope === 'group' ? undefined : newBalanceModelUrl(page.text, page.url);
+      let model: Extracted | undefined;
+      if (modelUrl) {
+        try {
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
+          const companion = await readPublic(modelUrl, signal, 'html', {}, fetcher);
+          if (companion.url.href === modelUrl.href) model = extractProduct(companion.text, modelUrl.href);
+        } catch { /* The size page remains useful when its model is unavailable. */ }
+      }
+      extracted = completeNewBalanceProduct(extracted, model);
     }
     // A supported store on Shopify outside shopifyStoreRoots: when the page itself gave no price or no options, its
     // public /products/<handle>.js (one more request on the same route) carries both, in the page's Shopify currency.
