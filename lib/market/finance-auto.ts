@@ -35,6 +35,13 @@ export function syncOrderLedger(order: Order, customerId: string, options: { bal
     if (!(amountUzs > 0)) return;
     out.push({ id: autoId(id, kind, cause), kind, amountUzs: Math.round(amountUzs), occurredOn: dayOf(at), orderId: id, ...extra });
   };
+  const pushRefund = (cause: string, entryId: string, estimated: number, at: number, note: string) => {
+    const rows = options.balanceEntries;
+    const recorded = rows?.find((entry) => entry.id === entryId + ":" + id && entry.orderId === id && entry.credit === "customer-credit");
+    // A settlement may propose a refund exceeding the collected funds. When the account ledger
+    // is available, report exactly the credit it recorded instead of deriving it from the quote.
+    push("balance_refund", cause, rows ? recorded?.amount ?? 0 : estimated, recorded?.at ?? at, { counterparty: customerId, note });
+  };
   if (paidMark && pay) {
     const at = demoPayment?.at ?? historyAt(order, (text) => text.startsWith("Статус оплаты отмечен")) ?? pay.updatedAt;
     push("customer_payment", undefined, pay.amount, at, { counterparty: customerId, note: "Статус оплаты отмечен в Atlas; платёж симулируется" });
@@ -51,15 +58,15 @@ export function syncOrderLedger(order: Order, customerId: string, options: { bal
     const s = order.storeShippingSettlement;
     if (s) push("store_shipping", undefined, s.extra && !order.storeShippingExtraApproved ? Math.min(s.actual, s.estimated) : s.actual, historyAt(order, (text) => text.includes("подтвердил доставку магазина")) ?? order.createdAt, { counterparty: order.product.brand, note: s.extra && !order.storeShippingExtraApproved ? "Доставка магазина в пределах согласованной суммы; доплата ждёт согласия клиента" : "Фактическая доставка магазина" });
     const c = order.customsSettlement;
-    if (c) push("customs_paid", undefined, c.extra && !order.customsExtraApproved ? c.estimated : c.actual, c.at, { counterparty: "Таможня", note: c.extra && !order.customsExtraApproved ? "Пошлина в пределах предоплаты; доплата ждёт согласия клиента" : "Пошлина, оплаченная Atlas из предоплаты" });
+    if (c) push("customs_paid", undefined, c.extra && !order.customsExtraApproved ? c.estimated : c.actual, c.at, { counterparty: "Таможня", note: c.extra && !order.customsExtraApproved ? "Учтена предоплата пошлины. Доплата ждёт согласия клиента." : "Пошлина учтена по отметке оператора в Atlas. Платёж симулируется." });
   }
-  if (order.settlement?.refund) push("balance_refund", "settlement", order.settlement.refund, historyAt(order, (text) => text.startsWith("Взвешивание завершено")) ?? order.createdAt, { counterparty: customerId, note: "Остаток доставки после взвешивания — на внутренний баланс" });
-  if (order.storeShippingSettlement?.refund) push("balance_refund", "store-shipping", order.storeShippingSettlement.refund, historyAt(order, (text) => text.includes("подтвердил доставку магазина")) ?? order.createdAt, { counterparty: customerId, note: "Разница доставки магазина — на внутренний баланс" });
+  if (order.settlement?.refund) pushRefund("settlement", "settlement", order.settlement.refund, historyAt(order, (text) => text.startsWith("Взвешивание завершено")) ?? order.createdAt, "Остаток доставки после взвешивания — на внутренний баланс");
+  if (order.storeShippingSettlement?.refund) pushRefund("store-shipping", "store-shipping", order.storeShippingSettlement.refund, historyAt(order, (text) => text.includes("подтвердил доставку магазина")) ?? order.createdAt, "Разница доставки магазина — на внутренний баланс");
   // An approved claim: Atlas pays the compensation itself (self-insurance) onto the customer's balance.
   for (const claim of order.claims ?? [])
     if (claim.status === "approved" && claim.amount) push("claim_payout", "claim-" + claim.id, claim.amount, claim.decidedAt ?? claim.reportedAt, { counterparty: customerId, note: claim.insured ? "Возмещение по гарантии сохранности на баланс клиента" : "Компенсация без гарантии сохранности на баланс клиента" });
-  if (order.customsSettlement?.refund) push("balance_refund", "customs", order.customsSettlement.refund, order.customsSettlement.at, { counterparty: customerId, note: "Остаток предоплаты пошлины — на внутренний баланс" });
-  if (order.cancelled) push("balance_refund", "cancel", (paidMark && pay ? pay.amount : 0) + balanceUsed + extrasPaid, historyAt(order, (text) => text.startsWith("Заказ отменён")) ?? order.createdAt, { counterparty: customerId, note: "Отмена заказа: сумма учтена на внутреннем балансе, банковский перевод не выполнялся" });
+  if (order.customsSettlement?.refund) pushRefund("customs", "customs-duty", order.customsSettlement.refund, order.customsSettlement.at, "Остаток предоплаты пошлины — на внутренний баланс");
+  if (order.cancelled) pushRefund("cancel", "cancel", (paidMark && pay ? pay.amount : 0) + balanceUsed + extrasPaid, historyAt(order, (text) => text.startsWith("Заказ отменён")) ?? order.createdAt, "Отмена заказа: сумма учтена на внутреннем балансе, банковский перевод не выполнялся");
   return out;
 }
 

@@ -217,7 +217,7 @@ export async function prepareAction(state: State, action: Action, deps: PrepareD
     // A line priced before the tariff changed, or without (with) the customs fee the customer (no longer) chose.
     // Insurance (a percent of the parcel) priced under other terms than the catalog's now is shown again too.
     const fees = valueServiceFees(lines, currentPricing);
-    const tariffChanged = lines.some(item => item.quote.tariffVersion !== currentPricing.version || Boolean(item.quote.customsHelp) !== customsHelpChosen(state)
+    const tariffChanged = lines.some(item => item.quote.tariffVersion !== currentPricing.version || (item.quote.customsHelp !== undefined) !== customsHelpChosen(state)
       || serviceFeesOf(item.quote) !== serviceFeesOf({ serviceFees: fees.get(item.id) }));
     // The raised reserve is outside the total, but the customer sees the new hold before the order is placed.
     const holdChanged = raised && renewCart(state, now, currentPricing).cart.some((item, index) => (item.quote.storeShippingHold ?? 0) !== (state.cart[index].quote.storeShippingHold ?? 0) || item.quote.total !== state.cart[index].quote.total);

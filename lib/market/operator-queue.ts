@@ -1,7 +1,7 @@
 // The operator's order queue: which tab an order belongs to, how search matches it, and the trimmed account the
 // browser gets with each order. Shared by the server (GET /api/operations?queue=1) and app/order-workspace.tsx,
 // so both sides sort and filter orders the same way.
-import {blank,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
+import {blank,canConfirmCustomsDuty,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
 
 export const operatorQueueTabs=['active','attention','done','refunds'] as const;
 export type OperatorQueueTab=typeof operatorQueueTabs[number];
@@ -47,7 +47,7 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  if(order.status>=5){
   if(issueOpen||claimOpen)return {kind:'yours',key:'problem'};
   // Delivered before its duty was settled (older orders): the card still shows "Подтвердить пошлину", so it is the operator's move.
-  return order.quote.customsHelp&&!order.customsSettlement?{kind:'yours',key:'customs'}:null;
+  return canConfirmCustomsDuty(order)?{kind:'yours',key:'customs'}:null;
  }
  const services=order.warehouseServiceRequests??[];
  if(
@@ -81,7 +81,7 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  // "В Ташкенте" is a physical mark and is never held back; the duty is checked only before "Доставлен" (domain.ts advanceOrder).
  if(order.transitStage==='customs')return {kind:'yours',key:'toTashkent'};
  // Atlas pays customs for this order: the duty customs charged is entered before the order is marked delivered.
- if(order.quote.customsHelp&&!order.customsSettlement)return {kind:'yours',key:'customs'};
+ if(canConfirmCustomsDuty(order))return {kind:'yours',key:'customs'};
  return {kind:'yours',key:'deliver'};
 }
 /** Whole days since the last event of the order (its history), or since it was placed. */

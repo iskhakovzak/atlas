@@ -42,7 +42,10 @@ test('balance payment, store delivery, customs and balance refunds; a cancelled 
   const approved=byId(syncOrderLedger(bought({storeShippingSettlement:{estimated:120_000,actual:150_000,actualUsd:12,refund:0,extra:30_000},storeShippingExtraApproved:true}),'c'));
   assert.equal(approved['AUTO-AT-1-store_shipping'].amountUzs,150_000);
   // Cancelled after the payment mark: the payment stays in the books, the goods are gone, the money goes back to the balance.
-  const cancelled=byId(syncOrderLedger(order({cancelled:true,balanceUsed:60_000,payment:{...order().payment,status:'refunded',amount:1_300_000,updatedAt:t2},history:[...order().history,{at:t2,text:'Заказ отменён до выкупа. Сумма учтена на внутреннем балансе Atlas; банковский перевод не выполнялся.'}]}),'c',{balanceEntries:[{id:'demo-payment:AT-1',orderId:'AT-1',at:t0,amount:1_300_000,debit:'demo-provider',credit:'order-funds',description:''}]}));
+  const cancelled=byId(syncOrderLedger(order({cancelled:true,balanceUsed:60_000,payment:{...order().payment,status:'refunded',amount:1_300_000,updatedAt:t2},history:[...order().history,{at:t2,text:'Заказ отменён до выкупа. Сумма учтена на внутреннем балансе Atlas; банковский перевод не выполнялся.'}]}),'c',{balanceEntries:[
+    {id:'demo-payment:AT-1',orderId:'AT-1',at:t0,amount:1_300_000,debit:'demo-provider',credit:'order-funds',description:''},
+    {id:'cancel:AT-1',orderId:'AT-1',at:t2,amount:1_360_000,debit:'order-funds',credit:'customer-credit',description:''},
+  ]}));
   assert.deepEqual(Object.keys(cancelled).sort(),['AUTO-AT-1-balance_payment','AUTO-AT-1-balance_refund-cancel','AUTO-AT-1-customer_payment']);
   assert.equal(cancelled['AUTO-AT-1-balance_refund-cancel'].amountUzs,1_360_000);assert.equal(cancelled['AUTO-AT-1-balance_refund-cancel'].occurredOn,'2026-10-15');
   assert.equal(cancelled['AUTO-AT-1-customer_payment'].occurredOn,'2026-10-10','the payment keeps its own day, not the refund day');
@@ -50,6 +53,23 @@ test('balance payment, store delivery, customs and balance refunds; a cancelled 
   const unpaid=syncOrderLedger(order({cancelled:true,payment:{...order().payment,status:'refunded'},history:[]}),'c',{balanceEntries:[]});
   assert.deepEqual(unpaid,[]);
   for(const entry of [...Object.values(cancelled),...Object.values(ids)])assert.equal(ledgerEntryInput.safeParse(entry).success,true,'every auto entry validates as a ledger input');
+});
+
+test('operational books use recorded balance credits for partial refunds and ignore proposed amounts', () => {
+  const cancelled = bought({
+    cancelled: true,
+    storeShippingSettlement: { estimated: 120_000, actual: 100_000, actualUsd: 8, refund: 20_000, extra: 0 },
+    customsSettlement: { estimated: 50_000, actual: 30_000, actualUsd: 2.5, refund: 20_000, extra: 0, at: t1 },
+  });
+  const balanceEntries = [
+    { id: 'store-shipping:AT-1', orderId: 'AT-1', at: t1, amount: 4_000, debit: 'store-shipping-reserve', credit: 'customer-credit', description: '' },
+    { id: 'cancel:AT-1', orderId: 'AT-1', at: t2, amount: 1_356_000, debit: 'order-funds', credit: 'customer-credit', description: '' },
+  ];
+  const refunds = syncOrderLedger(cancelled, 'c', { balanceEntries }).filter((entry) => entry.kind === 'balance_refund');
+  assert.deepEqual(refunds.map(({ id, amountUzs, occurredOn }) => [id, amountUzs, occurredOn]), [
+    ['AUTO-AT-1-balance_refund-store-shipping', 4_000, '2026-10-12'],
+    ['AUTO-AT-1-balance_refund-cancel', 1_356_000, '2026-10-15'],
+  ]);
 });
 
 test('planAutoLedger is idempotent, voids what disappeared, re-issues a changed entry, respects manual voids and closed months',()=>{

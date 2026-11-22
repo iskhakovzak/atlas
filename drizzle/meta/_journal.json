@@ -134,6 +134,20 @@
       "when": 1793600000000,
       "tag": "0018_promo_once_return",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1795219200000,
+      "tag": "0019_checkout_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795219200001,
+      "tag": "0020_vat_scenarios",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import {pickLocale} from './uz-cyrl.ts';
 import { isServedRegion } from "./addresses.ts";
 import type {Locale} from './i18n.ts';
 import { promoDiscount, promoErrors, promoKinds, type AppliedPromo } from "./promo.ts";
+import { buildCheckoutSnapshot, checkoutSnapshotSchema } from "./checkout-snapshot.ts";
 
 export const money = (n: number) =>
   new Intl.NumberFormat("ru-RU").format(n) + " сум";
@@ -549,7 +550,8 @@ export function price(
     shippingBase = Math.ceil(billableUnitWeight * quantity * perKgSoumFor(config, speed)),
     deliveryMargin = Math.round(shippingBase * config.deliveryMargin),
     shipping = shippingBase,
-    reserve = Math.ceil(shippingBase * config.reserve);
+    reserve = Math.ceil(shippingBase * config.reserve),
+    optionalServices = Math.round(config.optionalServices);
   return {
     merchandise,
     service,
@@ -559,8 +561,8 @@ export function price(
     buyout,
     conversion,
     deliveryMargin,
-    optionalServices: config.optionalServices,
-    total: merchandise + service + buyout + conversion + shipping + deliveryMargin + reserve + sourceShipping + config.optionalServices,
+    optionalServices,
+    total: merchandise + service + buyout + conversion + shipping + deliveryMargin + reserve + sourceShipping + optionalServices,
     weight: billableUnitWeight * quantity,
   };
 }
@@ -960,6 +962,8 @@ const orderSchema = z.object({
     .object({ version: z.string(), acceptedAt: amount })
     .optional(),
   purchaseConsent: z.object({ version: z.string(), acceptedAt: amount, total: amount, payable: amount }).optional(),
+  /** The original server calculation. Operational settlements never replace it. */
+  checkoutSnapshot: checkoutSnapshotSchema.optional(),
   delivery: deliveryProfileSchema.optional(),
   deliveryProfileId: z.string().min(1).max(80).optional(),
   identity: identityProfileSchema.optional(),
@@ -1417,6 +1421,9 @@ export const customsHelpChosen = (state: Pick<State, "cartCustoms" | "customsPre
   state.cartCustoms ? Boolean(state.cartCustoms.help) : Boolean(state.customsPreference?.help);
 /** The estimated duty in soum, rounded up as it is prepaid with the order. */
 export const customsDutySoum = (estimate: Pick<CustomsEstimate, "estimateUsd">, fx: number) => Math.ceil(estimate.estimateUsd * fx);
+/** An order may carry a duty advance with a waived service fee. Older orders may only carry the fee. */
+export const hasCustomsPrepayment = (quote: Pick<Quote, "customsDuty" | "customsHelp">) =>
+  Boolean(quote.customsDuty || quote.customsHelp);
 /** Cart lines without the customs payment fee. */
 export function withoutCustomsHelp<T extends { quote: Quote }>(items: T[]): T[] {
   return items.map((item) => item.quote.customsHelp === undefined ? item : {
@@ -1991,7 +1998,7 @@ export function checkoutCart(
   if (lines.some(blockingSourceIssue))
     throw Error("Магазин изменил данные товара. Загрузите отмеченные товары заново.");
   // The customs payment fee is in the bill exactly when the customer chose it; the server reprices on every change.
-  if (lines.some((i) => Boolean(i.quote.customsHelp) !== customsHelpChosen(state)))
+  if (lines.some((i) => (i.quote.customsHelp !== undefined) !== customsHelpChosen(state)))
     throw Error("Корзина пересчитана. Проверьте новый итог перед оформлением.");
   // "Atlas pays customs for me": the duty estimated for this recipient is prepaid with the order, split by goods value.
   // The customer saw this amount on the confirmation step; a different one means the recipient or the month changed.
@@ -2078,6 +2085,7 @@ export function checkoutCart(
       product: i.product,
       variant: i.variant,
       quote: i.quote,
+      checkoutSnapshot: buildCheckoutSnapshot(i.quote, balanceUsed),
       quantity: i.quantity,
       createdAt: now,
       status: 0,
@@ -2116,8 +2124,8 @@ export function checkoutCart(
         ...(i.quote.storeShippingHold
           ? [{ at: now, text: "Предварительный резерв доставки магазина " + money(i.quote.storeShippingHold) + " удерживается отдельно и не входит в сумму заказа. Менеджер уточнит фактическую доставку.", code: "store-hold", params: { hold: i.quote.storeShippingHold } }]
           : []),
-        ...(i.quote.customsHelp
-          ? [{ at: now, text: "Покупатель выбрал оплату таможни через Atlas: сбор " + money(i.quote.customsHelp) + " и предоплата пошлины " + money(i.quote.customsDuty ?? 0) + " входят в сумму заказа. Остаток пошлины вернётся на баланс, доплата — только с согласия покупателя.", code: "customs-help", params: { fee: i.quote.customsHelp, duty: i.quote.customsDuty ?? 0 } }]
+        ...(hasCustomsPrepayment(i.quote)
+          ? [{ at: now, text: "Покупатель выбрал оплату таможни через Atlas: сбор " + money(i.quote.customsHelp ?? 0) + " и предоплата пошлины " + money(i.quote.customsDuty ?? 0) + " входят в сумму заказа. Остаток пошлины вернётся на баланс, доплата — только с согласия покупателя.", code: "customs-help", params: { fee: i.quote.customsHelp ?? 0, duty: i.quote.customsDuty ?? 0 } }]
           : []),
         ...(serviceFeesOf(i.quote)
           ? [{ at: now, text: "Гарантия сохранности Atlas: " + money(serviceFeesOf(i.quote)) + " входит в сумму заказа.", code: "insured", params: { fee: serviceFeesOf(i.quote) } }]
@@ -2634,28 +2642,35 @@ export function confirmStoreShipping(
   );
 }
 
-/** The operator enters the duty customs charged; the prepaid estimate is settled: the rest to the balance, more with consent. */
+/** Settlements are made once. A pending or refunded payment cannot fund a duty refund. */
+export function canConfirmCustomsDuty(order: Pick<Order, "cancelled" | "quote" | "customsSettlement" | "payment">) {
+  return !order.cancelled && hasCustomsPrepayment(order.quote) && !order.customsSettlement &&
+    order.payment?.status !== "pending" && order.payment?.status !== "refunded";
+}
+
+/** The operator records the assessment; only an advance recorded for this order can be credited back. */
 export function confirmCustomsDuty(state: State, id: string, actualUsd: number, now = Date.now()): State {
   const o = getOrder(state, id);
   if (o.customsSettlement) return state;
-  if (o.cancelled || !o.quote.customsHelp)
-    throw Error("Atlas не оплачивает таможню по этому заказу.");
+  if (!canConfirmCustomsDuty(o))
+    throw Error("Сверка пошлины недоступна. Проверьте предоплату и статус заказа.");
   if (!Number.isFinite(actualUsd) || actualUsd < 0 || actualUsd > 100000)
     throw Error("Укажите начисленную пошлину в USD.");
   const estimated = o.quote.customsDuty ?? 0;
   const actual = Math.ceil(actualUsd * (o.quote.fx ?? tariff.fx));
-  const settlement: CustomsSettlement = { estimated, actual, actualUsd, refund: Math.max(0, estimated - actual), extra: Math.max(0, actual - estimated), at: now };
+  const refund = Math.min(Math.max(0, estimated - actual), cancelRefundAmount(state, o));
+  const settlement: CustomsSettlement = { estimated, actual, actualUsd, refund, extra: Math.max(0, actual - estimated), at: now };
   const text = settlement.extra
     ? `Таможня начислила пошлину ${money(actual)}. Это больше предоплаты ${money(estimated)}: нужно согласие покупателя на разницу ${money(settlement.extra)}.`
-    : `Таможня начислила пошлину ${money(actual)}. Atlas оплатил её из предоплаты ${money(estimated)}.` + (settlement.refund ? ` Остаток ${money(settlement.refund)} возвращён на баланс.` : "");
+    : `Начисление пошлины ${money(actual)} учтено в Atlas.` + (refund ? ` На внутренний баланс зачислено ${money(refund)}.` : "");
   const params = { actual, estimated, extra: settlement.extra, refund: settlement.refund };
   const next = replace(state, { ...o, customsSettlement: settlement, history: [...o.history, { at: now, text, code: settlement.extra ? "customs-duty-over" : "customs-duty-paid", params }] });
   if (settlement.refund)
     next.entries = [...state.entries, { id: "customs-duty:" + id, orderId: id, at: now, amount: settlement.refund, debit: "customs-duty-prepaid", credit: "customer-credit", description: "Возврат остатка предоплаты пошлины" }];
   return withNotification(
     next,
-    settlement.extra ? "Нужно согласовать пошлину" : "Пошлина оплачена",
-    settlement.extra ? "Таможня начислила больше предоплаты. Откройте заказ и подтвердите доплату." : settlement.refund ? "Остаток предоплаты пошлины учтён на внутреннем балансе Atlas. Банковский перевод не выполнялся." : "Пошлина совпала с предоплатой.",
+    settlement.extra ? "Нужно согласовать пошлину" : "Начисление пошлины учтено",
+    settlement.extra ? "Таможня начислила больше предоплаты. Откройте заказ и подтвердите доплату." : refund ? "Часть предоплаты пошлины учтена на внутреннем балансе Atlas." : "Сумма начисления сохранена в заказе.",
     id,
     now,
     { code: settlement.extra ? "customs-duty-over" : settlement.refund ? "customs-duty-refund" : "customs-duty-match", params },
@@ -2925,7 +2940,7 @@ export function advanceOrder(
     (o.product.sourceShippingEstimated && !o.storeShippingSettlement) ||
     (o.storeShippingSettlement?.extra && !o.storeShippingExtraApproved)
     // Atlas pays customs for this order: the actual duty is settled before the order is marked delivered.
-    || (o.status === 4 && Boolean(o.quote.customsHelp) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved)))
+    || (o.status === 4 && hasCustomsPrepayment(o.quote) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved)))
     || (o.changeRequests ?? []).some((request) => request.status === "pending")
     // An extra invoice waits for the customer: the operator moves the order on after it is paid or withdrawn.
     || Boolean(pendingExtraCharge(o))

@@ -55,7 +55,9 @@ import { mergeQueueAccounts, operatorNextStep, operatorQueueTabs, orderIdleDays,
 import {
   balanceEntries,
   balanceOf,
+  canConfirmCustomsDuty,
   cancelRefundAmount,
+  hasCustomsPrepayment,
   parcelOrders,
   readyToWeigh,
   settle,
@@ -110,6 +112,7 @@ import {
 } from "./market-ui";
 import { Modal } from "./modal";
 import { CostLines } from "./cost-lines";
+import { OrderCheckoutBreakdown } from "./order-checkout-breakdown";
 import {withCyrillic,pickLocale,uzText} from '@/lib/market/uz-cyrl';
 import {isUzbek} from '@/lib/market/i18n';
 // Payments are simulated: the notice speaks of a placed request, never of a payment received.
@@ -118,16 +121,16 @@ const storeShippingExtra = (o: Order) =>
   !o.storeShippingExtraApproved ? (o.storeShippingSettlement?.extra ?? 0) : 0;
 const warehouseExtra = (o: Order) =>
   !o.extraApproved ? (o.settlement?.extra ?? 0) : 0;
-// Atlas paid more duty than the prepaid estimate: the difference waits for the customer's approval.
+// A duty assessment above the prepaid estimate needs the customer's approval for the difference.
 const customsExtra = (o: Order) =>
   !o.customsExtraApproved ? (o.customsSettlement?.extra ?? 0) : 0;
 const isExtra = (o: Order) =>
   !o.cancelled && Boolean(storeShippingExtra(o) || warehouseExtra(o) || customsExtra(o));
 const extraAmount = (o: Order) => storeShippingExtra(o) || warehouseExtra(o) || customsExtra(o);
 const customsWords = /*@__PURE__*/withCyrillic({
-  ru: { over: "Пошлина больше предоплаты", confirm: "Подтвердить пошлину", title: "Пошлина, начисленная таможней", description: "Введите фактическую пошлину в USD. Если она меньше предоплаты, остаток сразу вернётся на баланс покупателя; если больше — разницу покупатель подтвердит.", actual: "Начисленная пошлина, USD", prepaid: "Предоплата пошлины", settled: (actual: string) => `Таможня начислила ${actual}.`, refund: (amount: string) => `Остаток ${amount} возвращён на баланс.`, extra: (amount: string) => `Доплата ${amount}`, saved: "Пошлина подтверждена", helpTitle: "Таможню оформляет Atlas", helpDuty: (estimate: string) => `Поручение принято. Предоплата пошлины ≈ ${estimate}: после выпуска сверим с таможней — остаток вернём на баланс, доплата только с вашего согласия.`, helpNoDuty: "Поручение принято. Посылка в пределах лимита — пошлина не ожидается, декларацию подготовит Atlas." },
-  uz: { over: "Boj oldindan to‘lovdan ko‘p", confirm: "Bojni tasdiqlash", title: "Bojxona hisoblagan boj", description: "Haqiqiy bojni USD da kiriting. Oldindan to‘lovdan kam bo‘lsa, qoldiq darhol xaridor balansiga qaytadi; ko‘p bo‘lsa — farqni xaridor tasdiqlaydi.", actual: "Hisoblangan boj, USD", prepaid: "Bojning oldindan to‘lovi", settled: (actual: string) => `Bojxona ${actual} hisobladi.`, refund: (amount: string) => `Qoldiq ${amount} balansga qaytarildi.`, extra: (amount: string) => `Qo‘shimcha to‘lov ${amount}`, saved: "Boj tasdiqlandi", helpTitle: "Bojxonani Atlas rasmiylashtiradi", helpDuty: (estimate: string) => `Topshiriq qabul qilindi. Boj oldindan to‘lovi ≈ ${estimate}: chiqarilgandan keyin bojxona bilan solishtiramiz — qoldiq balansga qaytadi, qo‘shimcha to‘lov faqat roziligingiz bilan.`, helpNoDuty: "Topshiriq qabul qilindi. Jo‘natma limit doirasida — boj kutilmaydi, deklaratsiyani Atlas tayyorlaydi." },
-  en: { over: "Duty above the prepayment", confirm: "Confirm duty", title: "Duty charged by customs", description: "Enter the actual duty in USD. If it is below the prepayment, the rest returns to the customer’s balance at once; if above, the customer approves the difference.", actual: "Duty charged, USD", prepaid: "Duty prepaid", settled: (actual: string) => `Customs charged ${actual}.`, refund: (amount: string) => `${amount} returned to the balance.`, extra: (amount: string) => `Extra ${amount}`, saved: "Duty confirmed", helpTitle: "Atlas handles customs", helpDuty: (estimate: string) => `Request accepted. Duty prepaid ≈ ${estimate}: after release we settle it with customs — the rest returns to your balance, any extra only with your consent.`, helpNoDuty: "Request accepted. The parcel is within the allowance — no duty expected; Atlas prepares the declaration." },
+  ru: { over: "Пошлина больше предоплаты", confirm: "Подтвердить пошлину", title: "Начисление пошлины", description: "Введите сумму начисления в USD. Излишек учтётся на внутреннем балансе в пределах записанной оплаты. Доплату согласует покупатель.", actual: "Начисленная пошлина, USD", prepaid: "Предоплата пошлины", settled: (actual: string) => `В Atlas учтено начисление ${actual}.`, refund: (amount: string) => `Остаток ${amount} учтён на внутреннем балансе.`, extra: (amount: string) => `Доплата ${amount}`, saved: "Начисление пошлины учтено", helpTitle: "Таможню оформляет Atlas", helpDuty: (estimate: string) => `Поручение принято. Предоплата пошлины ≈ ${estimate}: после выпуска сверим с таможней — остаток вернём на баланс, доплата только с вашего согласия.`, helpNoDuty: "Поручение принято. Посылка в пределах лимита — пошлина не ожидается, декларацию подготовит Atlas." },
+  uz: { over: "Boj oldindan to‘lovdan ko‘p", confirm: "Bojni tasdiqlash", title: "Hisoblangan boj", description: "Hisoblangan summani USD da kiriting. Ortiqcha summa ichki balansda qayd etilgan to‘lov doirasida hisobga olinadi. Qo‘shimcha to‘lovni xaridor tasdiqlaydi.", actual: "Hisoblangan boj, USD", prepaid: "Bojning oldindan to‘lovi", settled: (actual: string) => `Atlasda ${actual} miqdoridagi boj qayd etildi.`, refund: (amount: string) => `Qoldiq ${amount} ichki balansda hisobga olindi.`, extra: (amount: string) => `Qo‘shimcha to‘lov ${amount}`, saved: "Hisoblangan boj qayd etildi", helpTitle: "Bojxonani Atlas rasmiylashtiradi", helpDuty: (estimate: string) => `Topshiriq qabul qilindi. Boj oldindan to‘lovi ≈ ${estimate}: chiqarilgandan keyin bojxona bilan solishtiramiz — qoldiq balansga qaytadi, qo‘shimcha to‘lov faqat roziligingiz bilan.`, helpNoDuty: "Topshiriq qabul qilindi. Jo‘natma limit doirasida — boj kutilmaydi, deklaratsiyani Atlas tayyorlaydi." },
+  en: { over: "Duty above the prepayment", confirm: "Confirm duty", title: "Duty assessment", description: "Enter the assessed amount in USD. Atlas records any excess in the internal balance up to the payment on record. The customer must approve any extra charge.", actual: "Duty assessed, USD", prepaid: "Duty prepaid", settled: (actual: string) => `Atlas recorded a duty assessment of ${actual}.`, refund: (amount: string) => `${amount} recorded in the internal balance.`, extra: (amount: string) => `Extra ${amount}`, saved: "Duty assessment recorded", helpTitle: "Atlas handles customs", helpDuty: (estimate: string) => `Request accepted. Duty prepaid ≈ ${estimate}: after release we settle it with customs — the rest returns to your balance, any extra only with your consent.`, helpNoDuty: "Request accepted. The parcel is within the allowance — no duty expected; Atlas prepares the declaration." },
 });
 // The operator's button on a parcel already on its way (1 November 2026): two stages set by hand, then delivery.
 // The whole parcel moves at once, so the button says how many orders it moves (review, 1 November 2026).
@@ -138,7 +141,7 @@ const transitWords = /*@__PURE__*/withCyrillic({
 });
 /** At "В Ташкенте", an order whose customs Atlas handles waits for the duty before "Доставлен" (domain.ts advanceOrder). */
 const dutyBeforeDelivery = (o: Order) =>
-  !o.cancelled && o.status === 4 && o.transitStage === "tashkent" && Boolean(o.quote.customsHelp) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved));
+  !o.cancelled && o.status === 4 && o.transitStage === "tashkent" && hasCustomsPrepayment(o.quote) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved));
 const pendingChange = (o: Order) => (o.changeRequests ?? []).some((request) => request.status === "pending");
 const usd = (n: number) =>
   new Intl.NumberFormat("en-US", {
@@ -1382,7 +1385,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const refundStatusLabel=pickLocale({ru:"Отметка возврата в Atlas",uz:"Atlasdagi qaytarish belgisi",en:"Refund marker in Atlas"}, locale);
   const refundQueueCopy=pickLocale({ru:"Здесь отменённые заказы и заказы с отметкой о возврате. Сумма ниже — проводки Atlas, зачисленные во внутренний баланс покупателя по этому заказу; перевод на карту, в банк или кошелёк не выполняется.",uz:"Bu yerda bekor qilingan buyurtmalar va qaytarish belgisi bor buyurtmalar ko‘rsatiladi. Quyidagi summa — shu buyurtma bo‘yicha xaridorning Atlas ichki balansiga yozilgan hisob; karta, bank yoki hamyonga pul o‘tkazilmaydi.",en:"This queue includes cancelled orders and orders marked refunded. The amount shown is Atlas ledger entries credited to the customer’s internal balance for this order; no card, bank, or wallet transfer is made."}, locale);
   const receiving = orders.find((o) => o.id === warehouse);
-  const confirmingCustoms = orders.find((o) => o.id === customsOrder);
+  const confirmingCustoms = orders.find((o) => o.id === customsOrder && canConfirmCustomsDuty(o));
   const confirmingStoreShipping = orders.find(
     (o) => o.id === storeShippingOrder,
   );
@@ -1727,7 +1730,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
           const firstLive = group.orders.find(order => !order.cancelled);
           return <OrderGroupCard key={group.key} group={group} locale={locale} pricing={pricing} busy={busy} allowanceUsd={firstLive ? allowanceFor(firstLive) : undefined} passports={passportNotes.get(group.key) ?? []} parcel={parcel} onPay={pay} />;
         }) : filtered.map((o) => (
-          <details className="surface order-card compact-order" key={o.id} id={o.id} onToggle={event=>{const open=event.currentTarget.open;if(open&&operations)revealActionOf.current=o.id;setExpanded(ids=>open?[...new Set([...ids,o.id])]:ids.filter(id=>id!==o.id))}}>
+          <details className="surface order-card compact-order" key={o.id} id={o.id} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;if(open&&operations)revealActionOf.current=o.id;setExpanded(ids=>open?[...new Set([...ids,o.id])]:ids.filter(id=>id!==o.id))}}>
             <summary className="compact-order-summary">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
                <span className="compact-order-name"><small>{o.id}{operations ? ` · ${orderAccount.get(o.id)?.name ?? ''}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>{operations && (() => {
@@ -1768,7 +1771,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
               </span>
             </div>
             {/* The next move first: the operator's action with its blocking reasons, right under the order head. */}
-            {operations && !o.cancelled && (o.status < 5 || (Boolean(o.quote.customsHelp) && !o.customsSettlement)) && <div className="ops-action-bar">
+            {operations && !o.cancelled && (o.status < 5 || canConfirmCustomsDuty(o)) && <div className="ops-action-bar">
               {o.status === 0 && o.payment?.status !== "pending" && (
                 <div className="ops-buyout">
                   <b>{sc.buyoutTitle}</b>
@@ -1798,8 +1801,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     <ArrowRight size={16} />
                   </button>
                 )}
-              {/* Atlas pays customs for this order: the operator enters the duty customs charged, before delivery. */}
-              {operations && !o.cancelled && Boolean(o.quote.customsHelp) && !o.customsSettlement && (
+              {operations && canConfirmCustomsDuty(o) && (
                 <button className="btn secondary" onClick={() => { setActualCustoms(String(Math.round((o.quote.customsDuty ?? 0) / (o.quote.fx ?? pricing.fx) * 100) / 100)); setCustomsOrder(o.id); }}>
                   {customsWords[locale].confirm}
                   <ArrowRight size={16} />
@@ -2073,6 +2075,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
             {operations && <OperatorParcelClaims order={o} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorOrderTools order={o} notifications={orderAccount.get(o.id)?.state.notifications.filter((item) => item.orderId === o.id) ?? []} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorOrderCommunication order={o} customerName={orderAccount.get(o.id)?.name ?? ""} customerEmail={orderAccount.get(o.id)?.id.replace(/^email:/, "") ?? ""} recipientAvailable={Boolean(orderAccount.get(o.id))} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
+            {operations && <OrderCheckoutBreakdown order={o} entries={orderAccount.get(o.id)?.state.entries ?? []} locale={locale} />}
             <OrderDocuments orderId={o.id} accountId={orderAccount.get(o.id)?.id} operatorMode={operations} locale={state.communication.language}/>
             <div className="order-bottom">
               <details>

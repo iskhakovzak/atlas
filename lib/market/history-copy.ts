@@ -114,14 +114,14 @@ const historyCopy: Record<string, Copy> = {
     en: v => `Customs charged ${v.sum('actual')} duty. That is more than the ${v.sum('estimated')} prepayment: the customer’s consent is needed for the ${v.sum('extra')} difference.`,
   }),
   'customs-duty-paid': /*@__PURE__*/withCyrillic({
-    ru: v => `Таможня начислила пошлину ${v.sum('actual')}. Atlas оплатил её из предоплаты ${v.sum('estimated')}.` + (v.has('refund') ? ` Остаток ${v.sum('refund')} учтён на внутреннем балансе Atlas.` : ''),
-    uz: v => `Bojxona ${v.sum('actual')} boj hisobladi. Atlas uni ${v.sum('estimated')} oldindan to‘lovdan to‘ladi.` + (v.has('refund') ? ` Qoldiq ${v.sum('refund')} Atlas ichki balansida qayd etildi.` : ''),
-    en: v => `Customs charged ${v.sum('actual')} duty. Atlas covered it from the ${v.sum('estimated')} prepayment.` + (v.has('refund') ? ` The remaining ${v.sum('refund')} was recorded in the Atlas internal balance.` : ''),
+    ru: v => `В Atlas учтено начисление пошлины ${v.sum('actual')}.` + (v.has('refund') ? ` На внутренний баланс зачислено ${v.sum('refund')}.` : ''),
+    uz: v => `Atlasda ${v.sum('actual')} boj hisoblangani qayd etildi.` + (v.has('refund') ? ` Ichki balansga ${v.sum('refund')} qo‘shildi.` : ''),
+    en: v => `Atlas recorded the ${v.sum('actual')} duty assessment.` + (v.has('refund') ? ` ${v.sum('refund')} was credited to the internal balance.` : ''),
   }),
   'customs-extra-approved': /*@__PURE__*/withCyrillic({
-    ru: v => `Доплата пошлины ${v.sum('extra')} отмечена.`,
-    uz: v => `${v.sum('extra')} boj qo‘shimcha to‘lovi belgilandi.`,
-    en: v => `Extra duty payment of ${v.sum('extra')} recorded.`,
+    ru: v => `Покупатель согласовал доплату пошлины ${v.sum('extra')}.`,
+    uz: v => `Xaridor ${v.sum('extra')} qo‘shimcha boj to‘loviga rozilik berdi.`,
+    en: v => `The customer approved the additional duty of ${v.sum('extra')}.`,
   }),
   'parcel-extra': /*@__PURE__*/withCyrillic({
     ru: v => `Взвешивание завершено. Требуется согласование доплаты ${v.sum('extra')}`,
@@ -224,7 +224,7 @@ const noticeTitles: Record<string, Record<Locale, string>> = {
   approval: /*@__PURE__*/withCyrillic({ ru: 'Нужна доплата за доставку магазина', uz: 'Do‘kon yetkazib berishi uchun qo‘shimcha to‘lov kerak', en: 'Extra payment needed for store delivery' }),
   storeDone: /*@__PURE__*/withCyrillic({ ru: 'Доставка магазина уточнена', uz: 'Do‘kon yetkazib berishi aniqlandi', en: 'Store delivery confirmed' }),
   duty: /*@__PURE__*/withCyrillic({ ru: 'Нужна доплата пошлины', uz: 'Boj uchun qo‘shimcha to‘lov kerak', en: 'Extra duty payment needed' }),
-  dutyPaid: /*@__PURE__*/withCyrillic({ ru: 'Пошлина покрыта предоплатой', uz: 'Boj oldindan to‘lovdan qoplandi', en: 'Duty covered by prepayment' }),
+  dutyPaid: /*@__PURE__*/withCyrillic({ ru: 'Начисление пошлины учтено', uz: 'Boj hisoblangani qayd etildi', en: 'Duty assessment recorded' }),
   extra: /*@__PURE__*/withCyrillic({ ru: 'Нужна доплата за доставку', uz: 'Yetkazib berish uchun qo‘shimcha to‘lov kerak', en: 'Extra delivery payment needed' }),
   weighed: /*@__PURE__*/withCyrillic({ ru: 'Посылка взвешена', uz: 'Jo‘natma tortildi', en: 'Parcel weighed' }),
 };
@@ -271,9 +271,9 @@ const noticeCopy: Record<string, NoticeCopy> = {
     en: v => `The remaining ${v.sum('refund')} of the duty prepayment was recorded in the Atlas internal balance. No bank transfer was made.`,
   }) },
   'customs-duty-match': { title: noticeTitles.dutyPaid, message: /*@__PURE__*/withCyrillic({
-    ru: v => `Пошлина ${v.sum('actual')} совпала с предоплатой.`,
-    uz: v => `${v.sum('actual')} boj oldindan to‘lovga teng.`,
-    en: v => `The ${v.sum('actual')} duty matched the prepayment.`,
+    ru: v => `Начисление ${v.sum('actual')} сохранено в заказе.`,
+    uz: v => `${v.sum('actual')} hisoblangan boj buyurtmada saqlandi.`,
+    en: v => `The ${v.sum('actual')} assessment was saved in the order.`,
   }) },
   'parcel-extra': { title: noticeTitles.extra, message: /*@__PURE__*/withCyrillic({
     ru: v => `Посылка тяжелее расчёта: нужна доплата ${v.sum('extra')}. Откройте заказ и доплатите.`,

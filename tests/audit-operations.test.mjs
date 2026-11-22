@@ -215,11 +215,13 @@ test('operatorNextStep: a delivered order whose duty Atlas pays but never settle
   s = checkout(addToCart(s, storeItem('p3'), 'US 9', 1000), 'p3', 1001);
   const base = s.orders[0];
   // Older orders reached status 5 before the duty rule; the card still shows the "confirm duty" button.
-  const delivered = {...base, status: 5, quote: {...base.quote, customsHelp: 4000, customsDuty: 120000}};
+  const paid = confirmDemoPayment(s, base.id, 1002).orders[0];
+  const delivered = {...paid, status: 5, quote: {...base.quote, customsHelp: 4000, customsDuty: 120000}};
   assert.deepEqual(operatorNextStep(delivered), {kind: 'yours', key: 'customs'});
   // Settled duty, or no customs help at all: nothing left to do.
   assert.equal(operatorNextStep({...delivered, customsSettlement: {estimated: 120000, actual: 120000, actualUsd: 10, refund: 0, extra: 0, at: 2000}}), null);
   assert.equal(operatorNextStep({...base, status: 5}), null);
+  assert.equal(operatorNextStep({...delivered, payment: base.payment}), null);
   // An open problem still comes first; a cancelled order never asks for the duty.
   assert.deepEqual(operatorNextStep(updateOrderIssueCase({...s, orders: [delivered]}, delivered.id, 'merchant', 'open', undefined, 2300).orders[0]), {kind: 'yours', key: 'problem'});
   assert.equal(operatorNextStep({...delivered, cancelled: true}), null);

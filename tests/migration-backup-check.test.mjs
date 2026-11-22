@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {inspectBackup,requiredTables} from '../scripts/check-migration-backup.mjs';
+import {routeHarness} from './support/route-harness.mjs';
 
 test('a partial backup must not be accepted as complete', () => {
   const result = inspectBackup({tables: {market_accounts: []}});
@@ -14,4 +16,52 @@ test('all required tables must be present and arrays', () => {
   assert.equal(inspectBackup({tables}).tablesComplete, true);
   tables.market_accounts = null;
   assert.deepEqual(inspectBackup({tables}).invalid, ['market_accounts']);
+});
+
+test('historical v1 backup validation uses the historical table list', () => {
+  const newTables = ['market_promo_codes', 'market_promo_redemptions', 'market_vat_scenarios'];
+  const tables = Object.fromEntries(requiredTables.filter(name => !newTables.includes(name)).map(name => [name, []]));
+  const legacy = inspectBackup({format: 'atlas-backup-v1', tables});
+  assert.equal(legacy.legacy, true);
+  assert.equal(legacy.tablesComplete, true);
+  const current = inspectBackup({tables});
+  assert.equal(current.tablesComplete, false);
+  assert.deepEqual(current.missing, newTables);
+});
+
+const owner = {userId: 'email:owner@atlas.test', email: 'owner@atlas.test'};
+
+test('admin export contains the accounting records and is labelled as a partial backup', async () => {
+  const h = routeHarness();
+  const {GET} = await h.route('app/api/backup/route.ts');
+  const cookie = h.signIn(owner);
+  h.db.sqlite.prepare('INSERT INTO market_vat_scenarios (month,revision,created_at,created_by,calculation) VALUES (?,?,?,?,?)')
+    .run('2026-11', 1, 1, owner.userId, '{"version":1}');
+  const response = await h.call(GET, {url: '/api/backup', cookie});
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const text = await response.text();
+  assert.equal(response.headers.get('x-atlas-checksum'), createHash('sha256').update(text).digest('hex'));
+  const backup = JSON.parse(text);
+  assert.equal(backup.format, 'atlas-backup-v1');
+  assert.equal(backup.filesIncluded, false);
+  assert.deepEqual(backup.missingAccountingTables, []);
+  assert.equal(backup.tables.market_vat_scenarios[0].revision, 1);
+  assert.ok(Array.isArray(backup.tables.market_ledger_entries));
+  assert.ok(Array.isArray(backup.tables.market_order_finance));
+  assert.equal(Object.hasOwn(backup.tables, 'market_auth_sessions'), false);
+  assert.equal(inspectBackup(backup).partial, true);
+  assert.equal(inspectBackup(backup).tablesComplete, false);
+});
+
+test('admin export reports absent VAT schema while carrying the existing data', async () => {
+  const h = routeHarness();
+  h.db.sqlite.exec('DROP TABLE market_vat_scenarios');
+  const {GET} = await h.route('app/api/backup/route.ts');
+  const response = await h.call(GET, {url: '/api/backup', cookie: h.signIn(owner)});
+  assert.equal(response.status, 200);
+  const backup = await response.json();
+  assert.deepEqual(backup.missingAccountingTables, ['market_vat_scenarios']);
+  assert.equal(Object.hasOwn(backup.tables, 'market_vat_scenarios'), false);
+  assert.ok(Array.isArray(backup.tables.market_order_finance));
 });
