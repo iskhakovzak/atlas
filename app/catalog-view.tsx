@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDownUp, ArrowRight, Heart, Link2, Search, SlidersHorizontal, Store, X } from 'lucide-react';
 import Link from '@/components/site-link';
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { type Product } from '@/lib/market/domain';
 import { catalogDeliverySpeed, catalogQuoteSpeed } from '@/lib/market/deals';
@@ -79,7 +79,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   const cc = catalogCopy[locale], copy = dealCopy(locale);
   const [query, setQueryState] = useState<CatalogQuery>(initial ?? emptyCatalogQuery);
   const [selected, setSelected] = useState<Product | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [saving] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const gridRef = useRef<HTMLElement>(null);
@@ -270,7 +270,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   const filtered = list.length !== pool.length;
   const panel = <FilterPanel query={query} setQuery={setQuery} facets={facets} cc={cc} pool={pool.length} locale={locale} dutyHint={dutyHint} categories={categories} />;
 
-  return <TooltipProvider delayDuration={300}><div className={'catalog-page finds-page' + (store ? ' store-page' : '')} data-mode={store ? 'store' : mode}>
+  return <TooltipProvider delayDuration={300}><Sheet><div className={'catalog-page finds-page' + (store ? ' store-page' : '')} data-mode={store ? 'store' : mode}>
     {store ? store.head : <header className="catalog-head">
       <div><h1>{mode === 'favorites' ? copy.savedTitle : cc.title}</h1><p>{mode === 'favorites' ? copy.savedIntro : cc.intro}</p></div>
       {/* The row is there from the first paint (empty until the catalog arrives), so the search below
@@ -287,10 +287,14 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
         {/* Phones: the search is the header's field (it scrolls away); this button brings it back and focuses it. Hidden
            from 761 px, where the catalog's own field below is the search (app/shell.css). */}
         {mode === 'catalog' && <button type="button" className="catalog-search-jump" aria-label={cc.search} onClick={jumpToSearch}><Search size={20} aria-hidden="true" /></button>}
-        <label className="catalog-search"><Search size={20} aria-hidden="true" /><span className="sr-only">{cc.search}</span><input id="catalog-search-input" type="search" aria-label={cc.search} value={query.q} maxLength={80} placeholder={storeName ? cc.searchInStore(storeName) : side === 'bottom' ? cc.searchPlaceholderShort : cc.searchPlaceholder} onChange={(event) => setQuery({ ...query, q: event.target.value })} />{query.q && <button type="button" className="icon-btn" aria-label={cc.clearSearch} onClick={() => setQuery({ ...query, q: '' })}><X size={18} /></button>}</label>
-        <button type="button" className="catalog-facets-button" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}><SlidersHorizontal size={18} aria-hidden="true" /><span>{cc.filters}</span>{filterCount > 0 && <b aria-label={String(filterCount)}>{filterCount}</b>}</button>
+        <div className="catalog-search">
+          <label htmlFor="catalog-search-input"><Search size={20} aria-hidden="true" /><span className="sr-only">{cc.search}</span></label>
+          <input ref={searchInput} id="catalog-search-input" type="search" value={query.q} maxLength={80} placeholder={storeName ? cc.searchInStore(storeName) : side === 'bottom' ? cc.searchPlaceholderShort : cc.searchPlaceholder} onChange={(event) => setQuery({ ...query, q: event.target.value })} />
+          {query.q && <button type="button" className="icon-btn" aria-label={cc.clearSearch} onClick={() => { searchInput.current?.focus({ preventScroll: true }); setQuery({ ...query, q: '' }); }}><X size={18} aria-hidden="true" /></button>}
+        </div>
+        <SheetTrigger asChild><button type="button" className="catalog-facets-button"><SlidersHorizontal size={18} aria-hidden="true" /><span>{cc.filters}</span>{filterCount > 0 && <b aria-label={String(filterCount)}>{filterCount}</b>}</button></SheetTrigger>
         {/* A phone shows the sort as an icon over the native picker (the picker names the chosen order); a dot marks a changed one. */}
-        <label className="catalog-sort" data-changed={query.sort !== 'best' || undefined}><span>{cc.sort}</span><ArrowDownUp size={18} aria-hidden="true" /><select value={query.sort} onChange={(event) => setQuery({ ...query, sort: event.target.value as CatalogSort })}>{(Object.keys(cc.sorts) as CatalogSort[]).map((sort) => <option key={sort} value={sort}>{cc.sorts[sort]}</option>)}</select></label>
+        <label className="catalog-sort" data-changed={query.sort !== 'best' || undefined}><span>{cc.sort}</span><ArrowDownUp size={18} aria-hidden="true" /><select aria-label={cc.sort} value={query.sort} onChange={(event) => setQuery({ ...query, sort: event.target.value as CatalogSort })}>{(Object.keys(cc.sorts) as CatalogSort[]).map((sort) => <option key={sort} value={sort}>{cc.sorts[sort]}</option>)}</select></label>
     </div>}
     {showControls && <section className="catalog-bar" aria-label={cc.filtersTitle}>
       {/* The stores as round logos: the «Магазин» filter in one tap (a store's own page is already one store). */}
@@ -341,15 +345,13 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
       </section>
     </div>}
     {store?.foot}
-    <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
-      <SheetContent side={side} showCloseButton={false} className={'catalog-sheet catalog-sheet-' + side}>
-        <header><SheetTitle>{cc.filtersTitle}</SheetTitle><SheetDescription className="sr-only">{cc.found(list.length, pool.length)}</SheetDescription><button type="button" className="icon-btn" aria-label={cc.close} onClick={() => setFiltersOpen(false)}><X size={20} /></button></header>
-        <div className="catalog-sheet-scroll">{panel}</div>
-        <footer>{filterCount > 0 && <button type="button" className="btn secondary" onClick={() => setQuery(clearedQuery(query))}>{cc.reset}</button>}<button type="button" className="btn primary" onClick={() => setFiltersOpen(false)}>{cc.show(list.length)}</button></footer>
-      </SheetContent>
-    </Sheet>
+    <SheetContent side={side} showCloseButton={false} className={'catalog-sheet catalog-sheet-' + side}>
+      <header><SheetTitle>{cc.filtersTitle}</SheetTitle><SheetDescription className="sr-only">{cc.found(list.length, pool.length)}</SheetDescription><SheetClose asChild><button type="button" className="icon-btn" aria-label={cc.close}><X size={20} aria-hidden="true" /></button></SheetClose></header>
+      <div className="catalog-sheet-scroll">{panel}</div>
+      <footer>{filterCount > 0 && <button type="button" className="btn secondary" onClick={() => setQuery(clearedQuery(query))}>{cc.reset}</button>}<SheetClose asChild><button type="button" className="btn primary">{cc.show(list.length)}</button></SheetClose></footer>
+    </SheetContent>
     <LazyProductSheet product={selected} onClose={closeSelected} />
-  </div></TooltipProvider>;
+  </div></Sheet></TooltipProvider>;
 }
 
 function EmptyResult({ mode, empty, query, setQuery, cc, copy, options, collections, locale }: { mode: 'catalog' | 'favorites'; empty: boolean; query: CatalogQuery; setQuery: (query: CatalogQuery) => void; cc: Copy; copy: ReturnType<typeof dealCopy>; options: ReturnType<typeof relaxations>; collections: Collection[]; locale: Locale }) {
