@@ -33,7 +33,7 @@ export function slimCatalogItem(item: CatalogItem): CatalogItem {
     ...(p.confirmedAt !== undefined ? { confirmedAt: p.confirmedAt } : {}),
     ...(p.sourceSellerId ? { sourceSellerId: p.sourceSellerId } : {}),
     // The «from» price and the official eBay store read the options' summary only (lib/market/catalog-summary.ts).
-    ...(p.listing ? { listing: true } : {}),
+    listing: true,
     ...(p.variantSummary ? { variantSummary: { ...(p.variantSummary.lowestPrice !== undefined ? { lowestPrice: p.variantSummary.lowestPrice } : {}), ...(p.variantSummary.priceSpread ? { priceSpread: true } : {}), ...(p.variantSummary.sellers ? { sellers: p.variantSummary.sellers } : {}) } } : {}),
   } as MerchantFind;
   return {

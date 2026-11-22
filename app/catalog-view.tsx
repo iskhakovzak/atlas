@@ -90,10 +90,11 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   // While a product's sheet is open the address is its own page (/catalog/p/[id]), pushed without a request: back closes
   // the sheet, and a reload or a shared link opens the product page. The filters stay in the catalog entry under it.
   const pushedItem = useRef(false);
+  // Carry the explicit language on both the native card link and the URL of the sheet.
+  const language = lang && /^[a-z]{2}(-[a-z]{2,4})?$/i.test(lang) ? lang : undefined;
   const select = (product: Product) => {
     setSelected(product); setRecentIds(rememberRecentProduct(browserStorage(), product.id));
     if (!product.sourceUrl || pushedItem.current) return;
-    const language = lang && /^[a-z]{2}(-[a-z]{2,4})?$/i.test(lang) ? lang : undefined;
     window.history.pushState(window.history.state, '', productPath(product.id, language));
     pushedItem.current = true;
   };
@@ -135,8 +136,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     });
   };
   // Page links keep the language address (`?lang=en`, the hreflang version); the server passes it so both renders agree.
-  const langParam = lang && /^[a-z]{2}(-[a-z]{2,4})?$/i.test(lang) ? lang : undefined;
-  const pageHref = (page: number) => catalogQueryString({ ...query, page }, langParam ? new URLSearchParams({ lang: langParam }) : undefined) || '?';
+  const pageHref = (page: number) => catalogQueryString({ ...query, page }, language ? new URLSearchParams({ lang: language }) : undefined) || '?';
 
   const items = useMemo(() => catalogItems(catalogProducts, pricing), [catalogProducts, pricing]);
   // `?item=<id>` (a product row of a store card) opens that product's sheet once the catalog is in; the sheet drops it on close.
@@ -196,7 +196,6 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   // take their place by key, so nothing moves and no photo loads twice. A tap before that opens the product's own page.
   const serverCards = !catalogReady && firstPage?.length ? firstPage : null;
   const gridItems = serverCards ?? visible;
-  const openProductPage = (product: Product) => window.location.assign(productPath(product.id, langParam));
   // A phone opened at `?page=N` (a reload, a shared link) shows pages 1..N once it knows it is a phone: it scrolls once to
   // the first product of page N, so the reader lands where the address points, not at the top of the longer list. After
   // "Показать ещё" the focus moves to the first product added (the button it was on has moved below the new cards).
@@ -321,7 +320,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
           </div>
         </section>}
         {!catalogReady && !serverCards ? <CatalogSkeleton label={cc.loading} /> : gridItems.length > 0 ? <div ref={cardsRef} className="finds-grid" onPointerEnter={preloadProductSheet} onFocus={preloadProductSheet}>
-          {gridItems.map((item, index) => <CatalogCard key={item.product.id} item={item} locale={locale} select={serverCards ? openProductPage : select}
+          {gridItems.map((item, index) => <CatalogCard key={item.product.id} item={item} locale={locale} lang={language} select={select}
             saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)}
             signals={serverCards ? [] : signalsOf(item)} inCart={!serverCards && inCart(item.product)} speed={serverCards ? catalogDeliverySpeed : speed}
             priority={paged.page === 1 && index < firstPageEager ? (index < firstPageHigh ? 'high' : 'eager') : undefined} />)}

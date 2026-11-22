@@ -8,10 +8,13 @@ const staleChunkPatterns=[/failed to fetch dynamically imported module/i,/error 
 export const staleBuildStorageKey='atlas.staleBuildReloadAt';
 /** A second failure within this time after a reload is a real outage, not an old tab: the error stays visible. */
 export const staleBuildReloadPauseMs=60_000;
-const importNavigationMs=15_000;
+const navigationIntentMs=15_000;
 type PendingImportNavigation = {from:string;to:string;expiresAt:number};
 declare global {
-  interface Window { __atlasImportNavigation?: PendingImportNavigation }
+  interface Window {
+    __atlasImportNavigation?: PendingImportNavigation;
+    __atlasCatalogNavigationUntil?: number;
+  }
 }
 
 // The browser can submit the server-rendered form before its client listeners exist.
@@ -24,13 +27,26 @@ export const earlyImportNavigationScript = `window.addEventListener('submit',fun
   destination.searchParams.set('url',link);
   var lang=data.get('lang');
   if(typeof lang==='string'&&lang)destination.searchParams.set('lang',lang);
-  window.__atlasImportNavigation={from:location.href,to:destination.href,expiresAt:Date.now()+${importNavigationMs}};
+  window.__atlasImportNavigation={from:location.href,to:destination.href,expiresAt:Date.now()+${navigationIntentMs}};
 },true);`;
+
+// Listen after the card handler. A hydrated card prevents the default to open its sheet. Before hydration the
+// anchor leaves the document, and WebKit can cancel its pending JS and CSS before pagehide.
+export const earlyCatalogNavigationScript = `window.addEventListener('click',function(event){
+  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  var link=event.target instanceof Element&&event.target.closest('.pcard a[href]');
+  if(!link||(link.target&&link.target!=='_self')||link.hasAttribute('download'))return;
+  var destination=new URL(link.href);
+  if(destination.origin===location.origin&&/^\\/catalog\\/p\\/[^/]+$/.test(destination.pathname)){
+    window.__atlasCatalogNavigationUntil=Date.now()+${navigationIntentMs};
+  }
+});
+window.addEventListener('pageshow',function(event){if(event.persisted)delete window.__atlasCatalogNavigationUntil;});`;
 
 /** Keep an explicitly submitted import if WebKit cancels a lazy chunk while leaving the page. */
 export function rememberImportNavigation(href:URL):void{
   if(typeof window==='undefined'||href.origin!==window.location.origin||href.pathname!=='/order-by-link'||!href.searchParams.get('url'))return;
-  window.__atlasImportNavigation={from:window.location.href,to:href.href,expiresAt:Date.now()+importNavigationMs};
+  window.__atlasImportNavigation={from:window.location.href,to:href.href,expiresAt:Date.now()+navigationIntentMs};
 }
 
 export function isStaleChunkError(reason:unknown):boolean{
@@ -47,6 +63,7 @@ export function staleBuildReloadAllowed(lastReloadAt:string|null,now:number):boo
 export function reloadForStaleBuild(reason:unknown):boolean{
   if(typeof window==='undefined'||!isStaleChunkError(reason))return false;
   const now=Date.now();
+  if(now<(window.__atlasCatalogNavigationUntil??0))return false;
   try{
     if(!staleBuildReloadAllowed(window.sessionStorage.getItem(staleBuildStorageKey),now))return false;
     window.sessionStorage.setItem(staleBuildStorageKey,String(now));

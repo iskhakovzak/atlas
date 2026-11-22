@@ -51,6 +51,7 @@ test('each card carries only what the card shows, much less than the product', (
   assert.deepEqual(slim.product.variantSummary, { lowestPrice: 40, priceSpread: true, sellers: ['seller'] });
   assert.ok(JSON.stringify(slim).length * 2 < JSON.stringify(item).length, `${JSON.stringify(slim).length} vs ${JSON.stringify(item).length}`);
   const page = catalogFirstPage(products, [], tariff, emptyCatalogQuery, 'ru');
+  assert.ok(page.every((item) => item.product.listing === true), 'SSR cards always ask for the full product when opened');
   assert.ok(JSON.stringify(page).length < 24 * 1200, `${JSON.stringify(page).length} characters for 24 cards`);
 });
 
@@ -63,6 +64,8 @@ test('the page renders the first page and the view keeps those cards in place un
   assert.match(view, /const gridItems = serverCards \?\? visible;/);
   // One grid element, cards keyed by product: the full cards replace the server ones in place.
   assert.match(view, /gridItems\.map\(\(item, index\) => <CatalogCard key=\{item\.product\.id\}/);
+  assert.match(view, /lang=\{language\} select=\{select\}/, 'SSR and hydrated cards open the same sheet');
+  assert.doesNotMatch(view, /window\.location\.assign\(/);
   assert.match(view, /\{!catalogReady && !serverCards \? <CatalogSkeleton/);
   // Only the first row loads at once.
   assert.equal(firstPageEager, 4);

@@ -47,6 +47,8 @@ export function catalogFormatter(locale: Locale) {
 
 export type CatalogCardProps = {
   item: CatalogItem; locale: Locale; select: (product: Product) => void;
+  /** Language to carry when opening the product link without JavaScript or in a new tab. */
+  lang?: string;
   saved: boolean; canSave: boolean; saving: boolean; onSave: () => void;
   /** Chips from `signalsFor` (at most two, at most one coloured); none on the home teaser. */
   signals?: Signal[];
@@ -66,7 +68,7 @@ export type CatalogCardProps = {
  * One catalog product. The whole card opens the product sheet (an unconfirmed price too: the sheet says so and the
  * order flow fetches the price again); "В корзину" on a computer and the round "+" on a phone go to the variant choice.
  */
-export function CatalogCard({ item, locale, select, saved, canSave, saving, onSave, signals = [], inCart = false, speed = catalogDeliverySpeed, variant = 'full', guestSave = false, priority }: CatalogCardProps) {
+export function CatalogCard({ item, locale, lang, select, saved, canSave, saving, onSave, signals = [], inCart = false, speed = catalogDeliverySpeed, variant = 'full', guestSave = false, priority }: CatalogCardProps) {
   const { product, referenceUsd, discount } = item;
   const { pricing } = useMarket();
   const copy = dealCopy(locale), cc = catalogCopy[locale];
@@ -87,7 +89,7 @@ export function CatalogCard({ item, locale, select, saved, canSave, saving, onSa
   const preload = () => preloadCatalogProduct(product);
   // "+" and "В корзину" open the product page (colour, size and the sum are chosen there, redesign stage 5): the sheet
   // over the catalog, or the page itself where the link is opened in a new tab or without scripts.
-  const productHref = productPath(product.id);
+  const productHref = productPath(product.id, lang);
   const openFromLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

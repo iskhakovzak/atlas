@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { earlyImportNavigationScript, isStaleChunkError, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
+import { earlyCatalogNavigationScript, earlyImportNavigationScript, isStaleChunkError, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
 
 const chrome = new TypeError('Failed to fetch dynamically imported module: https://atlas.example/_next/static/chunks/product-sheet-Abc123.js');
 
@@ -87,6 +87,37 @@ test('stale recovery keeps the exact import destination and still allows only on
   assert.equal(assigned, destination.href);
   assert.equal(win.reloads, 0);
   assert.equal(reloadForStaleBuild(chrome), false);
+});
+
+test('a native catalog click survives Safari cancelling the old page CSS', (t) => {
+  const win = fakeWindow();
+  const listeners = new Map();
+  win.addEventListener = (type, listener) => listeners.set(type, listener);
+  globalThis.window = win;
+  t.after(() => { delete globalThis.window; });
+  const location = new URL('https://atlas.example/catalog?lang=ru&q=running%20shoes');
+  class Element {
+    link = { href: location.origin + '/catalog/p/shoe?lang=ru', target: '', hasAttribute: () => false };
+    closest(selector) { return selector === '.pcard a[href]' ? this.link : null; }
+  }
+  runInNewContext(earlyCatalogNavigationScript, { window: win, location, URL, Element });
+  const click = listeners.get('click');
+  const target = new Element();
+  click({ target, button: 0, defaultPrevented: true }); // The sheet handled the click.
+  click({ target, button: 0, metaKey: true });
+  click({ target: { closest: () => target.link }, button: 0 });
+  assert.equal(win.__atlasCatalogNavigationUntil, undefined);
+  click({ target, button: 0 });
+  listeners.get('pageshow')({ persisted: false });
+  const css = new Error('Unable to preload CSS for /_next/static/css/shell-extras.css');
+  assert.equal(reloadForStaleBuild(css), false);
+  assert.equal(win.sessionStorage.getItem(staleBuildStorageKey), null);
+  assert.equal(win.reloads, 0);
+
+  listeners.get('pageshow')({ persisted: true });
+  assert.equal(win.__atlasCatalogNavigationUntil, undefined);
+  assert.equal(reloadForStaleBuild(css), true);
+  assert.equal(win.reloads, 1);
 });
 
 test('a stale chunk keeps the lazy part pending while the page reloads', async (t) => {
