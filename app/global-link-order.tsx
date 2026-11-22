@@ -603,6 +603,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const catalogCountryLocked=catalogProductFlow && Boolean(dealSeed || (currentCatalogSeed?.country && countries.includes(canonicalCountry(currentCatalogSeed.country)) && canonicalCountry(currentCatalogSeed.country)!=='Другая страна'));
   const variantsForColor = useMemo(() => selectedColor ? variants.filter(item => item.color === selectedColor) : variantColors.length===1 ? variants.filter(item => item.color === variantColors[0]) : variantColors.length ? [] : variants, [variants,selectedColor,variantColors]);
   const complexVariants=variantsForColor.some(v=>(v.options??[]).some(o=>!/colou?r|shade/i.test(o.name)&&o.name!==v.sizeLabel&&!(o.value===v.size&&/size/i.test(o.name))&&!(v.sizeAlternates??[]).some(a=>a.value===o.value)&&new Set(variantsForColor.flatMap(option=>(option.options??[]).filter(axis=>axis.name===o.name).map(axis=>axis.value))).size>1))||new Set(variantsForColor.map(v=>`${v.color??''}|${v.size??''}`)).size<variantsForColor.length;
+  const graphicsGroups = variants.some(item => item.color && item.options?.some(option => option.name === 'Graphics' && option.value === item.color));
+  const configDetails = graphicsGroups ? ['Processor', 'RAM', 'Screen'].flatMap(axis => {
+    const values = new Set(variantsForColor.flatMap(item => item.options?.filter(option => option.name === axis).map(option => option.value) ?? []));
+    return values.size === 1 ? [...values] : [];
+  }).join(' · ') : '';
   // Sold-out sizes stay in the grid, struck out (one standard with the axis picker, 2 November 2026); a long run of sizes
   // leaves them out instead of a wall of struck chips.
   const variantSizes = useMemo(() => {
@@ -647,7 +652,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   function applyVariantChoice(item:ProductVariant|undefined,knownCurrency=true){
     if(!item){setVariant("");setSelectedSize("");return}
     setVariant(item.label);setSelectedColor(item.color??"");setSelectedSize(item.size??"");
-    if(item.price!==undefined&&knownCurrency)setAmount(String(item.price));else if(storeBasePrice!==undefined)setAmount(String(storeBasePrice));else if(variants.some(value=>value.price!==undefined))setAmount("");
+    if(item.price!==undefined&&knownCurrency)setAmount(String(item.price));else if(priceLoadable(item))setAmount("");else if(storeBasePrice!==undefined)setAmount(String(storeBasePrice));else if(variants.some(value=>value.price!==undefined))setAmount("");
     const ownGallery=variantGallery(item,colorwayImages,source);
     if(ownGallery.length){setImages(ownGallery);setImage(ownGallery[0]);}
   }
@@ -709,19 +714,25 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   function selectColorway(color:string){
     setFormIssue("");
     const choices=variants.filter(item=>item.color===color);
-    const first=choices.find(item=>item.available)??choices[0];
+    const orderableChoices=choices.filter(isOrderableVariant);
+    const first=orderableChoices[0]??choices[0];
+    const single=orderableChoices.length===1&&!choices.some(item=>item.size)?orderableChoices[0]:undefined;
     // The chosen color tapped again picks its only option back (after "add to cart" or removing it from the list).
     if(color===selectedColor){
-      if(first&&!choices.some(item=>item.size)&&!picked[first.label]){applyVariantChoice(first);setPicked(current=>manyMode?{...current,[first.label]:1}:{[first.label]:1})}
+      if(single&&!picked[single.label]){applyVariantChoice(single);setPicked(current=>manyMode?{...current,[single.label]:1}:{[single.label]:1})}
       return;
     }
-    const gallery=colorwayImages.find(item=>item.color===color)?.images??[];
-    const nextImages=gallery.length?gallery:first?.image?[first.image]:[];
+    const nextImages=variantGallery(first,colorwayImages,source);
     setSelectedColor(color);setSelectedSize('');setVariant('');
     setImages(nextImages);
-    setImage(first?.image&&nextImages.includes(first.image)?first.image:nextImages[0]??'');
+    setImage(nextImages[0]??'');
+    setAdded(null);setGoneOptions([]);setChoiceNote("");
     if(choices.some(item=>item.price!==undefined||priceLoadable(item)))setAmount('');
-    if(!choices.some(item=>item.size)&&first){applyVariantChoice(first);setPicked(current=>manyMode?{...current,[first.label]:current[first.label]??1}:{[first.label]:current[first.label]??1})}
+    if(single)applyVariantChoice(single);
+    setPicked(current=>{
+      if(single)return manyMode?{...current,[single.label]:current[single.label]??1}:{[single.label]:1};
+      return manyMode?current:{};
+    });
   }
   /** What the customer has chosen now, to apply again after a reload. */
   function currentChoices():DraftChoices{
@@ -1430,7 +1441,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // Up to six colours with their own photos: tiles whose photo fills the tile, the name under it, filling the width.
   // More: the same tiles in one row that scrolls sideways, the chosen one kept in view. No photos: name chips.
   const colourMode = !colourPhotosDiffer ? "names" : variantColors.length > 6 ? "rail" : "tiles";
-  const colourHeading = ((colourMode === "rail" && colourPeek) || selectedColor) ? displayOptionValue(((colourMode === "rail" && colourPeek) || selectedColor) as string, "color") : c.selectColor;
+  const colourHeading = ((colourMode === "rail" && colourPeek) || selectedColor) ? displayOptionValue(((colourMode === "rail" && colourPeek) || selectedColor) as string, "color") : graphicsGroups ? tx("Выберите видеокарту","Videokartani tanlang","Choose a graphics card") : c.selectColor;
   // Sizes with a fit word ("M Tall", "XL Short") fall into labelled rows — Regular, Short, Tall — whose tiles carry
   // the size only, so "3XL Short" no longer has to fit a phone tile (29 October 2026). One fit: a single grid.
   const sizeGroups = (() => {
@@ -1888,11 +1899,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
             <div className="field variant-matrix" data-order-variant tabIndex={-1}>
               <label htmlFor="variant">{c.variant}</label>
               {variants.length===1 ? <div className="single-variant-selection lo-single-option">
-                <span><small>{k.onlyOption}</small><b>{variants[0].label==='Выбранный вариант'||variants[0].label==='Объявление eBay'?name||variants[0].label:variantColors.length===1&&!variants[0].size?describeSingleColorway(variantColors[0]).primary:variants[0].label}</b>{stockText(variants[0],k)&&<em className="lo-stock">{stockText(variants[0],k)}</em>}</span>
+                <span><small>{k.onlyOption}</small><b>{variants[0].label==='Выбранный вариант'||variants[0].label==='Объявление eBay'?name||variants[0].label:!graphicsGroups&&variantColors.length===1&&!variants[0].size?describeSingleColorway(variantColors[0]).primary:variants[0].label}</b>{stockText(variants[0],k)&&<em className="lo-stock">{stockText(variants[0],k)}</em>}</span>
                 <Stepper value={picked[variants[0].label]??1} max={maxFor(variants[0])} label={k.quantity} k={k} onChange={value=>setPickQuantity(variants[0].label,value)}/>
                 <input id="variant" value={variant} readOnly required className="sr-only" aria-label={c.variant}/>
               </div> : variants.length && (variantColors.length||variantSizes.length) ? <>
-                {variantColors.length>0&&<div className={"variant-step"+(variantColors.length>1?" lo-colours-main":"")}><div className="vp-head"><b>{variantColors.length===1?tx('Расцветка по ссылке','Havoladagi rang','Linked colorway'):c.color}</b>{variantColors.length!==1&&<span className={selectedColor||colourPeek?undefined:"vp-hint"}>{colourHeading}</span>}</div>{variantColors.length===1?<><div className="single-variant-selection"><span>{displayOptionValue(describeSingleColorway(variantColors[0]).primary, "color")}</span><small>{tx('Одна расцветка по этой ссылке','Bu havolada bitta rang varianti','One colorway in this link')}</small></div><p className="single-colorway-note">{tx('Для другого цвета нужна ссылка на соответствующий артикул магазина.','Boshqa rang uchun do‘kondagi tegishli artikl havolasi kerak.','Another color requires a link to its separate store item.')}</p><details className="single-colorway-source"><summary>{tx('Полное название расцветки в магазине','Do‘kondagi rangning to‘liq nomi','Full store colorway name')}</summary><span>{variantColors[0]}</span></details></>:colourOptions}</div>}
+                {variantColors.length>0&&<div className={"variant-step"+(variantColors.length>1?" lo-colours-main":"")}><div className="vp-head"><b>{graphicsGroups?tx('Видеокарта','Videokarta','Graphics card'):variantColors.length===1?tx('Расцветка по ссылке','Havoladagi rang','Linked colorway'):c.color}</b>{(graphicsGroups||variantColors.length!==1)&&<span className={selectedColor||colourPeek?undefined:"vp-hint"}>{colourHeading}</span>}</div>{graphicsGroups?variantColors.length>1&&colourOptions:variantColors.length===1?<><div className="single-variant-selection"><span>{displayOptionValue(describeSingleColorway(variantColors[0]).primary, "color")}</span><small>{tx('Одна расцветка по этой ссылке','Bu havolada bitta rang varianti','One colorway in this link')}</small></div><p className="single-colorway-note">{tx('Для другого цвета нужна ссылка на соответствующий артикул магазина.','Boshqa rang uchun do‘kondagi tegishli artikl havolasi kerak.','Another color requires a link to its separate store item.')}</p><details className="single-colorway-source"><summary>{tx('Полное название расцветки в магазине','Do‘kondagi rangning to‘liq nomi','Full store colorway name')}</summary><span>{variantColors[0]}</span></details></>:colourOptions}{configDetails&&<p className="lo-config-details">{configDetails}</p>}</div>}
                 {(variantColors.length===0||selectedColor)&&!complexVariants&&variantSizes.length>0&&<div className="variant-step"><div className="vp-head"><b>{variantSizeLabel||c.size}</b><span className={selectedSize?undefined:"vp-hint"}>{selectedSize?(sizeDisplay(selectedSize)):sizeStep?c.selectSize:c.selectVariant}</span></div>{(adidasSizes||nikeSizeSystem)&&<div className="variant-options lo-size-formats" role="group" aria-label={tx("Формат размера","O‘lcham formati","Size format")}><span className="lo-size-seg">{(["us","eu","uk","cm"] as const).map(format=><button type="button" key={format} aria-pressed={sizeFormat===format} onClick={()=>setSizeFormat(format)}>{format==="cm"?tx("СМ","SM","CM"):format.toUpperCase()}</button>)}</span>{nikeSizeSystem&&<button type="button" className="lo-size-help" aria-expanded={sizeChartOpen} aria-controls="nike-size-chart" aria-label={tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')} title={tx('Таблица размеров Nike','Nike o‘lcham jadvali','Nike size chart')} onClick={()=>setSizeChartOpen(open=>!open)}><CircleHelp size={18} aria-hidden="true"/></button>}{adidasSizes&&<a className="lo-size-chart" href="https://www.adidas.com/us/help/size_charts/men-shoes" target="_blank" rel="noopener noreferrer">{tx("Таблица adidas","adidas jadvali","adidas chart")}<ExternalLink size={14} aria-hidden="true"/></a>}{sizeFormat==="cm"&&<small>{adidasSizes?tx("Длина стопы, см","Oyoq uzunligi, sm","Foot length, cm"):tx("CM/JP по таблице Nike","Nike jadvali bo‘yicha CM/JP","CM/JP by Nike's chart")}</small>}</div>}{sizeGroups.length>1?<div className="lo-size-groups">{sizeGroups.map(group=><div className="lo-size-group" key={group.fit||"regular"}><small>{group.fit||tx("Обычные","Oddiy","Regular")}</small><div className="variant-options sizes vp-chips">{group.sizes.map(item=>sizeTile(item.size,item.base))}</div></div>)}</div>:<div className="variant-options sizes vp-chips">{variantSizes.map(size=>sizeTile(size))}</div>}{nikeSizeSystem&&sizeChartOpen&&<div className="nike-size-guide" id="nike-size-chart">
                   {selectedNikeSize&&<p className="nike-selected-size">{tx('Выбранный размер','Tanlangan o‘lcham','Selected size')}: <strong>US {selectedNikeSize.us}</strong><span>EU {selectedNikeSize.eu}</span><span>UK {selectedNikeSize.uk}</span><span>CM/JP {selectedNikeSize.cmLabel}</span><span>{tx('Стопа','Oyoq','Foot')} {selectedNikeSize.footLengthCm===undefined?'—':selectedNikeSize.footLengthCm} {tx('см','sm','cm')}</span></p>}
                   <div className="nike-size-chart"><b>{tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')}</b>
@@ -1926,7 +1937,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
                   quantity appears in the "several" mode (owner, 12 October 2026). */}
               {picks.length > 0 && <ul className={"lo-picks" + (manyMode ? "" : " single")} aria-label={k.chosen}>{picks.map(([label, quantity]) => {
                 const option = pickedVariant(label);
-                const optionPrice = option?.price ?? Number(amount);
+                const optionPrice = priceOf(label);
                 const shown = pickText(option, label);
                 return <li key={label}>
                   <Check className="lo-pick-tick" size={18} aria-hidden="true"/>

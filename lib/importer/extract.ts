@@ -976,6 +976,12 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
   }
   const colorAt = dims.indexOf('color_name') >= 0 ? dims.indexOf('color_name') : dims.findIndex(name => /^(style|pattern)_name$/.test(name));
   const sizeAt = dims.indexOf('size_name');
+  const graphics = dims[colorAt] === 'style_name' && dims.includes('processor_description') && dims.includes('computer_memory_size')
+    && rows.every(row => /^(?:RTX|GTX|RX)\s+\d{3,4}\b/i.test(row.values[colorAt]));
+  const configNames: Record<string, string> = {processor_description: 'Processor', computer_memory_size: 'RAM', size_name: 'Screen', style_name: 'Graphics'};
+  const visual = jsonAfterKey(html, 'visualDimensions', Math.max(0, html.indexOf('"landingAsinColor"')));
+  const visualIndexes = Array.isArray(visual) ? visual.map(name => dims.indexOf(name)) : [];
+  const usesVisualKey = visualIndexes.length > 0 && visualIndexes.every(index => index >= 0);
   const rest = dims.map((_, index) => index).filter(index => index !== colorAt && index !== sizeAt);
   const selectedRow = rows.find(row => row.asin === selectedId)!;
   const selectedColor = colorAt >= 0 ? selectedRow.values[colorAt] : undefined;
@@ -1007,27 +1013,37 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
   const variants: ProductVariant[] = bounded.map(({asin, values}) => {
     const color = colorAt >= 0 ? values[colorAt] || undefined : undefined;
     const sizeParts = [sizeAt, ...rest].filter(index => index >= 0).map(index => values[index]).filter(Boolean);
-    const size = sizeParts.join(' · ') || undefined;
+    const size = graphics ? undefined : sizeParts.join(' · ') || undefined;
     const own = asin === selectedId;
     const known = own ? landing.availabilityKnown : stock.has(asin);
-    const gallery = color ? galleries.get(color) : undefined;
+    const key = usesVisualKey ? visualIndexes.map(index => values[index]).filter(Boolean).join(' ') : color;
+    const gallery = key ? galleries.get(key) ?? (color ? galleries.get(color) : undefined) : undefined;
     return {
       id: asin,
       sourceUrl: `https://www.amazon.com/dp/${asin}?th=1&psc=1`,
       color,
       size,
-      sizeLabel: sizeAt >= 0 ? 'Размер' : undefined,
-      options: dims.map((name, index) => ({name: amazonDimensionNames[name] ?? clean(name.replace(/_name$/, '').replace(/_/g, ' ')), value: values[index]})).filter(option => option.value),
+      sizeLabel: !graphics && sizeAt >= 0 ? 'Размер' : undefined,
+      options: dims.map((name, index) => ({name: (graphics ? configNames[name] : undefined) ?? amazonDimensionNames[name] ?? clean(name.replace(/_name$/, '').replace(/_/g, ' ')), value: values[index]})).filter(option => option.value),
       label: values.filter(Boolean).join(' · '),
       // An unknown combination stays offered (it exists as a child ASIN); the live check confirms it before the cart.
       available: own ? landing.available : stock.get(asin) ?? true,
       availabilityKnown: known,
       price: own ? landing.price : undefined,
       image: gallery?.[0],
+      ...(gallery?.length ? {images: gallery} : {}),
     };
   });
-  const colorwayImages = [...galleries].map(([color, images]) => ({color, images}));
-  return {variants, colorwayImages, selectedId, selectedColor, complete: bounded.length === rows.length ? undefined : false};
+  // Export a group gallery only when its matched configurations agree. Every option keeps its own exact gallery.
+  const byColor = new Map<string, string[] | null>();
+  for (const variant of variants) {
+    if (!variant.color || !variant.images?.length) continue;
+    const existing = byColor.get(variant.color);
+    if (existing === undefined) byColor.set(variant.color, variant.images);
+    else if (existing && existing.join('\n') !== variant.images.join('\n')) byColor.set(variant.color, null);
+  }
+  const colorwayImages = [...byColor].flatMap(([color, images]) => images ? [{color, images}] : []);
+  return {variants, colorwayImages, selectedId, selectedColor, graphics, complete: bounded.length === rows.length ? undefined : false};
 }
 
 function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
@@ -1058,15 +1074,19 @@ function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
   const availabilityBlock = /id=["']availability["']/i.test(html);
   const twister = title ? amazonTwister(html, sourceUrl, {price, available: !unavailable, availabilityKnown: availabilityBlock}) : undefined;
   const variants: ProductVariant[] = twister?.variants ?? (title ? [{label: 'Выбранный вариант', available: !unavailable, availabilityKnown: availabilityBlock, price, image: images[0]}] : []);
+  const active = twister?.graphics ? variants.find(item => item.id === twister.selectedId) : undefined;
+  const nameKey = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const configurationWords = new Set(active?.options?.map(option => nameKey(option.value)));
+  const productName = active ? title?.split(/,\s*/).filter(part => !configurationWords.has(nameKey(part))).join(', ') || title : title;
   const warnings: string[] = ['Доставка магазина не опубликована — указан изменяемый резерв $10; для заказа из магазина от $50 его не берём.'];
   if (price === undefined) warnings.unshift('Цена не найдена в американском блоке Amazon: укажите её со страницы выбранного варианта.');
   if (unavailable) warnings.push('Amazon сообщает, что выбранный товар недоступен.');
   return {
     ...(twister ? {colorwayImages: twister.colorwayImages, selectedVariantId: twister.selectedId, selectedVariantColor: twister.selectedColor, variantScope: 'group' as const, variantsComplete: twister.complete} : {}),
-    title,
+    title: productName,
     brand,
     category,
-    declarationDescription: declarationFor(category, title ?? '', brand),
+    declarationDescription: declarationFor(category, productName ?? '', brand),
     image: images[0],
     images,
     price,

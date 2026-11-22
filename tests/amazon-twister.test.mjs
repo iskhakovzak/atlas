@@ -49,3 +49,26 @@ test('A sibling page fills in the price it knows and never forgets a known one',
   const added = mergeLoadedVariants(first.variants.slice(0, 3), second.variants);
   assert.deepEqual(added.map(v => v.label), ['4 · Black', '5 · Black', '4 · Red/White', '5 · Red/White']);
 });
+
+test('Amazon laptop configurations use the declared visual dimensions and keep RAM separate from screen size', () => {
+  const display = {
+    B0BXFKXG6N: ['Intel Core 7-240H', '16 GB', '16 inches', 'RTX 5050'],
+    B0HPGX6JWQ: ['Intel Core 7-240H', '24 GB', '16 inches', 'RTX 5050'],
+    B0FBHXJG7K: ['Intel Core 7-240H', '16 GB', '16 inches', 'RTX 5060'],
+  };
+  const photos = Object.fromEntries(['5050','5060'].map(gpu => [`Intel Core 7-240H 16 inches RTX ${gpu}`, [{large: `https://m.media-amazon.com/images/I/${gpu}._AC_.jpg`}]]));
+  const html = `<span id="productTitle">Alienware 16 Aurora Gaming Laptop, RTX 5050, Intel Core 7 240H</span>
+  <div id="corePrice_feature_div"><span class="a-offscreen">$1197.99</span></div><div id="availability">In Stock</div>
+  <script>var options=${JSON.stringify({currentAsin:'B0BXFKXG6N',dimensions:['processor_description','computer_memory_size','size_name','style_name'],dimensionValuesDisplayData:display})};</script>
+  <script>var gallery=${JSON.stringify({landingAsinColor:'Intel Core 7-240H 16 inches RTX 5050',colorImages:photos,visualDimensions:['processor_description','size_name','style_name']})};</script>`;
+  const result = extractProduct(html, 'https://www.amazon.com/dp/B0BXFKXG6N');
+  assert.equal(result.title, 'Alienware 16 Aurora Gaming Laptop');
+  assert.deepEqual(result.colorwayImages.map(g => [g.color, g.images[0].match(/(?:5050|5060)/)[0]]), [['RTX 5050','5050'], ['RTX 5060','5060']]);
+  const other = result.variants.find(v => v.id === 'B0FBHXJG7K');
+  assert.equal(other.size, undefined);
+  assert.equal(other.price, undefined, 'the configuration still loads its own price');
+  assert.match(other.image, /5060/);
+  assert.deepEqual(other.options.map(item => item.name), ['Processor','RAM','Screen','Graphics']);
+  assert.equal(other.label, 'Intel Core 7-240H · 16 GB · 16 inches · RTX 5060', 'saved choices keep the same label');
+  assert.deepEqual(result.variants.filter(v => v.color === 'RTX 5050').map(v => v.options.find(item => item.name === 'RAM').value), ['16 GB','24 GB']);
+});
