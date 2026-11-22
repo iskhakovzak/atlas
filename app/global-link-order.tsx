@@ -1584,10 +1584,15 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     <div className={"lo-page" + ((source || isSourcedFlow) && !showSourceForm ? " lo-page-loaded" : "") + (catalogMode ? " pd-page" : "") + (inSheet ? " pd-in-sheet" : "")}>
       {!catalogMode && <header className="orders-head"><div><h1>{lc.title}</h1><p>{(source || isSourcedFlow) && !showSourceForm ? lc.leadLoaded : lc.lead}</p></div></header>}
 
-      {(showSourceForm || (!requestedUrl && resumeChecked)) && <form className="lo-link" onSubmit={(e) => { e.preventDefault(); openLink(); }} aria-busy={busy} noValidate>
+      {(showSourceForm || (!requestedUrl && resumeChecked)) && <form className="lo-link" action="/order-by-link" method="get" onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy) openLink(String(new FormData(e.currentTarget).get("url") ?? ""));
+      }} aria-busy={busy} noValidate>
+        <input type="hidden" name="lang" value={lang} />
         <label className="sr-only" htmlFor="source-url">{lc.label}</label>
         <span className="lo-link-field"><Link2 size={20} aria-hidden="true" /><input
           id="source-url"
+          name="url"
           type="url"
           inputMode="url"
           autoComplete="off"

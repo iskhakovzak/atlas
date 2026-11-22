@@ -68,9 +68,9 @@ function useLinkSubmit(){
   window.addEventListener('pageshow',reset);
   return ()=>{window.clearTimeout(timer);window.removeEventListener('pagehide',reset);window.removeEventListener('pageshow',reset)};
  },[pendingTarget]);
- function submit(event:FormEvent){
+ function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  open(url);
+  open(String(new FormData(event.currentTarget).get('url')??''));
  }
  function open(value:string,showInvalid=true){
   const raw=value.trim();
@@ -116,7 +116,8 @@ function HomeLinkForm(){
  const clip=useClipboardLink();
  const points=status==='authenticated'?c.hero.memberPoints:c.hero.guestPoints;
  return <>
-  <form id="home-link-form" className="home-link-form" onSubmit={submit} noValidate>
+  <form id="home-link-form" className="home-link-form" action="/order-by-link" method="get" onSubmit={submit} noValidate>
+   <input type="hidden" name="lang" value={locale}/>
    <label className="sr-only" htmlFor="finds-product-url">{c.hero.label}</label>
    <span className="home-link-field"><Link2 size={20} aria-hidden="true"/><input id="finds-product-url" name="url" type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" value={url} placeholder={c.hero.placeholder} aria-invalid={!!error} aria-describedby={error?'home-link-error':'home-link-note'} onFocus={prefetch} onChange={event=>change(event.target.value)} onPaste={event=>{const text=event.clipboardData.getData('text');if(!text.trim())return;event.preventDefault();pasted(text)}}/><PasteButton targetId="finds-product-url" locale={locale} ready={clip.ready} onPaste={text=>{clip.used();pasted(text)}}/></span>
    {/* While the order page opens: a spinner over the hidden label, so the button keeps its width. */}
