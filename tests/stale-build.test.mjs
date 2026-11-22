@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isStaleChunkError, loadChunk, reloadForStaleBuild, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
+import { isStaleChunkError, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
 
 const chrome = new TypeError('Failed to fetch dynamically imported module: https://atlas.example/_next/static/chunks/product-sheet-Abc123.js');
 
@@ -44,6 +44,27 @@ test('the first stale chunk reloads the page, a second one right after leaves th
   await assert.rejects(loadChunk(() => Promise.reject(chrome)), chrome);
   await assert.rejects(loadChunk(() => Promise.reject(new Error('boom'))), /boom/);
   assert.equal(await loadChunk(() => Promise.resolve(7)), 7);
+});
+
+test('stale recovery keeps the exact import destination and still allows only one recovery', (t) => {
+  const win = fakeWindow();
+  let assigned;
+  Object.assign(win.location, {
+    origin: 'https://atlas.example',
+    href: 'https://atlas.example/?lang=ru',
+    assign(href) { assigned = href; },
+  });
+  globalThis.window = win;
+  t.after(() => { delete globalThis.window; });
+  const destination = new URL('/order-by-link', win.location.origin);
+  destination.searchParams.set('url', 'https://www.ebay.com/itm/123456789012?var=98765432109');
+  destination.searchParams.set('lang', 'ru');
+  rememberImportNavigation(destination);
+  rememberImportNavigation(new URL(destination.pathname + destination.search, 'https://other.example'));
+  assert.equal(reloadForStaleBuild(new TypeError('Importing a module script failed.')), true);
+  assert.equal(assigned, destination.href);
+  assert.equal(win.reloads, 0);
+  assert.equal(reloadForStaleBuild(chrome), false);
 });
 
 test('a stale chunk keeps the lazy part pending while the page reloads', async (t) => {

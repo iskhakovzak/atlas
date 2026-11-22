@@ -17,7 +17,7 @@ import {formatKg,formatPercent,formatPriceUsd,formatSum,formatUsd,groupDigits} f
 import {expressLead,factPrice,speedDaysRange,speedPriceRange,tariffRows} from '@/lib/market/home-facts';
 import {catalogSearchFor,looksLikeLink,storeNamedIn} from '@/lib/market/shared-link';
 import {startNavigationFeedback} from '@/lib/market/navigation-feedback';
-import {loadChunk} from '@/lib/market/stale-build';
+import {loadChunk,rememberImportNavigation} from '@/lib/market/stale-build';
 import {firstProfileAction} from '@/lib/market/profile-strip';
 import {deliveryDaysFor,deliveryRegions,paymentLabels} from '@/lib/market/site-content';
 import type {Locale} from '@/lib/market/i18n';
@@ -86,7 +86,9 @@ function useLinkSubmit(){
   setError('');setHelp(null);setPendingTarget(target);
   // In place, as SiteLink does: the order page reads ?url= on arrival and starts loading the product (app/global-link-order.tsx).
   startNavigationFeedback();
-  router.push('/order-by-link?url='+encodeURIComponent(target));
+  const href='/order-by-link?'+new URLSearchParams({url:target,lang:locale}).toString();
+  rememberImportNavigation(new URL(href,window.location.origin));
+  router.push(href);
  }
  const change=useCallback(()=>{setError('');setHelp(null)},[]);
  // A pasted store link goes straight to its calculation (the order page starts loading it on arrival); other text just pastes.

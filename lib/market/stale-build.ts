@@ -8,6 +8,14 @@ const staleChunkPatterns=[/failed to fetch dynamically imported module/i,/error 
 export const staleBuildStorageKey='atlas.staleBuildReloadAt';
 /** A second failure within this time after a reload is a real outage, not an old tab: the error stays visible. */
 export const staleBuildReloadPauseMs=60_000;
+const importNavigationMs=15_000;
+let pendingImportNavigation: {from:string;to:string;expiresAt:number}|undefined;
+
+/** Keep an explicitly submitted import if WebKit cancels a lazy chunk while leaving the page. */
+export function rememberImportNavigation(href:URL):void{
+  if(typeof window==='undefined'||href.origin!==window.location.origin||href.pathname!=='/order-by-link'||!href.searchParams.get('url'))return;
+  pendingImportNavigation={from:window.location.href,to:href.href,expiresAt:Date.now()+importNavigationMs};
+}
 
 export function isStaleChunkError(reason:unknown):boolean{
   const message=reason instanceof Error?reason.message:typeof reason==='string'?reason:'';
@@ -27,7 +35,13 @@ export function reloadForStaleBuild(reason:unknown):boolean{
     if(!staleBuildReloadAllowed(window.sessionStorage.getItem(staleBuildStorageKey),now))return false;
     window.sessionStorage.setItem(staleBuildStorageKey,String(now));
   }catch{return false;/* Without storage the loop guard cannot hold, so the error stays visible instead. */}
-  window.location.reload();
+  const navigation=pendingImportNavigation;
+  pendingImportNavigation=undefined;
+  if(navigation&&now<navigation.expiresAt&&navigation.from===window.location.href&&navigation.to!==navigation.from){
+    window.location.assign(navigation.to);
+  }else{
+    window.location.reload();
+  }
   return true;
 }
 
