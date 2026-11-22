@@ -1639,7 +1639,7 @@ html:not([data-theme="dark"]) .basket-controls .remove-item:not(.confirming):hov
 .basket-fav.saved { border-color: #2f8a5b; background: #eaf6ee; color: #1f6a43; }
 html[data-theme="dark"] .basket-fav.saved { border-color: #5fbf8a; background: rgba(95, 191, 138, .14); color: #9fdeb8; }
 @media (max-width: 420px) {
-  .basket-item:not(.basket-group-head) .basket-controls .remove-item:not(.confirming) { justify-content: center; min-width: 40px; }
+  .basket-item:not(.basket-group-head) .basket-controls .remove-item:not(.confirming) { justify-content: center; min-width: 44px; }
   .basket-item:not(.basket-group-head) .basket-controls .remove-item:not(.confirming) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (max-width: 360px) {

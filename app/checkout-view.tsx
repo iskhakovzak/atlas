@@ -51,6 +51,16 @@ const fieldIds: Record<Field, string> = { savedPostal: "co-saved-postal", recipi
 const repricedCodes = new Set(["err_35", "err_36", "err_37", "err_38"]);
 const promoCodes = new Set(["err_87", "err_88", "err_89", "err_90", "err_91", "err_96"]);
 
+function focusCheckoutField(id: string) {
+  const field = document.getElementById(id);
+  if (!field) return;
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({
+    block: "center",
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
+}
+
 const storeMoney = (amount: number, currency: string, locale: Locale) => {
   if (currency === "USD") return usdText(amount, locale);
   try { return new Intl.NumberFormat(locale === "ru" ? "ru-RU" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount} ${currency}`; }
@@ -210,10 +220,18 @@ export function CheckoutView() {
   const blocked = lines.some(blockingSourceIssue);
   async function pay() {
     if (placing.current || !ready || !lines.length || check === "running" || merging) return;
-    setTouched(true);
     const first = (Object.keys(errors) as Field[]).find((field) => errors[field]);
-    if (first) { document.getElementById(fieldIds[first])?.focus(); document.getElementById(fieldIds[first])?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
-    if (dutyDue > 0 && !consent) { setConsentError(true); document.getElementById("co-consent")?.focus(); return; }
+    if (first) {
+      // The field's error and its accessible description must exist before it receives focus.
+      flushSync(() => setTouched(true));
+      focusCheckoutField(fieldIds[first]);
+      return;
+    }
+    if (dutyDue > 0 && !consent) {
+      flushSync(() => setConsentError(true));
+      focusCheckoutField("co-consent");
+      return;
+    }
     if (blocked) { document.getElementById("co-changes")?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
     // The quote lives 15 minutes (lib/market/domain.ts): an older one is checked with the stores again first, so the
     // server never answers «Расчёт истёк» to a page that cannot renew it. The customer sees the new total, then pays.
@@ -238,8 +256,14 @@ export function CheckoutView() {
         const code = lastActionError()?.code ?? "";
         // The quote ran out or the tariff changed meanwhile: the stores are asked again and the new total is shown.
         if (code === "err_75" || code === "err_76") { await recheck(); return; }
-        if (promoCodes.has(code)) { setPromo(null); setPromoOpen(true); setPromoError(serverError(locale, code)); document.getElementById("co-promo-input")?.focus(); }
-        else if (repricedCodes.has(code)) { setCheck("done"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+        if (promoCodes.has(code)) {
+          flushSync(() => {
+            setPromo(null);
+            setPromoOpen(true);
+            setPromoError(serverError(locale, code));
+          });
+          focusCheckoutField("co-promo-input");
+        } else if (repricedCodes.has(code)) { setCheck("done"); window.scrollTo({ top: 0, behavior: "smooth" }); }
         return;
       }
       checkoutKey.current = null;

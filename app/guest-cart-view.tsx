@@ -99,7 +99,7 @@ export function GuestCartView() {
                   <output aria-live="polite">{item.quantity}</output>
                   <button type="button" aria-label={`${c.item.increase}: ${name}`} disabled={item.quantity >= maxGuestQuantity} onClick={() => guest.setQuantity(item.id, item.quantity + 1)}><Plus size={16} aria-hidden="true" /></button>
                 </div>
-                <SafeDeleteButton label={c.item.remove} itemName={productTitle(item.product.name, item.product.brand)} locale={locale} instant onConfirm={async () => guest.remove([item.id])} />
+                <SafeDeleteButton label={c.item.remove} itemName={productTitle(item.product.name, item.product.brand)} locale={locale} onConfirm={() => guest.remove([item.id])} />
               </div>
             </article>;
           })}

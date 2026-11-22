@@ -378,8 +378,16 @@ try {
   })()`);
   await sleep(150);
   // The postal code is required: without it «Оплатить» places nothing and the field says why.
-  await evaluate("document.querySelector('.co-pay').click(), true");
-  await eventually("document.querySelector('#co-postal')?.getAttribute('aria-invalid') === 'true'", "postal code required before paying");
+  await evaluate(`(() => {
+    const postal = document.getElementById('co-postal');
+    postal.addEventListener('focus', () => {
+      const hint = document.getElementById(postal.getAttribute('aria-describedby'));
+      window.__checkoutPostalErrorAtFocus = postal.getAttribute('aria-invalid') === 'true' && hint?.classList.contains('co-error');
+    }, { once: true });
+    document.querySelector('.co-pay').click();
+    return true;
+  })()`);
+  await eventually("window.__checkoutPostalErrorAtFocus === true", "postal error is already described when the field receives focus");
   if (await evaluate("fetch('/api/account').then((r) => r.json()).then((a) => a.state.orders.length)")) throw Error("checkout placed an order without a postal code");
   await evaluate(`(() => { const el = document.querySelector('#co-postal'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '100000'); el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   await sleep(150);
