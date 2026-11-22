@@ -219,3 +219,8 @@ export function axisLabel(name: string): [string, string, string] {
   const key = name.replace(/\s+/g, ' ').trim().toLowerCase();
   return axisNames[key] ?? [name.trim(), name.trim(), name.trim()];
 }
+
+/** Use Intel's display spelling while keeping the native value as the variant's identifier. */
+export function displayProcessorName(value: string): string {
+  return value.replace(/\b(Intel Core (?:Ultra )?[3579])-(?=\d{3}[a-z]\b)/i, '$1 ');
+}

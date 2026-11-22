@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extractProduct} from '../lib/importer/extract.ts';
 import {mergeLoadedVariants, priceLoadable} from '../lib/importer/link-selection.ts';
+import {displayProcessorName} from '../lib/market/variant-axes.ts';
 
 const asins = {'4|Black': 'B0AAAAAAA1', '5|Black': 'B0AAAAAAA2', '4|Red\/White': 'B0AAAAAAA3', '5|Red\/White': 'B0AAAAAAA4'};
 const display = Object.fromEntries(Object.entries(asins).map(([key, asin]) => [asin, key.split('|')]));
@@ -55,10 +56,12 @@ test('Amazon laptop configurations use the declared visual dimensions and keep R
     B0BXFKXG6N: ['Intel Core 7-240H', '16 GB', '16 inches', 'RTX 5050'],
     B0HPGX6JWQ: ['Intel Core 7-240H', '24 GB', '16 inches', 'RTX 5050'],
     B0FBHXJG7K: ['Intel Core 7-240H', '16 GB', '16 inches', 'RTX 5060'],
+    B0GTZJ6YM6: ['Intel Core 9-270H', '32 GB', '16 inches', 'RTX 5070'],
   };
   const photos = Object.fromEntries(['5050','5060'].map(gpu => [`Intel Core 7-240H 16 inches RTX ${gpu}`, [{large: `https://m.media-amazon.com/images/I/${gpu}._AC_.jpg`}]]));
   const html = `<span id="productTitle">Alienware 16 Aurora Gaming Laptop, RTX 5050, Intel Core 7 240H</span>
   <div id="corePrice_feature_div"><span class="a-offscreen">$1197.99</span></div><div id="availability">In Stock</div>
+  <ul><li data-asin="B0GTZJ6YM6" data-initiallyUnavailable="true"></li></ul>
   <script>var options=${JSON.stringify({currentAsin:'B0BXFKXG6N',dimensions:['processor_description','computer_memory_size','size_name','style_name'],dimensionValuesDisplayData:display})};</script>
   <script>var gallery=${JSON.stringify({landingAsinColor:'Intel Core 7-240H 16 inches RTX 5050',colorImages:photos,visualDimensions:['processor_description','size_name','style_name']})};</script>`;
   const result = extractProduct(html, 'https://www.amazon.com/dp/B0BXFKXG6N');
@@ -71,6 +74,13 @@ test('Amazon laptop configurations use the declared visual dimensions and keep R
   assert.deepEqual(other.options.map(item => item.name), ['Processor','RAM','Screen','Graphics']);
   assert.equal(other.label, 'Intel Core 7-240H · 16 GB · 16 inches · RTX 5060', 'saved choices keep the same label');
   assert.deepEqual(result.variants.filter(v => v.color === 'RTX 5050').map(v => v.options.find(item => item.name === 'RAM').value), ['16 GB','24 GB']);
+  const core9 = result.variants.find(v => v.id === 'B0GTZJ6YM6');
+  assert.equal(core9.available, true, 'the other processor remains selectable for its own check');
+  assert.equal(core9.availabilityKnown, false);
+  assert.equal(core9.price, undefined);
+  assert.equal(displayProcessorName(core9.options.find(o => o.name === 'Processor').value), 'Intel Core 9 270H');
+  assert.equal(displayProcessorName('Intel Core 7-240H'), 'Intel Core 7 240H');
+  assert.equal(displayProcessorName('Intel Core i7-13620H'), 'Intel Core i7-13620H');
 });
 
 test('another Amazon ASIN cannot mark an existing laptop configuration unavailable', () => {

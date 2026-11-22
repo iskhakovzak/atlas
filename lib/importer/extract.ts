@@ -1015,7 +1015,9 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
     const sizeParts = [sizeAt, ...rest].filter(index => index >= 0).map(index => values[index]).filter(Boolean);
     const size = graphics ? undefined : sizeParts.join(' · ') || undefined;
     const own = asin === selectedId;
-    const known = own ? landing.availabilityKnown : stock.has(asin);
+    // For these laptops Amazon's swatches describe compatibility with the selected processor/GPU, not stock
+    // for another ASIN's full configuration. That option's own page will verify it when chosen.
+    const known = own ? landing.availabilityKnown : !graphics && stock.has(asin);
     const key = usesVisualKey ? visualIndexes.map(index => values[index]).filter(Boolean).join(' ') : color;
     const gallery = key ? galleries.get(key) ?? (color ? galleries.get(color) : undefined) : undefined;
     return {
@@ -1027,7 +1029,7 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
       options: dims.map((name, index) => ({name: (graphics ? configNames[name] : undefined) ?? amazonDimensionNames[name] ?? clean(name.replace(/_name$/, '').replace(/_/g, ' ')), value: values[index]})).filter(option => option.value),
       label: values.filter(Boolean).join(' · '),
       // An unknown combination stays offered (it exists as a child ASIN); the live check confirms it before the cart.
-      available: own ? landing.available : stock.get(asin) ?? true,
+      available: own ? landing.available : graphics || (stock.get(asin) ?? true),
       availabilityKnown: known,
       price: own ? landing.price : undefined,
       image: gallery?.[0],

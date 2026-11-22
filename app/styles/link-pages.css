@@ -1412,7 +1412,10 @@ html:root main.site-main:not([data-view="admin"]):not([data-view="operations"]):
 .lo-page .variant-options.vp-chips.vp-wide button { flex: 0 0 auto; min-width: 52px; max-width: 100%; padding: 0 14px; }
 .lo-page .variant-options.vp-chips button > span,
 .lo-page .variant-options.vp-seg button > span { min-width: 0; max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; text-decoration: inherit; }
-.lo-page .lo-config-details { margin: 8px 0 0; color: var(--home-muted); overflow-wrap: anywhere; }
+.lo-page .lo-config-details { display: grid; gap: 4px; width: 100%; margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.lo-page .lo-config-details > div { display: grid; grid-template-columns: minmax(76px, max-content) minmax(0, 1fr); gap: 8px; }
+.lo-page .lo-config-details dt { color: var(--home-muted); }
+.lo-page .lo-config-details dd { margin: 0; font-weight: 600; }
 .lo-page .variant-options.vp-chips button:hover:not(:disabled):not([aria-pressed="true"]) { border-color: #1f4d3b; color: var(--home-ink); }
 .lo-page .variant-options:is(.vp-chips, .vp-seg) button[aria-pressed="true"],
 .lo-page .variant-options:is(.vp-chips, .vp-seg) button[aria-pressed="true"]:hover { border-color: #1f4d3b; background: #1f4d3b; color: #fff; box-shadow: none; }
