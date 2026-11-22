@@ -694,6 +694,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       .find(item=>priceLoadable(item,source)&&!optionLoads.current.has(item!.sourceUrl!));
     if(!target?.sourceUrl)return;
     const url=target.sourceUrl,seq=loadSeq.current;
+    const checkedAsin=/^https:\/\/www\.amazon\.com\/dp\/([A-Z0-9]{10})(?:[/?#]|$)/.exec(url)?.[1];
     const controller=new AbortController();
     optionController.current=controller;
     optionLoads.current.add(url);setOptionPricing([url]);
@@ -703,7 +704,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         if(seq!==loadSeq.current)return;
         const data=response.ok?await response.json() as {currency?:string;variants?:ProductVariant[]}:undefined;
         if(seq!==loadSeq.current)return;
-        if(data&&Array.isArray(data.variants)&&(!data.currency||data.currency===currency))setVariants(current=>mergeLoadedVariants(current,data.variants!));
+        if(data&&Array.isArray(data.variants)&&(!data.currency||data.currency===currency))setVariants(current=>mergeLoadedVariants(current,data.variants!,{checkedId:checkedAsin}));
       }catch{/* The option stays without a price: the add button says so. */}
       finally{
         if(optionController.current===controller)optionController.current=null;
@@ -1210,7 +1211,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   }, [requestedUrl, catalogContextKey, linkCatalog?.key, draftDecidedFor, draftKey, seedReady, datedCatalog]);
   // The options the customer chose, with quantities: from the option buttons, or the typed option.
   const picks: [string, number][] = variants.length
-    ? Object.entries(picked).filter(([label]) => variants.some(item => item.label === label))
+    ? Object.entries(picked).filter(([label]) => variants.some(item => item.label === label && isOrderableVariant(item)))
     : variant.trim() ? [[variant.trim(), manualQuantity]] : [];
   const pickedVariant = (label: string) => variants.find(item => item.label === label);
   // An option whose price is still to be loaded from its own page never borrows another option's price.

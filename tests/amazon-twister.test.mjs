@@ -72,3 +72,15 @@ test('Amazon laptop configurations use the declared visual dimensions and keep R
   assert.equal(other.label, 'Intel Core 7-240H · 16 GB · 16 inches · RTX 5060', 'saved choices keep the same label');
   assert.deepEqual(result.variants.filter(v => v.color === 'RTX 5050').map(v => v.options.find(item => item.name === 'RAM').value), ['16 GB','24 GB']);
 });
+
+test('another Amazon ASIN cannot mark an existing laptop configuration unavailable', () => {
+  const memory24 = {id:'B0HPGX6JWQ',label:'RTX 5050 · 24 GB',available:true,availabilityKnown:true};
+  const graphics5060 = {id:'B0FBHXJG7K',label:'RTX 5060 · 16 GB',available:true,availabilityKnown:true};
+  const result = mergeLoadedVariants([memory24, graphics5060], [
+    {...memory24,available:false}, {...graphics5060,price:1339.99},
+  ], {checkedId: graphics5060.id});
+  assert.equal(result[0].available, true);
+  assert.equal(result[1].price, 1339.99);
+  const rechecked = mergeLoadedVariants(result, [{...memory24,available:false}], {checkedId: memory24.id});
+  assert.equal(rechecked[0].available, false, 'its own page can confirm a real stock change');
+});

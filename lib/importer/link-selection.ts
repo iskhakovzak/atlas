@@ -52,9 +52,10 @@ export function priceLoadable(variant: Pick<ProductVariant,'price'|'sourceUrl'> 
 /**
  * The options of a sibling page merged into the ones on screen, by store ID: a price, stock answer or photo the new
  * page gives replaces the unknown one, and options the first page left out (its other colours' sizes) are added
- * after their colour. Nothing known is overwritten with "unknown".
+ * after their colour. Amazon swatches can describe compatibility with the opened ASIN. When the caller checks
+ * an exact ASIN, only its own page can change its stock; other rows do not overwrite known availability.
  */
-export function mergeLoadedVariants(current: ProductVariant[], loaded: ProductVariant[], limit = 600): ProductVariant[] {
+export function mergeLoadedVariants(current: ProductVariant[], loaded: ProductVariant[], {limit = 600, checkedId}: {limit?: number; checkedId?: string} = {}): ProductVariant[] {
   const byId = new Map(loaded.filter(item => item.id).map(item => [item.id!, item]));
   const merged = current.map(item => {
     const fresh = item.id ? byId.get(item.id) : undefined;
@@ -64,14 +65,17 @@ export function mergeLoadedVariants(current: ProductVariant[], loaded: ProductVa
       ...item,
       price: fresh.price ?? item.price,
       compareAtPrice: fresh.compareAtPrice ?? item.compareAtPrice,
-      ...(fresh.availabilityKnown !== false || item.availabilityKnown === false ? {available: fresh.available, availabilityKnown: fresh.availabilityKnown} : {}),
+      ...((!checkedId || fresh.id === checkedId) && (fresh.availabilityKnown !== false || item.availabilityKnown === false)
+        ? {available: fresh.available, availabilityKnown: fresh.availabilityKnown} : {}),
       image: item.image ?? fresh.image,
     };
   });
   for (const fresh of byId.values()) {
     if (merged.length >= limit || merged.some(item => item.label === fresh.label)) continue;
+    const swatchOnly = checkedId && fresh.id !== checkedId;
+    if (swatchOnly && !fresh.available) continue;
     const after = merged.map(item => item.color).lastIndexOf(fresh.color);
-    merged.splice(after < 0 ? merged.length : after + 1, 0, fresh);
+    merged.splice(after < 0 ? merged.length : after + 1, 0, swatchOnly ? {...fresh, availabilityKnown: false} : fresh);
   }
   return merged;
 }
