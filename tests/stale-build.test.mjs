@@ -92,7 +92,7 @@ test('stale recovery keeps the exact import destination and still allows only on
 test('a native catalog click survives Safari cancelling the old page CSS', (t) => {
   const win = fakeWindow();
   const listeners = new Map();
-  win.addEventListener = (type, listener) => listeners.set(type, listener);
+  win.addEventListener = (type, listener, capture) => listeners.set(type, { listener, capture });
   globalThis.window = win;
   t.after(() => { delete globalThis.window; });
   const location = new URL('https://atlas.example/catalog?lang=ru&q=running%20shoes');
@@ -101,21 +101,25 @@ test('a native catalog click survives Safari cancelling the old page CSS', (t) =
     closest(selector) { return selector === '.pcard a[href]' ? this.link : null; }
   }
   runInNewContext(earlyCatalogNavigationScript, { window: win, location, URL, Element });
-  const click = listeners.get('click');
+  const { listener: click, capture } = listeners.get('click');
+  assert.equal(capture, true, 'React can stop propagation at a still-hydrating boundary');
   const target = new Element();
-  click({ target, button: 0, defaultPrevented: true }); // The sheet handled the click.
-  click({ target, button: 0, metaKey: true });
-  click({ target: { closest: () => target.link }, button: 0 });
-  assert.equal(win.__atlasCatalogNavigationUntil, undefined);
-  click({ target, button: 0 });
-  listeners.get('pageshow')({ persisted: false });
+  click({ target, button: 0, isTrusted: false });
+  click({ target, button: 0, isTrusted: true, metaKey: true });
+  click({ target: { closest: () => target.link }, button: 0, isTrusted: true });
+  assert.equal(win.__atlasCatalogNavigation, undefined);
+  click({ target, button: 0, isTrusted: true });
+  listeners.get('pageshow').listener({ persisted: false });
   const css = new Error('Unable to preload CSS for /_next/static/css/shell-extras.css');
   assert.equal(reloadForStaleBuild(css), false);
   assert.equal(win.sessionStorage.getItem(staleBuildStorageKey), null);
   assert.equal(win.reloads, 0);
 
-  listeners.get('pageshow')({ persisted: true });
-  assert.equal(win.__atlasCatalogNavigationUntil, undefined);
+  listeners.get('pageshow').listener({ persisted: true });
+  assert.equal(win.__atlasCatalogNavigation, undefined);
+  const handled = { target, button: 0, isTrusted: true, defaultPrevented: false };
+  click(handled);
+  handled.defaultPrevented = true; // React opened the sheet. A truly missing asset can still recover.
   assert.equal(reloadForStaleBuild(css), true);
   assert.equal(win.reloads, 1);
 });

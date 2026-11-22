@@ -13,7 +13,7 @@ type PendingImportNavigation = {from:string;to:string;expiresAt:number};
 declare global {
   interface Window {
     __atlasImportNavigation?: PendingImportNavigation;
-    __atlasCatalogNavigationUntil?: number;
+    __atlasCatalogNavigation?: { click: MouseEvent; expiresAt: number };
   }
 }
 
@@ -30,18 +30,18 @@ export const earlyImportNavigationScript = `window.addEventListener('submit',fun
   window.__atlasImportNavigation={from:location.href,to:destination.href,expiresAt:Date.now()+${navigationIntentMs}};
 },true);`;
 
-// Listen after the card handler. A hydrated card prevents the default to open its sheet. Before hydration the
-// anchor leaves the document, and WebKit can cancel its pending JS and CSS before pagehide.
+// Listen before React: a still-hydrating boundary can stop propagation without cancelling the link's default.
+// A hydrated card prevents the default to open its sheet. Recovery reads that flag when the error arrives.
 export const earlyCatalogNavigationScript = `window.addEventListener('click',function(event){
-  if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  if(!event.isTrusted||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   var link=event.target instanceof Element&&event.target.closest('.pcard a[href]');
   if(!link||(link.target&&link.target!=='_self')||link.hasAttribute('download'))return;
   var destination=new URL(link.href);
   if(destination.origin===location.origin&&/^\\/catalog\\/p\\/[^/]+$/.test(destination.pathname)){
-    window.__atlasCatalogNavigationUntil=Date.now()+${navigationIntentMs};
+    window.__atlasCatalogNavigation={click:event,expiresAt:Date.now()+${navigationIntentMs}};
   }
-});
-window.addEventListener('pageshow',function(event){if(event.persisted)delete window.__atlasCatalogNavigationUntil;});`;
+},true);
+window.addEventListener('pageshow',function(event){if(event.persisted)delete window.__atlasCatalogNavigation;});`;
 
 /** Keep an explicitly submitted import if WebKit cancels a lazy chunk while leaving the page. */
 export function rememberImportNavigation(href:URL):void{
@@ -63,7 +63,8 @@ export function staleBuildReloadAllowed(lastReloadAt:string|null,now:number):boo
 export function reloadForStaleBuild(reason:unknown):boolean{
   if(typeof window==='undefined'||!isStaleChunkError(reason))return false;
   const now=Date.now();
-  if(now<(window.__atlasCatalogNavigationUntil??0))return false;
+  const catalogNavigation=window.__atlasCatalogNavigation;
+  if(catalogNavigation&&now<catalogNavigation.expiresAt&&!catalogNavigation.click.defaultPrevented)return false;
   try{
     if(!staleBuildReloadAllowed(window.sessionStorage.getItem(staleBuildStorageKey),now))return false;
     window.sessionStorage.setItem(staleBuildStorageKey,String(now));
