@@ -55,7 +55,11 @@ test('the product page copy exists in every language, Uzbek "dan" after the sum'
     const t = productDetailCopy[locale];
     for (const key of ['toTashkent', 'breakdown', 'item', 'service', 'total', 'about', 'deliveryTitle', 'checkout', 'checkPrice']) assert.ok(t[key], `${locale}.${key}`);
     assert.ok(t.noDuty('$200').includes('$200'));
+    assert.match(t.deliveryWindow(7, 12), /7–12/);
   }
+  assert.match(productDetailCopy.ru.deliveryWindow(5, 9), /зарубежного склада.*5–9/);
+  assert.match(productDetailCopy.en.deliveryWindow(5, 9), /5–9 business days from the overseas warehouse/);
+  assert.doesNotMatch(productDetailCopy.ru.toTashkent, /всё включено/);
   assert.equal(productDetailCopy.uz.from, '');
   assert.equal(productDetailCopy.uz.fromAfter, 'dan');
   assert.match(productDetailCopy.oz.toTashkent, /[А-Яа-яЎўҚқҒғҲҳ]/, 'oz is Cyrillic');

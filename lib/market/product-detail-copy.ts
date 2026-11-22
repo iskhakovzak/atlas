@@ -28,7 +28,7 @@ export type ProductDetailCopy = {
   priceCheckedToday: (time: string) => string;
   priceCheckOnAdd: string;
   guaranteeTrust: string;
-  days: (from: number, to: number) => string;
+  deliveryWindow: (from: number, to: number) => string;
   about: string;
   deliveryTitle: string;
   noDescription: string;
@@ -51,7 +51,7 @@ export type ProductDetailCopy = {
 
 export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*/withCyrillic({
   ru: {
-    toTashkent: 'до Ташкента, всё включено',
+    toTashkent: 'С доставкой до Ташкента',
     from: 'от',
     fromAfter: '',
     breakdown: 'Из чего сумма',
@@ -69,7 +69,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     priceCheckedToday: time => `Цена сверена сегодня в ${time}`,
     priceCheckOnAdd: 'Цену сверим с магазином при добавлении',
     guaranteeTrust: 'Гарантия сохранности',
-    days: (from, to) => `${from}–${to} рабочих дней`,
+    deliveryWindow: (from, to) => `От зарубежного склада — около ${from}–${to} раб. дней`,
     about: 'О товаре',
     deliveryTitle: 'Доставка',
     noDescription: 'Описание магазина откроется по ссылке на его страницу.',
@@ -87,7 +87,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     approxTotal: 'Примерная сумма',
   },
   uz: {
-    toTashkent: 'Toshkentgacha, hammasi kiritilgan',
+    toTashkent: 'Toshkentgacha yetkazish bilan',
     from: '',
     fromAfter: 'dan',
     breakdown: 'Summa nimadan iborat',
@@ -105,7 +105,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     priceCheckedToday: time => `Narx bugun ${time} da tekshirilgan`,
     priceCheckOnAdd: 'Qo‘shishda narxni do‘kon bilan tekshiramiz',
     guaranteeTrust: 'Saqlash kafolati',
-    days: (from, to) => `${from}–${to} ish kuni`,
+    deliveryWindow: (from, to) => `Xorijdagi ombordan taxminan ${from}–${to} ish kuni`,
     about: 'Tovar haqida',
     deliveryTitle: 'Yetkazish',
     noDescription: 'Do‘kon tavsifi uning sahifasidagi havola orqali ochiladi.',
@@ -123,7 +123,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     approxTotal: 'Taxminiy summa',
   },
   en: {
-    toTashkent: 'to Tashkent, all included',
+    toTashkent: 'With delivery to Tashkent',
     from: 'from',
     fromAfter: '',
     breakdown: 'What the sum is made of',
@@ -141,7 +141,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     priceCheckedToday: time => `Price checked today at ${time}`,
     priceCheckOnAdd: 'We check the price with the store when you add it',
     guaranteeTrust: 'Safe-arrival guarantee',
-    days: (from, to) => `${from}–${to} business days`,
+    deliveryWindow: (from, to) => `About ${from}–${to} business days from the overseas warehouse`,
     about: 'About the item',
     deliveryTitle: 'Delivery',
     noDescription: 'The store’s description is on its own page, linked below.',

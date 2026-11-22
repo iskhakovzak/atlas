@@ -61,7 +61,7 @@ import { browserStorage as catalogStorage, catalogItemHref, rememberPendingFavor
 import { loginPath } from "@/lib/auth/return-to";
 import { dealCopy } from "@/lib/market/deal-copy";
 import { StoreBadge, StoreLogo } from "./store-logo";
-import { formCountries, formCountryOption, hasCountryTariff } from "@/lib/market/site-content";
+import { deliveryRegions, formCountries, formCountryOption, hasCountryTariff } from "@/lib/market/site-content";
 import { officialBadgeLabel, officialListing, officialStoreText } from "@/lib/market/official-stores";
 import { adidasMenSize } from "@/lib/market/adidas-size-chart";
 import {isOrderableVariant, isStockUnconfirmed} from '@/lib/importer/variant-normalization';
@@ -1374,13 +1374,13 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       target?.focus({ preventScroll: true });
     }, 0);
   }
-  // The delivery speed the total uses (the cart's, express by default) with its window in business days; the other speed
-  // is chosen in the cart. No price difference here: the cart compares the speeds (owner, 14 October 2026).
-  const speedRange = country === "Другая страна" ? null : daysRangeFor(pricing, [country], previewSpeed);
-  const speedFaster = previewSpeed === "standard" && country !== "Другая страна" ? fasterText(pricing, [country], lang) : "";
+  // The transit window uses the same speed as the quote. Unknown dispatch countries have no published window.
+  const hasDeliveryWindow = deliveryRegions.some(region => region.countries.includes(country));
+  const speedRange = hasDeliveryWindow && orderable && !nothingToChoose && !soldOutAtStore ? daysRangeFor(pricing, [country], previewSpeed) : null;
+  const speedFaster = previewSpeed === "standard" && hasDeliveryWindow ? fasterText(pricing, [country], lang) : "";
   const speedLine = <p className="lo-speed">
     <span className="lo-speed-label">{lc.speedLabel}</span>
-    <span className="lo-speed-chip">{deliverySpeedCopy[lang].names[previewSpeed]}{previewSpeed === "express" && <Star size={14} className="speed-option-star" aria-hidden="true" />}{/* The window in days is said once, in the trust row (TrustRow). */}</span>
+    <span className="lo-speed-chip">{deliverySpeedCopy[lang].names[previewSpeed]}{previewSpeed === "express" && <Star size={14} className="speed-option-star" aria-hidden="true" />}</span>
     <small>{previewSpeed === "express" ? lc.standardInCart : speedFaster ? `${speedFaster} — ${lc.expressInCart}` : tx("Скорость доставки выберете в корзине.", "Yetkazish tezligini savatda tanlaysiz.", "Choose delivery speed in your cart.")}</small>
   </p>;
   // The field the shown message under the add button is about; a newer message (or none) unmarks it.
@@ -1872,7 +1872,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
               </div>
               {checking && <LoadStage url={requestedUrl || url} locale={lang} />}
               {checking && name && <p className="lo-note">{tx("Название и фото предварительные. Сверяем данные с магазином.", "Nom va surat dastlabki. Ma’lumotlarni do‘kon bilan tekshiryapmiz.", "The name and photo are preliminary. Checking details with the store.")}</p>}
-              {(checking || heroTotal !== null) && <SumHero total={heroTotal} from={heroFrom} approx={Boolean(datedSums)} pending={checking} locale={lang} id="pd-sum" />}
+              {(checking || heroTotal !== null) && <SumHero total={heroTotal} from={heroFrom} approx={Boolean(datedSums)} pending={checking} days={speedRange} locale={lang} id="pd-sum" />}
               {checking
                 ? <p className="pd-usd">{lc.storePrice}: <span className="lo-skel lo-skel-price" aria-hidden="true" /></p>
                 : sourceCheckStatus === "manual" && !(Number(amount) > 0) ? null : <p className="pd-usd lo-reveal">{lc.storePrice}: <b>{storePriceText}</b>{discount && <WasPrice was={discount.was} percent={discount.percent} format={sourceFormat} />}</p>}
@@ -1953,7 +1953,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
               : datedSums ? <SumBreakdown sums={datedSums} locale={lang} pricing={pricing} speed={previewSpeed} />
               : awaitingCheck ? null : <p className="cabinet-empty pd-empty">{soldOutAtStore || nothingToChoose ? noStockText : picks.length ? lc.emptyTotal : sourceCheckStatus === "manual" && !variants.length ? lc.manualTotal : tx("Выберите вариант, и мы покажем итог.", "Variantni tanlang, jamini ko‘rsatamiz.", "Choose an option to see the total.")}</p>}
             {!checking && !nothingToChoose && previewSums && previewSums.storeShippingHold > 0 && <div className="pd-hold"><HoldNote amount={previewSums.storeShippingHold} locale={lang} pricing={pricing}/></div>}
-            {!checking && orderable && <TrustRow checked={trustChecked} days={speedRange} locale={lang} />}
+            {!checking && orderable && <TrustRow checked={trustChecked} locale={lang} />}
             {/* The add button on wide pages; phones and the catalog sheet use the bar pinned to the bottom. */}
             {!checking && orderable && <section className="lo-confirm pd-confirm">
             {formIssue && <p id="link-form-issue" className="basket-consent-error" role="alert">{formIssue}</p>}
