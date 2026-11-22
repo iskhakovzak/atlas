@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isStaleChunkError, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
+import { runInNewContext } from 'node:vm';
+import { earlyImportNavigationScript, isStaleChunkError, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
 
 const chrome = new TypeError('Failed to fetch dynamically imported module: https://atlas.example/_next/static/chunks/product-sheet-Abc123.js');
 
@@ -44,6 +45,27 @@ test('the first stale chunk reloads the page, a second one right after leaves th
   await assert.rejects(loadChunk(() => Promise.reject(chrome)), chrome);
   await assert.rejects(loadChunk(() => Promise.reject(new Error('boom'))), /boom/);
   assert.equal(await loadChunk(() => Promise.resolve(7)), 7);
+});
+
+test('the first document can record a native product submit before hydration', () => {
+  const product = 'https://www.ebay.com/itm/123456789012?var=98765432109';
+  let submit;
+  const browser = { addEventListener(type, listener, capture) { if (type === 'submit' && capture) submit = listener; } };
+  class Form {
+    method = 'get';
+    getAttribute(name) { return name === 'action' ? '/order-by-link' : null; }
+  }
+  const location = new URL('https://atlas.example/?lang=ru');
+  runInNewContext(earlyImportNavigationScript, {
+    window: browser, location, URL, HTMLFormElement: Form,
+    FormData: class { get(name) { return name === 'url' ? product : 'ru'; } },
+  });
+  submit({ target: new Form() });
+  assert.equal(browser.__atlasImportNavigation.from, location.href);
+  const destination = new URL(browser.__atlasImportNavigation.to);
+  assert.equal(destination.pathname, '/order-by-link');
+  assert.equal(destination.searchParams.get('url'), product);
+  assert.equal(destination.searchParams.get('lang'), 'ru');
 });
 
 test('stale recovery keeps the exact import destination and still allows only one recovery', (t) => {
