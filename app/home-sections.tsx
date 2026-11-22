@@ -53,7 +53,7 @@ function useLinkSubmit(){
  const {c,locale}=useHomeCopy();
  const {catalogProducts}=useMarket();
  const router=useRouter();
- const [url,setUrl]=useState('');
+ const field=useRef<HTMLInputElement>(null);
  const [error,setError]=useState('');
  const [help,setHelp]=useState<LinkHelp|null>(null);
  const [pendingTarget,setPendingTarget]=useState('');
@@ -88,10 +88,11 @@ function useLinkSubmit(){
   startNavigationFeedback();
   router.push('/order-by-link?url='+encodeURIComponent(target));
  }
- const change=useCallback((value:string)=>{setUrl(value);setError('');setHelp(null)},[]);
+ const change=useCallback(()=>{setError('');setHelp(null)},[]);
  // A pasted store link goes straight to its calculation (the order page starts loading it on arrival); other text just pastes.
  function pasted(value:string){
-  change(value);
+  if(field.current)field.current.value=value;
+  change();
   open(value,false);
  }
  // The order page's code and data are fetched while the link is being pasted.
@@ -100,7 +101,7 @@ function useLinkSubmit(){
   prefetched.current=true;
   try{router.prefetch('/order-by-link')}catch{/* the submit still loads the page */}
  },[router]);
- return {url,error,help,busy,submit,change,pasted,prefetch};
+ return {field,error,help,busy,submit,change,pasted,prefetch};
 }
 
 /**
@@ -112,14 +113,14 @@ function useLinkSubmit(){
 function HomeLinkForm(){
  const {status}=useMarket();
  const {c,locale}=useHomeCopy();
- const {url,error,help,busy,submit,change,pasted,prefetch}=useLinkSubmit();
+ const {field,error,help,busy,submit,change,pasted,prefetch}=useLinkSubmit();
  const clip=useClipboardLink();
  const points=status==='authenticated'?c.hero.memberPoints:c.hero.guestPoints;
  return <>
   <form id="home-link-form" className="home-link-form" action="/order-by-link" method="get" onSubmit={submit} noValidate>
    <input type="hidden" name="lang" value={locale}/>
    <label className="sr-only" htmlFor="finds-product-url">{c.hero.label}</label>
-   <span className="home-link-field"><Link2 size={20} aria-hidden="true"/><input id="finds-product-url" name="url" type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" value={url} placeholder={c.hero.placeholder} aria-invalid={!!error} aria-describedby={error?'home-link-error':'home-link-note'} onFocus={prefetch} onChange={event=>change(event.target.value)} onPaste={event=>{const text=event.clipboardData.getData('text');if(!text.trim())return;event.preventDefault();pasted(text)}}/><PasteButton targetId="finds-product-url" locale={locale} ready={clip.ready} onPaste={text=>{clip.used();pasted(text)}}/></span>
+   <span className="home-link-field"><Link2 size={20} aria-hidden="true"/><input ref={field} id="finds-product-url" name="url" type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" placeholder={c.hero.placeholder} aria-invalid={!!error} aria-describedby={error?'home-link-error':'home-link-note'} onFocus={prefetch} onInput={change} onPaste={event=>{const text=event.clipboardData.getData('text');if(!text.trim())return;event.preventDefault();pasted(text)}}/><PasteButton targetId="finds-product-url" locale={locale} ready={clip.ready} onPaste={text=>{clip.used();pasted(text)}}/></span>
    {/* While the order page opens: a spinner over the hidden label, so the button keeps its width. */}
    <button type="submit" className="btn primary home-cta" aria-busy={busy||undefined}><span className="home-cta-label">{c.hero.calculate}</span>{busy&&<Loader2 className="home-cta-spinner spin" size={20} aria-hidden="true"/>}</button>
   </form>

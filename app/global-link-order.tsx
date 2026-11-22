@@ -1603,7 +1603,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
           disabled={busy}
           aria-invalid={!!linkError}
           aria-describedby={linkError ? "source-url-error" : undefined}
-          onChange={(e) => changeLinkInput(e.target.value)}
+          onInput={(e) => changeLinkInput(e.currentTarget.value)}
           // Back to the loaded product when "Изменить ссылку" was opened by mistake and nothing was typed yet.
           onKeyDown={(e) => {
             if (e.key !== "Escape" || url || (!source && !resumeEditedLink.current)) return;
