@@ -779,7 +779,10 @@ export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks
  if(ok&&String(update.chatId)===id)await rememberTelegramContact(db(),'tg:'+id,name,username).catch(()=>undefined);
  await botApi('answerCallbackQuery',{callback_query_id:update.callbackId,text:ok?t.toast:t.expired.split('.')[0]});
  const result=ok?(row?.kind==='telegram-link'?t.linked:t.done):t.expired;
- await botApi(update.media?'editMessageCaption':'editMessageText',{chat_id:update.chatId,message_id:update.messageId,...(update.media?{caption:result}:{text:result}),parse_mode:'HTML',reply_markup:openSite});
+ const actions=ok&&telegramNoticesLive(request)
+  ? {inline_keyboard:[...openSite.inline_keyboard,[{text:t.menu,callback_data:'ab:home'}]]}
+  : openSite;
+ await botApi(update.media?'editMessageCaption':'editMessageText',{chat_id:update.chatId,message_id:update.messageId,...(update.media?{caption:result}:{text:result}),parse_mode:'HTML',reply_markup:actions});
 }
 
 /** Operator: point the bot at this site's webhook. After that the sign-in button opens the bot instead of the widget. */

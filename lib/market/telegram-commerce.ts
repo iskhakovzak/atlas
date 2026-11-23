@@ -79,8 +79,8 @@ export const commerceCopy = withCyrillic({
   ru:{
     help:'Здравствуйте! Напишите ваш вопрос. Ориентир ответа оператора — до 3 минут. Номер карты, коды из SMS и паспортные данные сюда отправлять не нужно.',
     received:'Получили ваш вопрос. Ориентир ответа оператора — до 3 минут.',
-    order:'Заявка {order} сохранена. Нажмите «Подтвердить заявку», чтобы оператор проверил итоговую сумму и сообщил способ оплаты. Ориентир ответа — до 3 минут.',
-    confirmed:'Заявка {order} подтверждена. Оператор сверит сумму и напишет, нужна ли предоплата или доступна оплата при получении. Ориентир — до 3 минут.',
+    order:'Нажмите «Подтвердить заявку». Оператор сверит наличие и сумму, затем напишет сюда.',
+    confirmed:'Заявка у оператора. Он сверит наличие и сумму и напишет сюда, как можно оплатить.',
     confirm:'Подтвердить заявку',
     expired:'Ссылка устарела или заявка недоступна для этого аккаунта. Откройте заказ на сайте Atlas и перейдите в Telegram снова.',
     contact:'Чтобы подтвердить заявку, поделитесь своим номером Telegram. Он должен совпадать с номером в профиле Atlas.',
@@ -94,8 +94,8 @@ export const commerceCopy = withCyrillic({
   uz:{
     help:'Assalomu alaykum! Savolingizni yozing. Operator odatda 3 daqiqa ichida javob beradi. Karta, SMS-kod va pasport ma’lumotlarini bu yerga yubormang.',
     received:'Savolingizni oldik. Operatorning javob berish vaqti odatda 3 daqiqagacha.',
-    order:'{order} arizasi saqlandi. Operator jami summa va to‘lov usulini tekshirishi uchun arizani tasdiqlang. Odatda bu 3 daqiqa oladi.',
-    confirmed:'{order} arizasi tasdiqlandi. Operator summani tekshiradi va oldindan to‘lash yoki olib kelganda to‘lash mumkinligini yozadi. Odatda 3 daqiqagacha.',
+    order:'«Arizani tasdiqlash»ni bosing. Operator mahsulot mavjudligi va summani tekshirib, shu yerga yozadi.',
+    confirmed:'Ariza operatorga yuborildi. U mahsulot mavjudligi va summani tekshirib, to‘lov usulini shu yerga yozadi.',
     confirm:'Arizani tasdiqlash',
     expired:'Havola eskirgan yoki ariza bu hisobga tegishli emas. Atlas saytida buyurtmani ochib, Telegramga qayta o‘ting.',
     contact:'Arizani tasdiqlash uchun Telegramdagi raqamingizni ulashing. U Atlas profilingizdagi raqam bilan bir xil bo‘lishi kerak.',
@@ -109,8 +109,8 @@ export const commerceCopy = withCyrillic({
   en:{
     help:'Hello! Send your question here. An Atlas operator usually responds within 3 minutes. Please keep card details, SMS codes and passport data out of this chat.',
     received:'We received your question. An operator usually responds within 3 minutes.',
-    order:'Request {order} is saved. Tap “Confirm request” so an operator can verify the total and explain payment. This usually takes up to 3 minutes.',
-    confirmed:'Request {order} confirmed. An operator will check the total and tell you if you can pay on delivery or need to pay upfront. We aim to respond within 3 minutes.',
+    order:'Tap “Confirm request”. An operator will check stock and the total, then reply here.',
+    confirmed:'Your request is with an operator. They will check stock and the total, then explain how to pay in this chat.',
     confirm:'Confirm request',
     expired:'This link has expired or the request is unavailable for this account. Open your Atlas order and go to Telegram again.',
     contact:'Share your own Telegram phone number to confirm the request. It must match the number in your Atlas profile.',

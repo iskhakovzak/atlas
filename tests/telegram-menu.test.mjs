@@ -79,6 +79,7 @@ async function confirmBuyer(f,accountId,batch) {
   const data=markup(f.last(buyer).body).find(value=>value.startsWith('order:'));
   assert.ok(data);
   await f.tap(buyer,data);
+  return code;
 }
 
 test('dispatch after checkout targets the new order even when the timer queue already contains older alerts',async t=>{
@@ -111,6 +112,7 @@ test('only the linked operator can confirm an active request and the two confirm
       const approval='ab:staff-confirm-order:'+request.id;
       const receipt=()=>f.calls.filter(call=>call.method==='sendMessage'&&String(call.body.chat_id)===String(buyer)&&call.body.text.includes('Подтверждена оператором'));
       const current=()=>db.prepare('SELECT confirmed_at,operator_confirmed_at FROM market_order_requests WHERE id=?').get(request.id);
+      let linkCode;
 
       await f.tap(stranger,approval);
       assert.equal(current().operator_confirmed_at,null);
@@ -119,9 +121,9 @@ test('only the linked operator can confirm an active request and the two confirm
         assert.ok(current().operator_confirmed_at);
         assert.equal(current().confirmed_at,null);
         assert.equal(receipt().length,0);
-        await confirmBuyer(f,accountId,batch);
+        linkCode=await confirmBuyer(f,accountId,batch);
       } else {
-        await confirmBuyer(f,accountId,batch);
+        linkCode=await confirmBuyer(f,accountId,batch);
         assert.ok(current().confirmed_at);
         assert.equal(receipt().length,0);
         await Promise.all([f.tap(owner,approval),f.tap(owner,approval)]);
@@ -133,6 +135,9 @@ test('only the linked operator can confirm an active request and the two confirm
       const order=db.prepare("SELECT json_extract(state,'$.orders[0].payment.status') AS status FROM market_accounts WHERE user_id=?").get(accountId);
       assert.equal(order.status,'pending');
       const delivered=receipt()[0];
+      assert.match(delivered.body.text,/^<b>Заказ AT-.*Подтверждена оператором<\/b>\n\n/);
+      assert.equal(delivered.body.parse_mode,'HTML');
+      assert.equal(db.prepare("SELECT text FROM market_telegram_messages WHERE id=?").get('approved:'+request.id).text.includes('<b>'),false);
       assert.ok(markup(delivered.body).includes('ab:write:'+request.id));
       await f.say(buyer,'Уточню срок отгрузки',replyTo(delivered.id));
       assert.equal(db.prepare("SELECT ticket_id FROM market_telegram_messages WHERE text='Уточню срок отгрузки'").get().ticket_id,request.id);
@@ -147,6 +152,9 @@ test('only the linked operator can confirm an active request and the two confirm
       await f.tap(owner,prompt);
       await f.say(owner,'Уточнили сроки у магазина',replyTo(f.last(owner).id));
       assert.ok(f.calls.some(call=>call.method==='sendMessage'&&String(call.body.chat_id)===String(buyer)&&call.body.text.includes('Уточнили сроки у магазина')));
+      await f.say(buyer,'/start '+linkCode);
+      assert.match(f.last(buyer).body.text,/Подтверждена оператором/);
+      assert.ok(markup(f.last(buyer).body).includes('ab:write:'+request.id));
     });
   }
 });
@@ -207,9 +215,9 @@ test('first Start selects a language, Settings changes it, and personal Telegram
   await f.tap(buyer,'ab:lang:oz:settings');
   assert.equal(pref(buyer).menu_language,'oz');
   assert.match(f.last(buyer).body.text,/Ўзбекча/);
-  assert.ok(f.last(buyer).body.text.startsWith(menuCopy.oz.settings));
+  assert.ok(f.last(buyer).body.text.startsWith('<b>'+menuCopy.oz.settings+'</b>'));
   await f.say(buyer,'/start help_ru');
-  assert.ok(f.last(buyer).body.text.startsWith('Ассалому'));
+  assert.match(f.last(buyer).body.text,/Ассалому/);
   assert.ok(markup(f.last(buyer).body).includes('ab:language:help'));
   await f.tap(buyer,'ab:lang:en:help');
   assert.match(f.last(buyer).body.text,/Send your question here/);
@@ -253,8 +261,12 @@ test('support alerts and subsequent ticket replies pick up each chat’s saved l
   const {id}=f.h.db.sqlite.prepare('SELECT id FROM market_telegram_tickets').get();
   await f.tap(buyer,'ab:lang:en:settings');
   await f.tap(owner,'ab:staff-write:'+id);
-  await f.say(owner,'Your order is being checked.',replyTo(f.last(owner).id));
-  assert.match(f.last(buyer).body.text,/^Atlas reply to your ticket/);
+  const reply='Your order is being checked. <b>Size</b> & colour';
+  await f.say(owner,reply,replyTo(f.last(owner).id));
+  assert.match(f.last(buyer).body.text,/^<b>Atlas reply to your ticket<\/b>\n\nTicket #[0-9A-F]{8}/);
+  assert.match(f.last(buyer).body.text,/&lt;b&gt;Size&lt;\/b&gt; &amp; colour$/);
+  assert.equal(markup(f.last(buyer).body)[0],'ab:write:'+id);
+  assert.equal(f.h.db.sqlite.prepare("SELECT text FROM market_telegram_messages WHERE ticket_id=? AND author='operator'").get(id).text,reply);
 });
 
 test('the bot shows owned orders and only exposes the single batch independently proved with a Telegram phone',async t=>{
@@ -326,7 +338,7 @@ test('customer and operator replies stay with the selected tickets across Telegr
   const {id:payment}=sqlite.prepare("SELECT id FROM market_telegram_tickets WHERE topic='payment'").get();
   const {id:shipping}=sqlite.prepare("SELECT id FROM market_telegram_tickets WHERE topic='delivery'").get();
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM market_telegram_tickets WHERE status='open'").get().count,2);
-  const ownerAlerts=f.calls.filter(call=>call.method==='sendMessage'&&call.body.chat_id===String(owner)&&call.body.text.startsWith('Новое обращение'));
+  const ownerAlerts=f.calls.filter(call=>call.method==='sendMessage'&&call.body.chat_id===String(owner)&&call.body.text.startsWith('<b>Новое обращение'));
   assert.equal(ownerAlerts.length,2);
   assert.ok(markup(ownerAlerts[0].body).includes('ab:staff-ticket:'+payment));
   assert.ok(!f.calls.some(call=>call.body.chat_id===String(stranger)&&call.body.text?.includes('Новое обращение')));

@@ -46,6 +46,7 @@ export const botText = /*@__PURE__*/withCyrillic({
     expired: 'Ссылка для входа устарела. Вернитесь на сайт и нажмите «Войти через Telegram» ещё раз.',
     hello: '<b>Atlas — покупки в магазинах мира с доставкой в Ташкент</b>\n\nЧтобы войти, откройте сайт и нажмите «Войти через Telegram».',
     open: 'Открыть Atlas',
+    menu: 'Главное меню бота',
     toast: 'Вход подтверждён',
   },
   uz: {
@@ -58,6 +59,7 @@ export const botText = /*@__PURE__*/withCyrillic({
     expired: 'Kirish havolasi eskirgan. Saytga qaytib, «Telegram orqali kirish»ni yana bosing.',
     hello: '<b>Atlas — dunyo do‘konlaridan Toshkentga yetkazib berish bilan xaridlar</b>\n\nKirish uchun saytni ochib, «Telegram orqali kirish»ni bosing.',
     open: 'Atlasni ochish',
+    menu: 'Bot bosh menyusi',
     toast: 'Kirish tasdiqlandi',
   },
   en: {
@@ -70,6 +72,7 @@ export const botText = /*@__PURE__*/withCyrillic({
     expired: 'This sign-in link has expired. Go back to the site and tap “Sign in with Telegram” again.',
     hello: '<b>Atlas — shopping from stores worldwide with delivery to Tashkent</b>\n\nTo sign in, open the site and tap “Sign in with Telegram”.',
     open: 'Open Atlas',
+    menu: 'Bot main menu',
     toast: 'Sign-in confirmed',
   },
 }) satisfies Record<BotLanguage, Record<string, string>>;

@@ -9,6 +9,7 @@ import {database, deferBackground, HttpError} from './server';
 import {commerceCopy, faqReply, type CommerceUpdate, type TelegramPerson} from './telegram-commerce';
 import {languageNames, menuCopy, staffAction, type MenuLanguage} from './telegram-menu';
 import {telegramSettingsPath} from './telegram-notices';
+import {telegramCard} from './telegram-format';
 import {telegramOrderNoticeStatus} from './telegram-notices-server';
 import {
   confirmOperatorOrder, customerOrder, customerOrders, operatorCustomerPath, orderAcceptanceJob, orderChatContact,
@@ -24,7 +25,7 @@ import {intlLocale} from './uz-cyrl';
 type MenuUpdate=Extract<CommerceUpdate,{kind:'menu'}>;
 type IncomingMessage=Extract<CommerceUpdate,{kind:'message'}>;
 type Button={text:string;callback_data:string}|{text:string;url:string};
-type Screen={text:string;rows:Button[][]};
+type Screen={text:string;rows:Button[][];structured?:boolean};
 type DispatchTelegramJobs=(...ids:string[])=>void;
 
 const site='https://atlasmarket.uz';
@@ -37,20 +38,23 @@ const home=(lang:MenuLanguage)=>[button(menuCopy[lang].home,'home')];
 const inboxRoute=(ticket:Ticket)=>'/admin?tab=support&dialog='+encodeURIComponent(ticket.subject)+'&ticket='+ticket.id;
 const queueRoute=(id:string)=>'/operations#'+encodeURIComponent(id);
 const ticketLabel=(ticket:Ticket,lang:MenuLanguage)=>menuCopy[lang].topics[ticket.topic]+(ticket.order_id?' · '+ticket.order_id:'');
+export const ticketReference=(ticket:Ticket,lang:MenuLanguage)=>menuCopy[lang].ticket+' #'+ticket.id.slice(-8).toUpperCase();
 const ticketLink=(ticket:Ticket,lang:MenuLanguage,data:string)=>button(menuCopy[lang].viewTicket,data+':'+ticket.id);
 const date=(at:number,lang:MenuLanguage)=>new Intl.DateTimeFormat(intlLocale(lang),{
   timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short',
 }).format(at);
 
 async function show(user:TelegramPerson,screen:Screen,messageId?:number) {
-  const payload={text:screen.text,link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:screen.rows}};
+  const [heading,...sections]=screen.text.split('\n\n');
+  const content=screen.structured?telegramCard(heading,...sections):{text:screen.text,link_preview_options:{is_disabled:true}};
+  const payload={...content,reply_markup:{inline_keyboard:screen.rows}};
   if (messageId && await editTelegramScreen(user.subject,messageId,payload)) return;
   await sendTelegram(user.subject,{...payload,protect_content:true});
 }
 
 export function mainMenuScreen(lang:MenuLanguage,staff:boolean):Screen {
   const t=menuCopy[lang];
-  return {text:t.intro,rows:[
+  return {text:t.intro,structured:true,rows:[
     [button(t.orders,'orders'),button(t.tickets,'tickets')],
     [button(t.ask,'new'),button(t.faq,'faq')],
     ...(staff?[[button(t.staffHome,'staff')]]:[]),
@@ -61,7 +65,7 @@ export function mainMenuScreen(lang:MenuLanguage,staff:boolean):Screen {
 
 export function helpScreen(lang:MenuLanguage):Screen {
   const t=menuCopy[lang];
-  return {text:commerceCopy[lang].help,rows:[[button(t.ask,'new'),button(t.faq,'faq')],[button(t.tickets,'tickets'),button(t.changeLanguage,'language:help')],home(lang)]};
+  return {text:t.supportHeading+'\n\n'+commerceCopy[lang].help,structured:true,rows:[[button(t.ask,'new')],[button(t.tickets,'tickets'),button(t.faq,'faq')],[button(t.changeLanguage,'language:help')],home(lang)]};
 }
 
 export async function showTelegramHelp(user:TelegramPerson) {
@@ -80,19 +84,19 @@ function languageScreen(lang:MenuLanguage,selected:MenuLanguage|null,back:Langua
 
 function settingsScreen(lang:MenuLanguage):Screen {
   const t=menuCopy[lang];
-  return {text:t.settings+'\n\n'+t.language+' · '+languageNames[lang],rows:[
+  return {text:t.settings+'\n\n'+t.language+' · '+languageNames[lang],structured:true,rows:[
     [button(t.changeLanguage,'language:settings')],[button(t.notices,'notices')],home(lang),
   ]};
 }
 
 async function noticesScreen(user:TelegramPerson):Promise<Screen> {
   const t=menuCopy[user.lang], status=await telegramOrderNoticeStatus(user.subject);
-  return {text:t.notices+'\n\n'+t.noticeStatus[status],rows:[[web(t.siteSettings,telegramSettingsPath)],[button(t.settings,'settings')]]};
+  return {text:t.notices+'\n\n'+t.noticeStatus[status],structured:true,rows:[[web(t.siteSettings,telegramSettingsPath)],[button(t.settings,'settings')]]};
 }
 
 function supportTopics(lang:MenuLanguage):Screen {
   const t=menuCopy[lang];
-  return {text:t.chooseTopic,rows:[
+  return {text:t.chooseTopic,structured:true,rows:[
     [button(t.topics.order,'orders')],
     [button(t.topics.payment,'topic:payment'),button(t.topics.delivery,'topic:delivery')],
     [button(t.topics.general,'topic:general')],home(lang),
@@ -128,7 +132,7 @@ function orderLines(record:TelegramOrder,lang:MenuLanguage) {
 
 async function ordersScreen(user:TelegramPerson,page:number):Promise<Screen> {
   const t=menuCopy[user.lang], rows=await customerOrders(user.subject,page*pageSize,pageSize+1);
-  return {text:rows.length?t.orders+'\n\n'+rows.slice(0,pageSize).map(({order},index)=>
+  return {structured:true,text:rows.length?t.orders+'\n\n'+rows.slice(0,pageSize).map(({order},index)=>
     (index+1)+'. '+order.id+' · '+orderStatus(rows[index],user.lang)).join('\n'):(page?t.emptyPage:t.emptyOrders),
     rows:[
       ...rows.slice(0,pageSize).map(({order},index)=>[button((index+1)+'. '+compact(order.product.name,40),'order:'+order.id)]),
@@ -141,35 +145,36 @@ async function orderScreen(user:TelegramPerson,id:string):Promise<Screen|null> {
   const record=await customerOrder(user.subject,id);
   if (!record) return null;
   const t=menuCopy[user.lang];
-  return {text:[t.order+' '+id,'',...orderLines(record,user.lang),t.updated+' · '+date(record.order.history.at(-1)?.at??record.order.createdAt,user.lang)].join('\n'),
+  return {structured:true,text:[t.order+' '+id,'',...orderLines(record,user.lang),t.updated+' · '+date(record.order.history.at(-1)?.at??record.order.createdAt,user.lang)].join('\n'),
     rows:[[button(t.orderQuestion,'order-question:'+id)],[web(t.browse,'/orders#'+encodeURIComponent(id)),button(t.orders,'orders')],home(user.lang)]};
 }
 
 function operatorScreen(lang:MenuLanguage):Screen {
   const t=menuCopy[lang];
-  return {text:t.staffHome,rows:[[button(t.queue,'queue')],[button(t.requests,'requests'),button(t.all,'all')],
+  return {text:t.staffHome,structured:true,rows:[[button(t.queue,'queue')],[button(t.requests,'requests'),button(t.all,'all')],
     [web(t.viewOrder,'/operations')],home(lang)]};
 }
 
 async function requestList(lang:MenuLanguage,page:number):Promise<Screen> {
   const t=menuCopy[lang], rows=await telegramRequests(page*pageSize,pageSize+1);
   const shown=rows.slice(0,pageSize);
-  return {text:shown.length?t.requests+'\n\n'+shown.map(row=>row.order_id+' · '+(row.operator_confirmed_at!==null?t.orderAccepted:row.confirmed_at===null?t.pending:t.confirmed)).join('\n'):
+  return {structured:true,text:shown.length?t.requests+'\n\n'+shown.map(row=>row.order_id+' · '+(row.operator_confirmed_at!==null?t.orderAccepted:row.confirmed_at===null?t.pending:t.confirmed)).join('\n'):
       (page?t.emptyPage:t.noRequests),
     rows:[...shown.map(row=>[button(row.order_id,'request:'+row.id)]),...navigation(lang,'requests',page,rows.length>pageSize),[button(t.staffHome,'staff')]]};
 }
 
 export function staffOrderButtons(lang:MenuLanguage,request:TelegramRequest&{active:number},ticket:Ticket|null,fromAlert=false):Button[][] {
   const t=menuCopy[lang];
-  const actions:Button[]=[];
-  if (fromAlert) actions.push(button(t.alerts.orderBot,'request:'+request.id));
-  if (request.active && request.operator_confirmed_at===null) actions.push(button(t.acceptOrder,'staff-confirm-order:'+request.id));
+  const open=fromAlert?[button(t.overviewOrder,'request:'+request.id)]:[];
+  const approve=request.active&&request.operator_confirmed_at===null
+    ? [button(t.acceptOrder,'staff-confirm-order:'+request.id)] : [];
   const reply=ticket&&ticket.status!=='draft'
     ? ticket.status==='closed'?ticketLink(ticket,lang,'staff-ticket'):button(t.reply,'staff-write:'+ticket.id)
     : null;
   return [
-    ...(actions.length?[actions]:[]),
+    ...(open.length?[open]:[]),
     ...(reply?[[reply]]:[]),
+    ...(approve.length?[approve]:[]),
     [web(t.customerCard,operatorCustomerPath(request.account_id)),web(t.alerts.orderWeb,queueRoute(request.order_id))],
   ];
 }
@@ -185,8 +190,10 @@ async function requestScreen(lang:MenuLanguage,id:string):Promise<Screen|null> {
   const customer=contact?.profile?.name ? compact(contact.profile.name,80) : '';
   const lines=orders.slice(0,pageSize).map(record=>[record.order.id,...orderLines(record,lang)].join('\n'));
   return {
+    structured:true,
     text:[
-      t.requests+' · '+date(request.created_at,lang),
+      t.order+' '+request.order_id,'',
+      date(request.created_at,lang),
       ...(request.operator_confirmed_at!==null?[t.orderAccepted+' · '+date(request.operator_confirmed_at,lang)]:[]),
       ...(customer?[customer+(publicProfile?' · @'+username:'')]:[]),
       ...(!ticket?[t.noConfirmedChat]:[]),
@@ -205,11 +212,11 @@ async function ticketList(user:TelegramPerson,mode:'tickets'|'queue'|'all',page:
   const t=menuCopy[user.lang], staff=mode!=='tickets', waiting=mode==='queue';
   const result=await listTickets(staff?null:user.subject,waiting?'waiting':'all',page*pageSize,pageSize+1);
   const rows=result.slice(0,pageSize);
-  const lines=rows.map((ticket,index)=>(index+1)+'. '+ticketLabel(ticket,user.lang)
+  const lines=rows.map((ticket,index)=>(index+1)+'. '+ticketLabel(ticket,user.lang)+' · #'+ticket.id.slice(-8).toUpperCase()
     +(staff?' · '+compact(ticket.name||ticket.username||ticket.subject,34):'')+'\n    '+t.statuses[ticket.status]+' · '+date(ticket.waiting_since??ticket.updated_at,user.lang));
-  return {text:rows.length?t[mode]+'\n\n'+lines.join('\n'):(page?t.emptyPage:waiting?t.noQueue:t.emptyTickets),
+  return {structured:true,text:rows.length?t[mode]+'\n\n'+lines.join('\n\n'):(page?t.emptyPage:waiting?t.noQueue:t.emptyTickets),
     rows:[
-      ...rows.map((ticket,index)=>[button((index+1)+'. '+compact(ticketLabel(ticket,user.lang),47),(staff?'staff-ticket:':'ticket:')+ticket.id)]),
+      ...rows.map((ticket,index)=>[button((index+1)+'. '+compact(ticketLabel(ticket,user.lang),37)+' #'+ticket.id.slice(-8).toUpperCase(),(staff?'staff-ticket:':'ticket:')+ticket.id)]),
       ...navigation(user.lang,mode,page,result.length>pageSize),
       ...(staff?[[button(t.staffHome,'staff')]]:[[button(t.ask,'new')],home(user.lang)]),
     ]};
@@ -226,10 +233,15 @@ async function ticketScreen(user:TelegramPerson,ticket:StaffTicket,staff:boolean
     const delivery=staff&&message.delivery?' · '+t.deliveryState[message.delivery]:'';
     return (index+1)+'. '+author+' · '+date(message.at,user.lang)+delivery+'\n'+message.text.slice(0,480)+(message.text.length>480?'…':'');
   });
-  const text=[ticketLabel(ticket,user.lang),t.statuses[ticket.status],...lines.map(line=>'\n'+line)].join('\n');
-  const actions=ticket.status==='closed'
-    ? [button(t.reopen,(staff?'staff-reopen:':'reopen:')+ticket.id)]
-    : [button(staff?t.reply:t.write,(staff?'staff-write:':'write:')+ticket.id),button(t.close,(staff?'staff-close:':'close:')+ticket.id)];
+  const text=[
+    ticketReference(ticket,user.lang),
+    [ticketLabel(ticket,user.lang),t.status+' · '+t.statuses[ticket.status]].join('\n'),
+    ...(lines.length?[t.history,...lines]:[]),
+  ].join('\n\n');
+  const action=ticket.status==='closed'
+    ? button(t.reopen,(staff?'staff-reopen:':'reopen:')+ticket.id)
+    : button(staff?t.reply:t.write,(staff?'staff-write:':'write:')+ticket.id);
+  const close=ticket.status==='closed'?[]:[button(t.close,(staff?'staff-close:':'close:')+ticket.id)];
   const files=staff?shown.flatMap((message,index)=>message.attachmentMessageId===null?[]:[
     button(t.attachments+' · '+(index+1),'file:'+ticket.id+':'+message.attachmentMessageId),
   ]):[];
@@ -239,16 +251,16 @@ async function ticketScreen(user:TelegramPerson,ticket:StaffTicket,staff:boolean
   const pages:Button[]=[];
   if (page>0) pages.push(button(t.newer,data+':'+(page-1)));
   if (history.length>messagePageSize && page<9999) pages.push(button(t.older,data+':'+(page+1)));
-  return {text,rows:[actions,...(files.length?[files]:[]),...expanded,...(pages.length?[pages]:[]),
-    ...(staff?[[web(t.webTicket,inboxRoute(ticket)),button(t.all,'all')],[button(t.queue,'queue')]]:
-      [[button(t.tickets,'tickets')],home(user.lang)]),
+  return {text,structured:true,rows:[[action],...(files.length?[files]:[]),...expanded,...(pages.length?[pages]:[]),
+    ...(staff?[[web(t.webTicket,inboxRoute(ticket))],[button(t.queue,'queue'),...close]]:
+      [[button(t.tickets,'tickets'),...close],home(user.lang)]),
   ]};
 }
 
 async function compose(user:TelegramPerson,ticket:Ticket,staff:boolean) {
   const t=menuCopy[user.lang];
   const sent=await sendTelegram(user.subject,{
-    text:ticketLabel(ticket,user.lang)+'\n\n'+(staff?t.staffPrompt:t.prompt),
+    ...telegramCard(ticketReference(ticket,user.lang),ticketLabel(ticket,user.lang),staff?t.staffPrompt:t.prompt),
     protect_content:true,reply_markup:{force_reply:true,input_field_placeholder:staff?t.reply:t.write},
   });
   if (sent.ok&&sent.messageId) await savePrompt(user.subject,sent.messageId,ticket.id,staff?'operator':'customer');
@@ -296,10 +308,11 @@ export async function sendTelegramMenu(user:MenuUpdate,staff:boolean,preference:
       if (detail) screen=await ticketScreen(user,detail,false);
       break;
     }
-    case 'faq': screen={text:t.helpIntro,rows:[
+    case 'faq': screen={text:t.faq+'\n\n'+t.helpIntro,structured:true,rows:[
       ...(['price','pay','shipping'] as const).map(topic=>[button(t.questions[topic],'answer:'+topic)]),[button(t.ask,'new')],home(user.lang),
     ]};break;
-    case 'answer': screen={text:commerceCopy[user.lang][action.topic],rows:[[button(t.ask,'new'),button(t.faq,'faq')],home(user.lang)]};break;
+    case 'answer': screen={text:t.questions[action.topic]+'\n\n'+commerceCopy[user.lang][action.topic],structured:true,
+      rows:[[button(t.ask,'new')],[button(t.faq,'faq')],home(user.lang)]};break;
     case 'staff': screen=operatorScreen(user.lang);break;
     case 'requests': screen=await requestList(user.lang,action.page);break;
     case 'request': screen=await requestScreen(user.lang,action.id);break;
@@ -360,7 +373,7 @@ export async function handleSupportMessage(user:IncomingMessage,staff:boolean,di
     try {
       const job=await enqueueSupportReply(ticket.subject,user.text,'tg-'+user.subject+'-'+user.messageId,ticket.id);
       dispatch(job);
-      await show(user,{text:t.queued,rows});
+      await show(user,{text:ticketReference(ticket,user.lang)+'\n\n'+t.queued,structured:true,rows});
     }catch(error){
       if (!(error instanceof HttpError)||error.status!==409) throw error;
       await show(user,{text:t.closedPrompt,rows});
@@ -392,24 +405,25 @@ export async function handleSupportMessage(user:IncomingMessage,staff:boolean,di
   const answer=faqReply(user.text,user.lang);
   if (answer || result.alertId || ticket.status==='draft') {
     const text=answer??commerceCopy[user.lang].received;
-    const sent=await sendTelegram(user.subject,{text,protect_content:true,reply_markup:{inline_keyboard:[[ticketLink(ticket,user.lang,'ticket'),button(t.home,'home')]]}});
+    const sent=await sendTelegram(user.subject,{...telegramCard(t.sentToSupport,ticketReference(ticket,user.lang)+' · '+ticketLabel(ticket,user.lang),text),
+      protect_content:true,reply_markup:{inline_keyboard:[[ticketLink(ticket,user.lang,'ticket')],[button(t.home,'home')]]}});
     if (sent.ok) await recordBotReply(ticket,'ack:'+result.id,text);
   }
 }
 
 export function supportReplyPayload(ticket:StaffTicket|null,text:string) {
   const lang=botLang(ticket?.locale), t=menuCopy[lang];
-  return ticket ? {text:t.outgoing+' · '+ticketLabel(ticket,lang)+'\n\n'+text,protect_content:true,
-    reply_markup:{inline_keyboard:[[button(t.write,'write:'+ticket.id),ticketLink(ticket,lang,'ticket')],[button(t.home,'home')]]}} : {text,protect_content:true};
+  return ticket ? {...telegramCard(t.outgoing,ticketReference(ticket,lang)+' · '+ticketLabel(ticket,lang),text),protect_content:true,
+    reply_markup:{inline_keyboard:[[button(t.replyToAtlas,'write:'+ticket.id)],[ticketLink(ticket,lang,'ticket')]]}} : {text,protect_content:true};
 }
 
 export function orderAcceptedPayload(ticket:StaffTicket,orderId:string) {
   const lang=botLang(ticket.locale),t=menuCopy[lang];
   return {text:t.order+' '+orderId+' · '+t.orderAccepted+'\n\n'+t.acceptanceText,protect_content:true,
-    reply_markup:{inline_keyboard:[[button(t.orderQuestion,'write:'+ticket.id),button(t.order+' '+orderId,'order:'+orderId)]]}};
+    reply_markup:{inline_keyboard:[[button(t.overviewOrder,'order:'+orderId)],[button(t.orderQuestion,'write:'+ticket.id)]]}};
 }
 
 export function orderMenuButtons(lang:MenuLanguage,id:string) {
   const t=menuCopy[lang];
-  return {inline_keyboard:[[button(t.order+' '+id,'order:'+id),button(t.orders,'orders')],[button(t.home,'home')]]};
+  return {inline_keyboard:[[button(t.overviewOrder,'order:'+id)],[button(t.orderQuestion,'order-question:'+id),button(t.orders,'orders')]]};
 }
