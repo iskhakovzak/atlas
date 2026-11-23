@@ -1,12 +1,19 @@
-import type {botLang} from '../auth/telegram-bot.ts';
+import {isBotLanguage, type BotLanguage} from '../auth/telegram-bot.ts';
+import {withCyrillic} from './uz-cyrl.ts';
 
-export type MenuLanguage = ReturnType<typeof botLang>;
+export type MenuLanguage = BotLanguage;
+export const languageNames={ru:'Русский',uz:'O‘zbekcha',oz:'Ўзбекча',en:'English'} satisfies Record<MenuLanguage,string>;
+type LanguageReturn = 'home'|'settings'|'help';
+const languageReturn=(value:string|undefined):LanguageReturn|null=>
+  value==='home'||value==='settings'||value==='help' ? value : null;
 export const ticketTopics = ['general', 'order', 'payment', 'delivery'] as const;
 export type TicketTopic = typeof ticketTopics[number];
 export type TicketStatus = 'draft' | 'open' | 'answered' | 'closed';
 
 export type MenuAction =
-  | {screen:'home'|'new'|'faq'|'staff'}
+  | {screen:'home'|'new'|'faq'|'help'|'staff'|'settings'|'notices'}
+  | {screen:'language'; back:LanguageReturn}
+  | {screen:'lang'; language:MenuLanguage; back:LanguageReturn}
   | {screen:'orders'|'tickets'|'queue'|'all'|'requests'; page:number}
   | {screen:'order'|'order-question'|'request'; id:string}
   | {screen:'ticket'|'staff-ticket'; id:string; page:number}
@@ -24,8 +31,16 @@ export function parseMenuAction(data:string):MenuAction|null {
   const [,screen,value,detail,...rest]=data.split(':');
   if (rest.length) return null;
   switch (screen) {
-    case 'home': case 'new': case 'faq': case 'staff':
+    case 'home': case 'new': case 'faq': case 'help': case 'staff': case 'settings': case 'notices':
       return value===undefined ? {screen} : null;
+    case 'language': {
+      const back=languageReturn(value??'settings');
+      return detail===undefined&&back ? {screen,back} : null;
+    }
+    case 'lang': {
+      const back=languageReturn(detail);
+      return isBotLanguage(value)&&back ? {screen,language:value,back} : null;
+    }
     case 'orders': case 'tickets': case 'queue': case 'all': case 'requests': {
       const page=pageNumber(value);
       return detail===undefined && page!==null ? {screen,page} : null;
@@ -55,10 +70,13 @@ export function staffAction(action:MenuAction) {
   return action.screen.startsWith('staff') || ['queue','all','requests','request','file'].includes(action.screen);
 }
 
-export const menuCopy = {
+export const menuCopy = withCyrillic({
   ru:{
     intro:'Atlas · покупки с доставкой в Ташкент\n\nВыберите действие. В поддержку можно написать и без регистрации.',
     orders:'Мои заказы', tickets:'Мои обращения', ask:'Задать вопрос', faq:'Частые вопросы', site:'Открыть Atlas', home:'Главное меню',
+    settings:'Настройки', language:'Язык', changeLanguage:'Сменить язык', chooseLanguage:'Выберите язык', orderByLink:'Заказать по ссылке',
+    notices:'Уведомления о заказах', siteSettings:'Настройки на сайте',
+    noticeStatus:{on:'Уведомления включены.',off:'Уведомления выключены.',pending:'Для активации нажмите Start из настроек Atlas.',unlinked:'Чтобы получать уведомления, войдите в Atlas через Telegram или привяжите этот чат к аккаунту.',reconnect:'Подключите уведомления заново в настройках Atlas.'},
     helpIntro:'Выберите тему или задайте вопрос оператору.', questions:{price:'Цена и доплаты',pay:'Как оплатить',shipping:'Срок доставки'},
     orderQuestion:'Вопрос по этому заказу', emptyOrders:'В этом Telegram пока нет доступных заказов. Войдите через Telegram на сайте или привяжите его в настройках Atlas.',
     emptyTickets:'Здесь появятся ваши обращения.', emptyPage:'На этой странице ничего нет.', unavailable:'Запись недоступна. Откройте список и выберите её заново.',
@@ -76,12 +94,16 @@ export const menuCopy = {
     cancelled:'Отменён', pending:'Сохранён, ждёт подтверждения в Telegram', confirmed:'На проверке у оператора', due:'Ожидается оплата',
     browse:'Заказы на сайте', staffHome:'Управление Atlas', queue:'Ждут ответа', all:'Все обращения', requests:'Заявки на заказы',
     noQueue:'Нет обращений, которые ждут ответа.', noRequests:'Заявок пока нет.', viewOrder:'Открыть очередь на сайте', viewTicket:'Открыть обращение', webTicket:'Переписка на сайте',
+    alerts:{order:'Новая заявка Atlas',confirmed:'Клиент подтвердил заявку в Telegram',support:'Новое обращение в Telegram Atlas.',overdue:'Клиент ещё ждёт ответа в Telegram.',orderWeb:'Заказ на сайте',orderBot:'Заказ в боте',dialog:'Диалог'},
     attachments:'Файл', attachmentUnavailable:'Файл недоступен в Telegram. Попросите клиента отправить его повторно.', fullMessage:'Полный текст',
     ownerHint:'Чтобы ответить клиенту, откройте обращение или ответьте на уведомление бота.', noConfirmedChat:'Клиент ещё не подтвердил заявку в боте.',
   },
   uz:{
     intro:'Atlas · Toshkentga yetkazib berish bilan xaridlar\n\nKerakli bo‘limni tanlang. Yordamga ro‘yxatdan o‘tmay yozish mumkin.',
     orders:'Buyurtmalarim', tickets:'Murojaatlarim', ask:'Savol berish', faq:'Tez-tez so‘raladigan savollar', site:'Atlasni ochish', home:'Bosh menyu',
+    settings:'Sozlamalar', language:'Til', changeLanguage:'Tilni o‘zgartirish', chooseLanguage:'Tilni tanlang', orderByLink:'Havola orqali buyurtma',
+    notices:'Buyurtma bildirishnomalari', siteSettings:'Saytdagi sozlamalar',
+    noticeStatus:{on:'Bildirishnomalar yoqilgan.',off:'Bildirishnomalar o‘chirilgan.',pending:'Yoqish uchun Atlas sozlamalaridan Start tugmasini bosing.',unlinked:'Bildirishnomalar uchun Atlasga Telegram orqali kiring yoki bu chatni hisobingizga bog‘lang.',reconnect:'Atlas sozlamalaridan bildirishnomalarni qayta yoqing.'},
     helpIntro:'Mavzuni tanlang yoki operatorga savol bering.', questions:{price:'Narx va qo‘shimcha xarajat',pay:'To‘lov usuli',shipping:'Yetkazish muddati'},
     orderQuestion:'Bu buyurtma haqida savol', emptyOrders:'Bu Telegramda hali buyurtma yo‘q. Atlas saytiga Telegram orqali kiring yoki hisobingizga Telegramni bog‘lang.',
     emptyTickets:'Murojaatlaringiz shu yerda ko‘rinadi.', emptyPage:'Bu sahifa bo‘sh.', unavailable:'Yozuv mavjud emas. Ro‘yxatni qayta oching.',
@@ -99,12 +121,16 @@ export const menuCopy = {
     cancelled:'Bekor qilingan',pending:'Saqlandi, Telegramda tasdiqlash kerak',confirmed:'Operator tekshirmoqda',due:'To‘lov kutilmoqda',
     browse:'Saytda buyurtmalar',staffHome:'Atlas boshqaruvi',queue:'Javob kutilmoqda',all:'Barcha murojaatlar',requests:'Buyurtma arizalari',
     noQueue:'Javob kutilayotgan murojaatlar yo‘q.',noRequests:'Hozircha arizalar yo‘q.',viewOrder:'Saytda navbatni ochish',viewTicket:'Murojaatni ochish',webTicket:'Saytdagi yozishma',
+    alerts:{order:'Yangi Atlas arizasi',confirmed:'Mijoz arizani Telegramda tasdiqladi',support:'Atlas Telegramida yangi murojaat.',overdue:'Mijoz Telegramda javob kutmoqda.',orderWeb:'Saytdagi buyurtma',orderBot:'Botdagi buyurtma',dialog:'Yozishma'},
     attachments:'Fayl',attachmentUnavailable:'Fayl Telegramda ochilmadi. Mijozdan qayta yuborishni so‘rang.',fullMessage:'To‘liq matn',
     ownerHint:'Javob berish uchun murojaatni oching yoki bot xabariga javob bering.',noConfirmedChat:'Mijoz arizani botda hali tasdiqlamagan.',
   },
   en:{
     intro:'Atlas · shopping with delivery to Tashkent\n\nChoose an option. You can ask for help without an account.',
     orders:'My orders', tickets:'My support tickets', ask:'Ask a question', faq:'Frequently asked questions', site:'Open Atlas', home:'Main menu',
+    settings:'Settings', language:'Language', changeLanguage:'Change language', chooseLanguage:'Choose a language', orderByLink:'Order by link',
+    notices:'Order notifications', siteSettings:'Settings on the website',
+    noticeStatus:{on:'Order notifications are on.',off:'Order notifications are off.',pending:'To finish enabling notifications, tap Start from Atlas settings.',unlinked:'Sign in to Atlas with Telegram or link this chat to your account to receive notifications.',reconnect:'Enable order notifications again in Atlas settings.'},
     helpIntro:'Choose a topic or ask an operator.', questions:{price:'Price and extra charges',pay:'How to pay',shipping:'Delivery time'},
     orderQuestion:'Ask about this order', emptyOrders:'There are no orders available in this chat yet. Sign in with Telegram or link it in your Atlas account settings.',
     emptyTickets:'Your support tickets will appear here.', emptyPage:'There is nothing on this page.', unavailable:'This entry is unavailable. Open the list and choose it again.',
@@ -122,7 +148,8 @@ export const menuCopy = {
     cancelled:'Cancelled',pending:'Saved, waiting for Telegram confirmation',confirmed:'Under operator review',due:'Waiting for payment',
     browse:'Orders on the website',staffHome:'Atlas administration',queue:'Waiting for a reply',all:'All support tickets',requests:'Order requests',
     noQueue:'No tickets are waiting for a reply.',noRequests:'No order requests yet.',viewOrder:'Open operations on the website',viewTicket:'Open ticket',webTicket:'Conversation on the website',
+    alerts:{order:'New Atlas request',confirmed:'The customer confirmed the request in Telegram',support:'New support ticket in Atlas Telegram.',overdue:'A customer is waiting for a reply in Telegram.',orderWeb:'Order on the website',orderBot:'Order in the bot',dialog:'Conversation'},
     attachments:'File',attachmentUnavailable:'The file is unavailable in Telegram. Ask the customer to send it again.',fullMessage:'Full message',
     ownerHint:'Open a ticket or reply to the bot notification to answer a customer.',noConfirmedChat:'The customer has yet to confirm this request in the bot.',
   },
-} as const;
+});

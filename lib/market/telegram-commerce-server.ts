@@ -2,6 +2,7 @@ import {env} from 'cloudflare:workers';
 import {constantTimeEqual, normalizeUzPhone, randomToken, sha256Hex} from '../auth/core.ts';
 import {answerTelegramCallback, sendTelegram, telegramConsentSubject, telegramNoticesLive} from '../auth/server';
 import {botLinks} from '../auth/telegram-bot.ts';
+import {telegramPreference} from '../auth/telegram-preferences';
 import {parseState} from './domain.ts';
 import {ownerTelegram} from './import-monitor-server';
 import {database, deferBackground, HttpError, rateLimit} from './server';
@@ -44,7 +45,7 @@ const inviteByDigest=(digest:string)=>database().prepare(inviteSql+' WHERE i.dig
 
 async function sendOrderButton(user:TelegramPerson,invite:Invite,token:string) {
   const copy=commerceCopy[user.lang];
-  await sendTelegram(user.subject,{text:copy.order.replace('%s',invite.order_id),protect_content:true,
+  await sendTelegram(user.subject,{text:copy.order.replace('{order}',invite.order_id),protect_content:true,
     reply_markup:{inline_keyboard:[[{text:copy.confirm,callback_data:'order:'+token}]]}});
 }
 
@@ -84,12 +85,12 @@ async function enterOrder(user:Extract<CommerceUpdate,{kind:'order-start'|'order
       return;
     }
     await answerTelegramCallback(user.callbackId,copy.confirm);
-    if (access==='ready') await sendTelegram(user.subject,{text:copy.confirmed.replace('%s',confirmed.order_id),protect_content:true,
+    if (access==='ready') await sendTelegram(user.subject,{text:copy.confirmed.replace('{order}',confirmed.order_id),protect_content:true,
       reply_markup:orderMenuButtons(user.lang,confirmed.order_id)});
     return;
   }
   if (!invite || access==='denied'){await sendTelegram(user.subject,{text:copy.expired});return}
-  if (access==='confirmed'){await sendTelegram(user.subject,{text:copy.confirmed.replace('%s',invite.order_id),protect_content:true,
+  if (access==='confirmed'){await sendTelegram(user.subject,{text:copy.confirmed.replace('{order}',invite.order_id),protect_content:true,
     reply_markup:orderMenuButtons(user.lang,invite.order_id)});return}
   if (access==='ready'){await sendOrderButton(user,invite,user.token);return}
   await db.batch([
@@ -139,13 +140,13 @@ async function acceptContact(user:Extract<CommerceUpdate,{kind:'contact'}>) {
   ]);
   const order=await orderRequest(invite.account_id,invite.batch_id);
   const acknowledged=result[0].meta.changes || order?.telegram_subject===user.subject;
-  await sendTelegram(user.subject,{text:acknowledged?copy.confirmed.replace('%s',invite.order_id):copy.expired,protect_content:true,reply_markup:{remove_keyboard:true}});
+  await sendTelegram(user.subject,{text:acknowledged?copy.confirmed.replace('{order}',invite.order_id):copy.expired,protect_content:true,reply_markup:{remove_keyboard:true}});
   if (acknowledged) await sendTelegram(user.subject,{text:menuCopy[user.lang].orders,protect_content:true,
     reply_markup:orderMenuButtons(user.lang,invite.order_id)});
 }
 
 export async function handleTelegramCommerce(request:Request,raw:unknown,afterNotice=false) {
-  const user=parseCommerceUpdate(raw);
+  let user=parseCommerceUpdate(raw);
   if (!user || !telegramNoticesLive(request)) return false;
   if (user.kind==='menu' && user.plainStart && !afterNotice) return false;
   try {await rateLimit('telegram-commerce:'+user.subject,45,60_000)}
@@ -154,12 +155,14 @@ export async function handleTelegramCommerce(request:Request,raw:unknown,afterNo
     if ('callbackId' in user&&user.callbackId) await answerTelegramCallback(user.callbackId);
     return true;
   }
+  const preference=await telegramPreference(database(),user.subject);
+  if (preference) user={...user,lang:preference.language};
   switch(user.kind) {
     case 'order-start':
     case 'order-confirm': await enterOrder(user); break;
     case 'contact': await acceptContact(user); break;
     case 'message': await handleSupportMessage(user,user.subject===await telegramOperatorSubject()); break;
-    case 'menu': await sendTelegramMenu(user,user.subject===await telegramOperatorSubject()); break;
+    case 'menu': await sendTelegramMenu(user,user.subject===await telegramOperatorSubject(),preference); break;
     case 'help': await showTelegramHelp(user); return true;
   }
   deferBackground(flushLiveTelegram(request),'Telegram queue delivery failed');
@@ -182,6 +185,8 @@ export async function flushTelegramOutbox(now=Date.now()) {
     ORDER BY CASE WHEN kind IN ('reply','order','confirmed') THEN 0 ELSE 1 END,due_at,id LIMIT 8`)
     .bind(now,owner?1:0).all<{id:string}>();
   const counts={delivered:0,retry:0,failed:0};
+  const ownerLanguage=operator&&rows.results.length?(await telegramPreference(db,operator))?.language??'ru':'ru';
+  const ownerCopy=menuCopy[ownerLanguage], alerts=ownerCopy.alerts;
   await Promise.all(rows.results.map(async ({id})=>{
     const lease=crypto.randomUUID();
     const job=await db.prepare(`UPDATE market_telegram_outbox SET lease=?,due_at=?,attempts=attempts+1
@@ -206,13 +211,13 @@ export async function flushTelegramOutbox(now=Date.now()) {
       const thread=publicSite+'/admin?tab=support&dialog='+encodeURIComponent(job.subject??'')+(ticket?'&ticket='+ticket.id:'');
       const open=request?publicSite+'/operations#'+encodeURIComponent(request.order_id):thread;
       const text=request
-        ? (job.kind==='confirmed'?'Клиент подтвердил заявку в Telegram: ':'Новая заявка Atlas: ')+request.order_id
-        : (job.kind==='overdue'?'Клиент ещё ждёт ответа в Telegram.':'Новое обращение в Telegram Atlas.')
-          +(ticket?'\n'+menuCopy.ru.topics[ticket.topic]+(ticket.order_id?' · '+ticket.order_id:''):'');
-      const buttons=[{text:request?'Заказ на сайте':'Переписка на сайте',url:open}];
-      if(request&&job.subject)buttons.push({text:'Диалог',url:thread});
-      const native=request&&job.request_id?{text:'Заказ в боте',callback_data:'ab:request:'+job.request_id}:
-        ticket?{text:'Открыть обращение',callback_data:'ab:staff-ticket:'+ticket.id}:null;
+        ? (job.kind==='confirmed'?alerts.confirmed:alerts.order)+' · '+request.order_id
+        : (job.kind==='overdue'?alerts.overdue:alerts.support)
+          +(ticket?'\n'+ownerCopy.topics[ticket.topic]+(ticket.order_id?' · '+ticket.order_id:''):'');
+      const buttons=[{text:request?alerts.orderWeb:ownerCopy.webTicket,url:open}];
+      if(request&&job.subject)buttons.push({text:alerts.dialog,url:thread});
+      const native=request&&job.request_id?{text:alerts.orderBot,callback_data:'ab:request:'+job.request_id}:
+        ticket?{text:ownerCopy.viewTicket,callback_data:'ab:staff-ticket:'+ticket.id}:null;
       payload={text,protect_content:true,reply_markup:{inline_keyboard:[...(native&&target===operator?[[native]]:[]),buttons]}};
     }
     const sent=await sendTelegram(target,payload);

@@ -1,4 +1,4 @@
-import {withCyrillic} from '../market/uz-cyrl.ts';
+import {toCyrillic,withCyrillic} from '../market/uz-cyrl.ts';
 /**
  * Sign-in through the Atlas Telegram bot (owner, 6 October 2026): the button opens the Telegram app with a
  * one-time start token, the bot asks to confirm, and the page that started it signs in by itself.
@@ -25,9 +25,14 @@ export function botLinks(bot: string, token: string) {
   return { app: `tg://resolve?domain=${encodeURIComponent(bot)}&start=${token}`, web: `https://t.me/${encodeURIComponent(bot)}?start=${token}` };
 }
 
-type Lang = 'ru' | 'uz' | 'en';
-export function botLang(code: unknown): Lang {
+export const botLanguages = ['ru', 'uz', 'oz', 'en'] as const;
+export type BotLanguage = typeof botLanguages[number];
+export function isBotLanguage(value:unknown):value is BotLanguage {
+  return typeof value==='string' && (botLanguages as readonly string[]).includes(value);
+}
+export function botLang(code: unknown): BotLanguage {
   const value = typeof code === 'string' ? code.toLowerCase() : '';
+  if (value==='oz'||/^uz[-_]cyrl(?:[-_]|$)/.test(value)) return 'oz';
   return value.startsWith('uz') ? 'uz' : value.startsWith('en') ? 'en' : 'ru';
 }
 export const botText = /*@__PURE__*/withCyrillic({
@@ -67,28 +72,39 @@ export const botText = /*@__PURE__*/withCyrillic({
     open: 'Open Atlas',
     toast: 'Sign-in confirmed',
   },
-}) satisfies Record<Lang, Record<string, string>>;
+}) satisfies Record<BotLanguage, Record<string, string>>;
 
 export type BotUpdate =
-  | { kind: 'start'; chatId: number; token?: string; lang: Lang }
-  | { kind: 'confirm'; callbackId: string; chatId: number; messageId: number; token: string; lang: Lang; user: { id: string; name: string }; media: boolean }
+  | { kind: 'start'; chatId: number; token?: string; lang: BotLanguage }
+  | { kind: 'confirm'; callbackId: string; chatId: number; messageId: number; token: string; lang: BotLanguage; user: { id: string; name: string }; media: boolean }
   // Order notices (lib/market/telegram-notices-server.ts). `subject` is the sender's "tg:<id>".
   /** Plain /start too: it completes a "Turn on" pressed on the site within the last 30 minutes. */
-  | { kind: 'notify'; chatId: number; subject: string; lang: Lang; plain: boolean }
-  | { kind: 'stop'; chatId: number; subject: string; lang: Lang }
+  | { kind: 'notify'; chatId: number; subject: string; lang: BotLanguage; plain: boolean }
+  | { kind: 'stop'; chatId: number; subject: string; lang: BotLanguage }
   /** Any other text: the bot does not read replies and points to support (at most once an hour per chat). */
-  | { kind: 'text'; chatId: number; subject: string; lang: Lang };
+  | { kind: 'text'; chatId: number; subject: string; lang: BotLanguage };
 
-const commands=['start','orders','tickets','help','stop'] as const;
-const commandList=(descriptions:readonly [string,string,string,string,string]) =>
+const commands=['start','orders','tickets','help','settings','language','stop'] as const;
+const commandList=(descriptions:readonly [string,string,string,string,string,string,string]) =>
   commands.map((command,index)=>({command,description:descriptions[index]}));
-const uzCommands=commandList(['Bosh menyu','Buyurtmalarim','Murojaatlarim','Yordam','Buyurtma bildirishnomalarini o‘chirish']);
+const uzCommands=commandList(['Bosh menyu','Buyurtmalarim','Murojaatlarim','Yordam','Sozlamalar','Tilni o‘zgartirish','Buyurtma bildirishnomalarini o‘chirish']);
 export const botCommands = {
   default: uzCommands,
-  ru: commandList(['Главное меню','Мои заказы','Мои обращения','Помощь Atlas','Выключить уведомления о заказах']),
+  ru: commandList(['Главное меню','Мои заказы','Мои обращения','Помощь Atlas','Настройки','Сменить язык','Выключить уведомления о заказах']),
   uz: uzCommands,
-  en: commandList(['Main menu','My orders','My support tickets','Atlas help','Turn off order notifications']),
+  oz: uzCommands.map(item=>({...item,description:toCyrillic(item.description)})),
+  en: commandList(['Main menu','My orders','My support tickets','Atlas help','Settings','Change language','Turn off order notifications']),
 };
+export const telegramMenuVersion=1;
+
+/** Telegram's public command locales use two-letter ISO codes. Uzbek Cyrillic is picked in a private chat. */
+export function telegramPublicCommandMenus() {
+  return (['default','all_private_chats'] as const).flatMap(type=>
+    (['default','ru','uz','en'] as const).map(language=>({
+      scope:{type}, ...(language==='default'?{}:{language_code:language}), commands:botCommands[language],
+    })),
+  );
+}
 
 /**
  * The Telegram an account's order notices may go to, from the rows already read (lib/auth/server.ts

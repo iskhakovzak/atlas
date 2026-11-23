@@ -1,5 +1,6 @@
 import {botLang, validStartToken} from '../auth/telegram-bot.ts';
 import {parseMenuAction, type MenuAction} from './telegram-menu.ts';
+import {withCyrillic} from './uz-cyrl.ts';
 
 type BotLocale = ReturnType<typeof botLang>;
 export type TelegramPerson = {subject:string; name:string; username:string; lang:BotLocale};
@@ -22,7 +23,7 @@ export function validBotName(value: string | undefined | null) {
 
 export function telegramHelpUrl(bot: string | undefined | null, locale: string) {
   const name = validBotName(bot);
-  return name ? 'https://t.me/' + name + '?start=help_' + (locale === 'oz' ? 'uz' : botLang(locale)) : null;
+  return name ? 'https://t.me/' + name + '?start=help_' + botLang(locale) : null;
 }
 
 const object = (value:unknown):Record<string,unknown> => value && typeof value==='object' ? value as Record<string,unknown> : {};
@@ -55,32 +56,31 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
     return contact.user_id===sender.id ? {...user,kind:'contact',phone:contact.phone_number.slice(0,32)} : null;
   }
   let text=typeof message.text==='string' ? message.text.trim() : '';
-  const command=/^\/(start|menu|orders|tickets|admin)(?:@\w+)?$/i.exec(text)?.[1]?.toLowerCase();
+  const command=/^\/(start|menu|orders|tickets|admin|settings|language)(?:@\w+)?$/i.exec(text)?.[1]?.toLowerCase();
   if (command==='orders'||command==='tickets') return {...user,kind:'menu',action:{screen:command,page:0}};
   if (command==='admin') return {...user,kind:'menu',action:{screen:'staff'}};
+  if (command==='settings') return {...user,kind:'menu',action:{screen:'settings'}};
+  if (command==='language') return {...user,kind:'menu',action:{screen:'language',back:'settings'}};
   if (command==='menu'||command==='start') return {...user,kind:'menu',action:{screen:'home'},...(command==='start'?{plainStart:true}:{})};
   const start=/^\/start(?:@\w+)?\s+(\S+)$/.exec(text)?.[1];
-  const help=/^help_(ru|uz|en)$/.exec(start??'')?.[1];
+  const help=/^help_(ru|uz|oz|en)$/.exec(start??'')?.[1];
   if (help || /^\/help(?:@\w+)?$/i.test(text)) return {...user,lang:help ? botLang(help) : user.lang,kind:'help',messageId:message.message_id};
   const order=start?.startsWith('o_') ? start.slice(2) : undefined;
   if (validStartToken(order)) return {...user,kind:'order-start',token:order};
   if (/^\/[a-z][\w]*(?:@\w+)?(?:\s|$)/i.test(text) || /^(?:stop|стоп)[.!]*$/i.test(text)) return null;
   const attachment=message.photo || message.document || message.video || message.voice || message.audio || message.sticker || message.animation;
-  if (attachment) {
-    const caption=typeof message.caption==='string' ? message.caption.trim() : '';
-    text=commerceCopy[user.lang].attachment+(caption ? '\n'+caption : '');
-  }
-  if (!text) return null;
+  if (attachment) text=typeof message.caption==='string' ? message.caption.trim() : '';
+  if (!text&&!attachment) return null;
   const replyTo=object(message.reply_to_message).message_id;
   return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,3800),...(messageId(replyTo)?{replyTo}:{}),...(attachment?{attachment:true}:{})};
 }
 
-export const commerceCopy = {
+export const commerceCopy = withCyrillic({
   ru:{
     help:'Здравствуйте! Напишите ваш вопрос. Ориентир ответа оператора — до 3 минут. Номер карты, коды из SMS и паспортные данные сюда отправлять не нужно.',
     received:'Получили ваш вопрос. Ориентир ответа оператора — до 3 минут.',
-    order:'Заявка %s сохранена. Нажмите «Подтвердить заявку», чтобы оператор проверил итоговую сумму и сообщил способ оплаты. Ориентир ответа — до 3 минут.',
-    confirmed:'Заявка %s подтверждена. Оператор сверит сумму и напишет, нужна ли предоплата или доступна оплата при получении. Ориентир — до 3 минут.',
+    order:'Заявка {order} сохранена. Нажмите «Подтвердить заявку», чтобы оператор проверил итоговую сумму и сообщил способ оплаты. Ориентир ответа — до 3 минут.',
+    confirmed:'Заявка {order} подтверждена. Оператор сверит сумму и напишет, нужна ли предоплата или доступна оплата при получении. Ориентир — до 3 минут.',
     confirm:'Подтвердить заявку',
     expired:'Ссылка устарела или заявка недоступна для этого аккаунта. Откройте заказ на сайте Atlas и перейдите в Telegram снова.',
     contact:'Чтобы подтвердить заявку, поделитесь своим номером Telegram. Он должен совпадать с номером в профиле Atlas.',
@@ -94,8 +94,8 @@ export const commerceCopy = {
   uz:{
     help:'Assalomu alaykum! Savolingizni yozing. Operator odatda 3 daqiqa ichida javob beradi. Karta, SMS-kod va pasport ma’lumotlarini bu yerga yubormang.',
     received:'Savolingizni oldik. Operatorning javob berish vaqti odatda 3 daqiqagacha.',
-    order:'%s arizasi saqlandi. Operator jami summa va to‘lov usulini tekshirishi uchun arizani tasdiqlang. Odatda bu 3 daqiqa oladi.',
-    confirmed:'%s arizasi tasdiqlandi. Operator summani tekshiradi va oldindan to‘lash yoki olib kelganda to‘lash mumkinligini yozadi. Odatda 3 daqiqagacha.',
+    order:'{order} arizasi saqlandi. Operator jami summa va to‘lov usulini tekshirishi uchun arizani tasdiqlang. Odatda bu 3 daqiqa oladi.',
+    confirmed:'{order} arizasi tasdiqlandi. Operator summani tekshiradi va oldindan to‘lash yoki olib kelganda to‘lash mumkinligini yozadi. Odatda 3 daqiqagacha.',
     confirm:'Arizani tasdiqlash',
     expired:'Havola eskirgan yoki ariza bu hisobga tegishli emas. Atlas saytida buyurtmani ochib, Telegramga qayta o‘ting.',
     contact:'Arizani tasdiqlash uchun Telegramdagi raqamingizni ulashing. U Atlas profilingizdagi raqam bilan bir xil bo‘lishi kerak.',
@@ -109,8 +109,8 @@ export const commerceCopy = {
   en:{
     help:'Hello! Send your question here. An Atlas operator usually responds within 3 minutes. Please keep card details, SMS codes and passport data out of this chat.',
     received:'We received your question. An operator usually responds within 3 minutes.',
-    order:'Request %s is saved. Tap “Confirm request” so an operator can verify the total and explain payment. This usually takes up to 3 minutes.',
-    confirmed:'Request %s confirmed. An operator will check the total and tell you if you can pay on delivery or need to pay upfront. We aim to respond within 3 minutes.',
+    order:'Request {order} is saved. Tap “Confirm request” so an operator can verify the total and explain payment. This usually takes up to 3 minutes.',
+    confirmed:'Request {order} confirmed. An operator will check the total and tell you if you can pay on delivery or need to pay upfront. We aim to respond within 3 minutes.',
     confirm:'Confirm request',
     expired:'This link has expired or the request is unavailable for this account. Open your Atlas order and go to Telegram again.',
     contact:'Share your own Telegram phone number to confirm the request. It must match the number in your Atlas profile.',
@@ -121,13 +121,13 @@ export const commerceCopy = {
     pay:'Atlas automated reply. Confirm your order request in this chat after checkout. An operator will share the verified total and available payment method.',
     shipping:'Atlas automated reply. See the estimated delivery time next to the product price. Timing depends on the store, dispatch country and delivery method.',
   },
-} satisfies Record<BotLocale, Record<string,string>>;
+});
 
 export function faqReply(text:string, lang:BotLocale) {
   const question=text.toLowerCase();
   const copy=commerceCopy[lang];
-  if (/доплач|доплат|точн.{0,8}(цен|сумм)|актуальн.{0,8}цен|цен[аы][\s,]+.{0,12}(точн|актуальн)|price.*(accurate|final)|narx.*(aniq|yakuniy)/.test(question)) return copy.price;
-  if (/как (можно )?оплат|оплата при получен|how (can i|to) pay|cash on delivery|qanday to[‘’']?la/.test(question)) return copy.pay;
-  if (/срок.{0,12}достав|сколько.{0,8}(дней|ид[её]т)|how long.*deliver|yetkazish muddati/.test(question)) return copy.shipping;
+  if (/доплач|доплат|точн.{0,8}(цен|сумм)|актуальн.{0,8}цен|цен[аы][\s,]+.{0,12}(точн|актуальн)|price.*(accurate|final)|narx.*(aniq|yakuniy)|нарх.*(аниқ|якуний)/.test(question)) return copy.price;
+  if (/как (можно )?оплат|оплата при получен|how (can i|to) pay|cash on delivery|qanday to[‘’']?la|қандай тўла/.test(question)) return copy.pay;
+  if (/срок.{0,12}достав|сколько.{0,8}(дней|ид[её]т)|how long.*deliver|yetkazish muddati|етказиш муддати/.test(question)) return copy.shipping;
   return null;
 }

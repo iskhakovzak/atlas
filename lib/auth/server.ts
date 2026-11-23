@@ -10,7 +10,8 @@ import {appleAuthorizeUrl,appleClientSecret,appleUserName,exchangeAppleCode,revo
 import {loginPath,safeReturnTo} from './return-to';
 import {consumeChallenge,detachLinkedMethod,renewSessionRow} from './session-store';
 import {limitName,maskContact,recordAbuse,watchedLimit,type AbuseEvent} from './abuse-alert';
-import {TG_ANIMATION_SETTING,TG_BOT_SETTING,TG_CHALLENGE_KINDS,TG_WELCOME_ANIMATION,TG_LOGIN_COOKIE,TG_LOGIN_TTL_MS,botCommands,botLinks,consentSubject,botText,classifyBotFailure,parseBotUpdate,validStartToken,type BotFailure,type TgChallengeKind} from './telegram-bot';
+import {TG_ANIMATION_SETTING,TG_BOT_SETTING,TG_CHALLENGE_KINDS,TG_WELCOME_ANIMATION,TG_LOGIN_COOKIE,TG_LOGIN_TTL_MS,botCommands,botLinks,consentSubject,botText,classifyBotFailure,parseBotUpdate,telegramPublicCommandMenus,validStartToken,type BotFailure,type BotLanguage,type TgChallengeKind} from './telegram-bot';
+import {markTelegramMenuLanguage,telegramMenuNeedsSync,telegramPreference} from './telegram-preferences';
 
 // AuthError lives in core.ts (no parameter properties there, so tests load it); routes keep importing it from here.
 export {AuthError};
@@ -632,12 +633,26 @@ export async function copyTelegramAttachment(subject:string,source:string,messag
  return result.ok;
 }
 
+export async function syncTelegramChatMenu(subject:string){
+ if(!configured.telegram()||!/^tg:\d{1,16}$/.test(subject))return;
+ const database=db();
+ for(let attempt=0;attempt<3;attempt++){
+  const preference=await telegramPreference(database,subject);
+  if(!preference||!telegramMenuNeedsSync(preference))return;
+  const result=await botCall('setMyCommands',{scope:{type:'chat',chat_id:Number(subject.slice(3))},commands:botCommands[preference.language]});
+  if(!result.ok||await markTelegramMenuLanguage(database,subject,preference))return;
+  // An older Telegram API call might finish after a newer language was saved.
+  await database.prepare('UPDATE market_telegram_preferences SET menu_language=NULL WHERE subject=? AND (revision<>? OR language<>?)')
+   .bind(subject,preference.revision,preference.language).run();
+ }
+}
+
 /** What the bot does with order-notice commands; the routes pass them in (lib/market/telegram-notices-server.ts). */
 export type TelegramNoticeHooks={
  /** /start notify, or plain /start (`plain`): true when it answered (a plain Start with nothing pending gets the usual welcome). */
- notify:(update:{chatId:number;subject:string;lang:'ru'|'uz'|'en';plain:boolean},live:boolean)=>Promise<boolean>;
- stop:(update:{chatId:number;subject:string;lang:'ru'|'uz'|'en'})=>Promise<void>;
- text:(update:{chatId:number;subject:string;lang:'ru'|'uz'|'en'})=>Promise<void>;
+ notify:(update:{chatId:number;subject:string;lang:BotLanguage;plain:boolean},live:boolean)=>Promise<boolean>;
+ stop:(update:{chatId:number;subject:string;lang:BotLanguage})=>Promise<void>;
+ text:(update:{chatId:number;subject:string;lang:BotLanguage})=>Promise<void>;
 };
 
 function browserSecret(request:Request){
@@ -727,7 +742,9 @@ export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks
   await hooks.text(update);
   return;
  }
- const t=botText[update.lang],site=new URL(request.url).origin,openSite={inline_keyboard:[[{text:t.open,url:site}]]};
+ const subject='tg:'+(update.kind==='confirm'?update.user.id:update.chatId);
+ const preferred=await telegramPreference(db(),subject).catch(()=>null);
+ const t=botText[preferred?.language??update.lang],site=new URL(request.url).origin,openSite={inline_keyboard:[[{text:t.open,url:site}]]};
  const pending=async(token:string)=>{
   const row=await db().prepare(`SELECT kind,target,expires_at FROM market_auth_challenges WHERE id=? AND kind IN (${TG_CHALLENGE_KINDS.map(()=>'?').join(',')})`)
    .bind(await sha256Hex(token),...TG_CHALLENGE_KINDS).first<{kind:TgChallengeKind;target:string;expires_at:number}>();
@@ -770,7 +787,7 @@ export async function connectTelegramBot(origin:string,operatorEmail:string){
  await db().prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
   .bind(TG_BOT_SETTING,JSON.stringify({url}),Date.now(),operatorEmail).run();
  // Telegram's command list is separate from the webhook.
- await Promise.all(Object.entries(botCommands).map(([language,commands])=>botCall('setMyCommands',{commands,...(language==='default'?{}:{language_code:language})})));
+ await Promise.all(telegramPublicCommandMenus().map(menu=>botCall('setMyCommands',menu)));
  return {url};
 }
 export async function telegramBotStatus(){

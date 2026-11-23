@@ -21,8 +21,9 @@ export function upsertDialog(db:D1Database,user:TelegramPerson,at:number) {
 }
 
 export async function getTicket(id:string,subject:string|null) {
-  return database().prepare(`SELECT t.*,d.name,d.username,d.locale FROM market_telegram_tickets t
-    JOIN market_telegram_dialogs d ON d.subject=t.subject WHERE t.id=? AND (? IS NULL OR t.subject=?)`)
+  return database().prepare(`SELECT t.*,d.name,d.username,COALESCE(p.language,d.locale) AS locale FROM market_telegram_tickets t
+    JOIN market_telegram_dialogs d ON d.subject=t.subject LEFT JOIN market_telegram_preferences p ON p.subject=d.subject
+    WHERE t.id=? AND (? IS NULL OR t.subject=?)`)
     .bind(id,subject,subject).first<StaffTicket>();
 }
 

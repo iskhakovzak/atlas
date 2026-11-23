@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {routeHarness} from './support/route-harness.mjs';
 import {addToCart,blank,cartSignature,checkoutCart,products} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
-import {parseMenuAction} from '../lib/market/telegram-menu.ts';
+import {menuCopy,parseMenuAction} from '../lib/market/telegram-menu.ts';
 
 const owner=112200, buyer=123456, stranger=888222;
 const email='email:owner@atlas.test';
@@ -17,7 +17,7 @@ const sender=id=>({id,first_name:'Fixture',language_code:'ru'});
 const replyTo=messageId=>({reply_to_message:{message_id:messageId}});
 const markup=body=>body.reply_markup?.inline_keyboard?.flat().map(button=>button.callback_data).filter(Boolean)??[];
 
-async function fixture(t) {
+async function fixture(t,options={}) {
   const h=routeHarness({TELEGRAM_BOT_TOKEN:token,TELEGRAM_BOT_USERNAME:'atlas_test_bot',ATLAS_TELEGRAM_NOTICES:'on',ATLAS_MONITOR_TELEGRAM:String(stranger)});
   const calls=[];
   let messageId=10000, inputId=100;
@@ -26,7 +26,9 @@ async function fixture(t) {
     assert.equal(endpoint.hostname,'api.telegram.org');
     const body=JSON.parse(init.body);
     const id=++messageId;
-    calls.push({method:endpoint.pathname.split('/').at(-1),body,id});
+    const method=endpoint.pathname.split('/').at(-1);
+    calls.push({method,body,id});
+    if (method==='setMyCommands'&&options.failMenu?.()) return Response.json({ok:false},{status:503});
     return Response.json({ok:true,result:{message_id:id}});
   });
   const [webhook,crm]=await Promise.all([h.route('app/api/auth/telegram/webhook/route.ts'),h.route('app/api/operations/telegram/route.ts')]);
@@ -57,6 +59,90 @@ function orderState(batch,manual=false) {
   return checkoutCart(cart,batch,cartSignature(cart.cart),false,Date.now(),customsVersion,delivery,undefined,undefined,undefined,undefined,undefined,manual);
 }
 
+test('first Start selects a language, Settings changes it, and personal Telegram commands retry after a provider error',async t=>{
+  let fail=true;
+  const f=await fixture(t,{failMenu:()=>fail});
+  const db=f.h.db.sqlite;
+  const pref=id=>db.prepare('SELECT language,menu_language FROM market_telegram_preferences WHERE subject=?').get('tg:'+id);
+  await f.say(buyer,'/start');
+  assert.deepEqual(markup(f.last(buyer).body),['ab:lang:uz:home','ab:lang:oz:home','ab:lang:ru:home','ab:lang:en:home']);
+  assert.equal(pref(buyer),undefined);
+  await f.tap(buyer,'ab:lang:de:home');
+  assert.equal(pref(buyer),undefined);
+  await f.tap(buyer,'ab:lang:en:home');
+  assert.match(f.last(buyer).body.text,/Choose an option/);
+  assert.ok(f.last(buyer).body.reply_markup.inline_keyboard.flat().some(item=>item.url==='https://atlasmarket.uz/order-by-link'));
+  assert.equal(pref(buyer).language,'en');
+  assert.equal(pref(buyer).menu_language,null);
+  fail=false;
+  await f.say(buyer,'/start');
+  assert.equal(pref(buyer).menu_language,'en');
+  const english=f.calls.findLast(call=>call.method==='setMyCommands');
+  assert.deepEqual(english.body.scope,{type:'chat',chat_id:buyer});
+  assert.equal(english.body.language_code,undefined);
+  assert.equal(english.body.commands.find(item=>item.command==='settings').description,'Settings');
+  await f.say(buyer,'/orders');
+  assert.match(f.last(buyer).body.text,/no orders available/);
+  await f.say(buyer,'/settings');
+  assert.match(f.last(buyer).body.text,/Language · English/);
+  await f.tap(buyer,'ab:notices');
+  assert.match(f.last(buyer).body.text,/link this chat/);
+  assert.ok(f.last(buyer).body.reply_markup.inline_keyboard.flat().some(item=>item.url.endsWith('/account/settings#telegram-notices')));
+  await f.say(buyer,'/language');
+  assert.ok(f.last(buyer).body.reply_markup.inline_keyboard.flat().some(item=>item.text==='✓ English'));
+  await f.tap(buyer,'ab:lang:oz:settings');
+  assert.equal(pref(buyer).menu_language,'oz');
+  assert.match(f.last(buyer).body.text,/Ўзбекча/);
+  assert.ok(f.last(buyer).body.text.startsWith(menuCopy.oz.settings));
+  await f.say(buyer,'/start help_ru');
+  assert.ok(f.last(buyer).body.text.startsWith('Ассалому'));
+  assert.ok(markup(f.last(buyer).body).includes('ab:language:help'));
+  await f.tap(buyer,'ab:lang:en:help');
+  assert.match(f.last(buyer).body.text,/Send your question here/);
+  await f.say(stranger,'/settings');
+  assert.match(f.last(stranger).body.text,/Настройки/);
+  assert.equal(pref(stranger),undefined);
+});
+
+test('the new language chooser does not interrupt sign-in or previously requested order notifications',async t=>{
+  const f=await fixture(t);
+  const login=await f.h.route('app/api/auth/telegram/bot/route.ts');
+  const next=await f.h.call(login.POST,{method:'POST',body:{step:'start'}});
+  assert.equal(next.status,200);
+  const {token:code}=await next.json();
+  const browserCookie=next.headers.get('set-cookie').split(';')[0];
+  await f.say(buyer,'/start '+code);
+  assert.ok(markup(f.last(buyer).body).includes('ok:'+code));
+  await f.tap(buyer,'ok:'+code);
+  const signedIn=await f.h.call(login.POST,{method:'POST',cookie:browserCookie,body:{step:'check',token:code}});
+  assert.equal(signedIn.status,200);
+  assert.equal((await signedIn.json()).status,'done');
+
+  const account=blank();
+  account.communication={...account.communication,telegramEnabled:false,telegramPendingAt:Date.now()};
+  seed(f.h,'tg:'+stranger,account);
+  await f.say(stranger,'/start');
+  const saved=f.h.db.sqlite.prepare('SELECT state FROM market_accounts WHERE user_id=?').get('tg:'+stranger);
+  assert.equal(JSON.parse(saved.state).communication.telegramEnabled,true);
+  assert.equal(markup(f.last(stranger).body).some(data=>data.startsWith('ab:lang:')),false);
+  await f.say(stranger,'/settings');
+  await f.tap(stranger,'ab:notices');
+  assert.match(f.last(stranger).body.text,/Уведомления включены/);
+});
+
+test('support alerts and subsequent ticket replies pick up each chat’s saved language',async t=>{
+  const f=await fixture(t);
+  f.link(owner,email);
+  await f.tap(owner,'ab:lang:en:settings');
+  await f.say(buyer,'Мне нужна помощь');
+  assert.match(f.last(owner).body.text,/New support ticket/);
+  const {id}=f.h.db.sqlite.prepare('SELECT id FROM market_telegram_tickets').get();
+  await f.tap(buyer,'ab:lang:en:settings');
+  await f.tap(owner,'ab:staff-write:'+id);
+  await f.say(owner,'Your order is being checked.',replyTo(f.last(owner).id));
+  assert.match(f.last(buyer).body.text,/^Atlas reply to your ticket/);
+});
+
 test('the bot shows owned orders and only exposes the single batch independently proved with a Telegram phone',async t=>{
   const f=await fixture(t);
   const own=orderState('direct');
@@ -75,7 +161,8 @@ test('the bot shows owned orders and only exposes the single batch independently
   request.run('2'.repeat(32),customer,'attachment-only',attachmentOnly.id,now,'tg:'+buyer,now,null);
 
   await f.say(buyer,'/start');
-  assert.deepEqual(markup(f.last(buyer).body),['ab:orders','ab:tickets','ab:new','ab:faq']);
+  await f.tap(buyer,'ab:lang:ru:home');
+  assert.deepEqual(markup(f.last(buyer).body),['ab:orders','ab:tickets','ab:new','ab:faq','ab:settings']);
   await f.tap(buyer,'ab:orders');
   const orderButtons=markup(f.last(buyer).body);
   assert.ok(orderButtons.includes('ab:order:'+own.orders[0].id));

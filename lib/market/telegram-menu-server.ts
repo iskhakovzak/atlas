@@ -1,11 +1,14 @@
 import {botLang} from '../auth/telegram-bot';
-import {answerTelegramCallback, copyTelegramAttachment, editTelegramScreen, sendTelegram} from '../auth/server';
+import {answerTelegramCallback, copyTelegramAttachment, editTelegramScreen, sendTelegram, syncTelegramChatMenu} from '../auth/server';
+import {saveTelegramLanguage, telegramMenuNeedsSync, telegramPreference, type TelegramPreference} from '../auth/telegram-preferences';
 import {parcelStageOf} from './domain';
 import {localizedParcelStages} from './i18n';
 import {orderCustomerTotal} from './order-groups';
-import {HttpError} from './server';
+import {database, deferBackground, HttpError} from './server';
 import {commerceCopy, faqReply, type CommerceUpdate, type TelegramPerson} from './telegram-commerce';
-import {menuCopy, staffAction, type MenuLanguage} from './telegram-menu';
+import {languageNames, menuCopy, staffAction, type MenuLanguage} from './telegram-menu';
+import {telegramSettingsPath} from './telegram-notices';
+import {telegramOrderNoticeStatus} from './telegram-notices-server';
 import {customerOrder, customerOrders, telegramRequest, telegramRequests, type TelegramOrder} from './telegram-orders-server';
 import {
   draftTicket, enqueueSupportReply, getPrompt, getTicket, listTickets, markTicket, orderTicket, receivedTelegramMessage,
@@ -46,17 +49,40 @@ export function mainMenuScreen(lang:MenuLanguage,staff:boolean):Screen {
     [button(t.orders,'orders'),button(t.tickets,'tickets')],
     [button(t.ask,'new'),button(t.faq,'faq')],
     ...(staff?[[button(t.staffHome,'staff')]]:[]),
-    [web(t.site,'/')],
+    [web(t.orderByLink,'/order-by-link')],
+    [button(t.settings,'settings'),web(t.site,'/')],
   ]};
 }
 
 export function helpScreen(lang:MenuLanguage):Screen {
   const t=menuCopy[lang];
-  return {text:commerceCopy[lang].help,rows:[[button(t.ask,'new'),button(t.faq,'faq')],[button(t.tickets,'tickets')],home(lang)]};
+  return {text:commerceCopy[lang].help,rows:[[button(t.ask,'new'),button(t.faq,'faq')],[button(t.tickets,'tickets'),button(t.changeLanguage,'language:help')],home(lang)]};
 }
 
 export async function showTelegramHelp(user:TelegramPerson) {
   await show(user,helpScreen(user.lang));
+}
+
+type LanguageScreen=Extract<NonNullable<MenuUpdate['action']>,{screen:'language'}>;
+function languageScreen(lang:MenuLanguage,selected:MenuLanguage|null,back:LanguageScreen['back']):Screen {
+  const picker=(choice:MenuLanguage)=>button((choice===selected?'✓ ':'')+languageNames[choice],'lang:'+choice+':'+back);
+  return {
+    text:selected?menuCopy[lang].chooseLanguage:'Tilni tanlang · Выберите язык · Choose a language',
+    rows:[[picker('uz'),picker('oz')],[picker('ru'),picker('en')],
+      ...(selected||back!=='home'?[[button(menuCopy[lang].previous,back)]]:[])],
+  };
+}
+
+function settingsScreen(lang:MenuLanguage):Screen {
+  const t=menuCopy[lang];
+  return {text:t.settings+'\n\n'+t.language+' · '+languageNames[lang],rows:[
+    [button(t.changeLanguage,'language:settings')],[button(t.notices,'notices')],home(lang),
+  ]};
+}
+
+async function noticesScreen(user:TelegramPerson):Promise<Screen> {
+  const t=menuCopy[user.lang], status=await telegramOrderNoticeStatus(user.subject);
+  return {text:t.notices+'\n\n'+t.noticeStatus[status],rows:[[web(t.siteSettings,telegramSettingsPath)],[button(t.settings,'settings')]]};
 }
 
 function supportTopics(lang:MenuLanguage):Screen {
@@ -191,7 +217,7 @@ async function compose(user:TelegramPerson,ticket:Ticket,staff:boolean) {
   if (sent.ok&&sent.messageId) await savePrompt(user.subject,sent.messageId,ticket.id,staff?'operator':'customer');
 }
 
-export async function sendTelegramMenu(user:MenuUpdate,staff:boolean) {
+export async function sendTelegramMenu(user:MenuUpdate,staff:boolean,preference:TelegramPreference|null) {
   const t=menuCopy[user.lang], action=user.action;
   const denied=action&&staffAction(action)&&!staff;
   if (user.callbackId) await answerTelegramCallback(user.callbackId,denied?t.notStaff:undefined);
@@ -200,8 +226,22 @@ export async function sendTelegramMenu(user:MenuUpdate,staff:boolean) {
     return;
   }
   let screen:Screen|null=null;
+  if (preference&&telegramMenuNeedsSync(preference)&&(action.screen==='home'||action.screen==='settings')) {
+    deferBackground(syncTelegramChatMenu(user.subject),'Telegram menu language update failed');
+  }
   switch (action.screen) {
-    case 'home': screen=mainMenuScreen(user.lang,staff);break;
+    case 'home': screen=preference?mainMenuScreen(user.lang,staff):languageScreen(user.lang,null,'home');break;
+    case 'settings': screen=settingsScreen(user.lang);break;
+    case 'notices': screen=await noticesScreen(user);break;
+    case 'language': screen=languageScreen(user.lang,preference?.language??null,action.back);break;
+    case 'lang': {
+      await saveTelegramLanguage(database(),user.subject,action.language);
+      deferBackground(syncTelegramChatMenu(user.subject),'Telegram menu language update failed');
+      const lang=(await telegramPreference(database(),user.subject))?.language??action.language;
+      screen=action.back==='help'?helpScreen(lang):action.back==='settings'?settingsScreen(lang):mainMenuScreen(lang,staff);
+      break;
+    }
+    case 'help': screen=helpScreen(user.lang);break;
     case 'orders': screen=await ordersScreen(user,action.page);break;
     case 'order': screen=await orderScreen(user,action.id);break;
     case 'new': screen=supportTopics(user.lang);break;
@@ -281,6 +321,9 @@ export async function handleSupportMessage(user:IncomingMessage,staff:boolean) {
       await show(user,{text:t.closedPrompt,rows});
     }
     return;
+  }
+  if (user.attachment) {
+    user={...user,text:(commerceCopy[user.lang].attachment+(user.text?'\n'+user.text:'')).slice(0,3800)};
   }
   if (await receivedTelegramMessage(user)) return;
   let ticket:Ticket|null;
