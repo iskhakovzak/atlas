@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { breadcrumbs, faqPage, jsonLd, publicViewPaths, siteGraph } from '../lib/seo/structured-data.ts';
 import { publicMetadata, rootMetadata } from '../app/route-metadata.ts';
+import { mergeSiteContent } from '../lib/market/site-content-schema.ts';
 
 const noContacts = { telegramSupport: null, telegramChannel: null, phone: null, instagram: null, supportEmail: null };
 
@@ -10,7 +11,11 @@ test('the site graph uses a square logo, no search box and only published contac
   assert.equal(organization.logo.width, organization.logo.height);
   assert.match(organization.description, /Ташкент/);
   assert.deepEqual(organization.areaServed, { '@type': 'City', name: 'Tashkent', containedInPlace: { '@type': 'Country', name: 'Uzbekistan' } }, 'Atlas delivers only within Tashkent');
-  assert.equal(organization.alternateName, 'atlasmarket.uz');
+  assert.equal(organization.name, 'Atlas Market');
+  assert.deepEqual(organization.alternateName, ['Atlas', 'atlasmarket.uz']);
+  assert.equal(website.name, organization.name);
+  assert.deepEqual(website.alternateName, organization.alternateName);
+  assert.equal(website.url, 'https://atlasmarket.uz/');
   assert.deepEqual(website.inLanguage, ['uz', 'uz-Cyrl', 'ru', 'en']);
   assert.equal(organization.sameAs, undefined);
   assert.equal(organization.contactPoint, undefined);
@@ -24,6 +29,17 @@ test('the site graph uses a square logo, no search box and only published contac
   assert.equal(company.legalName, 'ООО «Атлас»');
   assert.equal(company.taxID, '123456789');
   assert.equal(company.address.streetAddress, 'Ташкент, ул. Пример, 1');
+});
+
+test('the public site graph links the current Instagram profile in every locale', () => {
+  const { contacts, legal } = mergeSiteContent(null);
+  for (const locale of ['uz', 'oz', 'ru', 'en']) {
+    const [organization, website] = siteGraph(locale, contacts, legal)['@graph'];
+    assert.deepEqual(organization.sameAs, ['https://www.instagram.com/atlasmarket.uzb/'], locale);
+    assert.equal(website.publisher['@id'], organization['@id']);
+  }
+  const [updated] = siteGraph('ru', { ...contacts, instagram: 'new.atlas.profile' })['@graph'];
+  assert.deepEqual(updated.sameAs, ['https://www.instagram.com/new.atlas.profile/']);
 });
 
 test('breadcrumbs link the form of the page canonical: ?lang on a version, bare on the x-default', () => {

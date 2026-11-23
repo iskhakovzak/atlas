@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { routeTitle, type Locale } from '../lib/market/i18n.ts';
 import {withCyrillic} from '../lib/market/uz-cyrl.ts';
 import { alternateOgLocales, defaultImage, ogLocale, pageMetadata } from '../lib/seo/metadata.ts';
-import { pageLanguageSet, type LanguageSet } from '../lib/seo/locales.ts';
+import { pageLanguageSet, siteName, siteOrigin, type LanguageSet } from '../lib/seo/locales.ts';
 import { storeBrands } from '../lib/market/store-brands.ts';
 import { productTitle } from '../lib/market/product-name.ts';
 
@@ -29,9 +29,9 @@ const ruStores = (count: number) => count % 10 === 1 && count % 100 !== 11 ? 'м
 export function homeText(storeCount = storeBrands.length): Record<Locale, { title: string; description: string }> {
   const besides3 = storeCount - 3, besides4 = storeCount - 4;
   return withCyrillic({
-    uz: { title: `Amazon, Nike, Zara va yana ${besides3} do‘kon — Toshkentga`, description: `Amazon, eBay, Nike, Zara va yana ${besides4} ta xorijiy do‘kondan Toshkentga yetkazish. Havolani qo‘ying — yakuniy narx so‘mda: tovar, Atlas xizmati va yetkazish.` },
-    ru: { title: `Amazon, Nike, Zara и ещё ${besides3} ${ruStores(besides3)} — в Ташкент`, description: `Amazon, eBay, Nike, Zara и ещё ${besides4} ${ruStores(besides4)} с доставкой в Ташкент. Вставьте ссылку на товар и узнайте итог в сумах: товар, сервис Atlas и доставка.` },
-    en: { title: `Shop Amazon, Nike, Zara and ${besides3} more from Tashkent`, description: `Amazon, eBay, Nike, Zara and ${besides4} more stores abroad, delivered to Tashkent. Paste a link to see the total in soum: the item, Atlas service and delivery.` },
+    uz: { title: `Amazon, Nike, Zara va yana ${besides3} do‘kon — Toshkentga`, description: `Amazon, eBay, Nike, Zara va yana ${besides4} ta do‘kondan ${siteName} orqali buyurtma bering. So‘mda dastlabki hisob va Toshkentga yetkazish.` },
+    ru: { title: `Amazon, Nike, Zara и ещё ${besides3} ${ruStores(besides3)} — в Ташкент`, description: `Заказы из Amazon, eBay, Nike, Zara и ещё ${besides4} ${ruStores(besides4)} через ${siteName}. Предварительный расчёт в сумах и доставка в Ташкент.` },
+    en: { title: `Shop Amazon, Nike, Zara and ${besides3} more from Tashkent`, description: `Order from Amazon, eBay, Nike, Zara and ${besides4} more stores with ${siteName}. Get an estimate in soum for delivery to Tashkent.` },
   });
 }
 
@@ -76,9 +76,9 @@ const pageText: Record<PublicPage, Record<Locale, { title: string; description: 
     en: { title: 'Terms of use', description: 'The Atlas public offer: intermediary and logistics services, terms for the iOS and Android apps, payment and refunds.' },
   }),
   support: /*@__PURE__*/withCyrillic({
-    uz: { title: 'Atlas yordam xizmati', description: 'Atlas bilan qanday bog‘lanish, buyurtma holatini qayerdan ko‘rish, bojxona, hujjatlar va akkauntni o‘chirish bo‘yicha javoblar.' },
-    ru: { title: 'Поддержка Atlas', description: 'Как связаться с Atlas, где смотреть статус заказа, ответы о таможне, документах и удалении аккаунта.' },
-    en: { title: 'Atlas support', description: 'How to reach Atlas, where to check your order status, answers about customs, documents and account deletion.' },
+    uz: { title: `${siteName} yordam xizmati`, description: `${siteName} aloqa ma’lumotlari. Buyurtma holati, yetkazish, bojxona, hujjatlar va akkaunt bo‘yicha yordam.` },
+    ru: { title: `Поддержка ${siteName}`, description: `Контакты ${siteName}. Помощь со статусом заказа, доставкой, таможней, документами и удалением аккаунта.` },
+    en: { title: `${siteName} support`, description: `${siteName} contact details and help with order status, delivery, customs, documents and account deletion.` },
   }),
   app: /*@__PURE__*/withCyrillic({
     uz: { title: 'Atlas ilovasi iOS va Android uchun', description: 'Atlas ilovasi sayt bilan bir xil ishlaydi: havola bo‘yicha hisob, buyurtmalar, hujjatlar va bildirishnomalar bitta akkauntda.' },
@@ -170,15 +170,15 @@ export function rootMetadata(locale: Locale, codes: SiteVerification = {}): Meta
   const google = codes.google?.trim(), yandex = codes.yandex?.trim();
   return {
     ...(google || yandex ? { verification: { ...(google ? { google } : {}), ...(yandex ? { yandex } : {}) } } : {}),
-    metadataBase: new URL('https://atlasmarket.uz'),
+    metadataBase: new URL(siteOrigin),
     title: { default: text.title, template: '%s · Atlas' },
     description: text.description,
-    applicationName: 'Atlas',
+    applicationName: siteName,
     category: 'shopping',
-    creator: 'Atlas',
+    creator: siteName,
     openGraph: {
       type: 'website', locale: ogLocale[locale], alternateLocale: alternateOgLocales(locale),
-      siteName: 'Atlas', title: text.title, description: text.social, images: [defaultImage(locale)],
+      siteName, title: text.title, description: text.social, images: [defaultImage(locale)],
     },
     twitter: { card: 'summary_large_image', title: text.title, description: text.social, images: [defaultImage(locale).url] },
     icons: {

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { supportedLocale, type Locale } from '../market/i18n.ts';
 import { withCyrillic } from '../market/uz-cyrl.ts';
-import { canonicalPath, languageAlternates, type LanguageSet } from './locales.ts';
+import { canonicalPath, languageAlternates, siteName, type LanguageSet } from './locales.ts';
 
 // Metadata of an indexable page, shared by the existing public pages (app/route-metadata.ts) and the pages the
 // redesign adds (/catalog/p/[id], /stores/[slug], /delivery): canonical, hreflang, Open Graph and Twitter in one place.
@@ -63,7 +63,7 @@ export function pageMetadata({ path, lang, fallback, text, image, languages = 'a
     description,
     robots: indexRobots,
     alternates: { canonical: url, languages: languageAlternates(path, languages) },
-    openGraph: { type, url, siteName: 'Atlas', title: socialTitle, description, locale: ogLocale[locale], alternateLocale: alternateOgLocales(locale), images: [preview] },
+    openGraph: { type, url, siteName, title: socialTitle, description, locale: ogLocale[locale], alternateLocale: alternateOgLocales(locale), images: [preview] },
     twitter: { card: 'summary_large_image', title: socialTitle, description, images: [{ url: preview.url, alt: preview.alt }] },
     // Vinext 1.0 renders no tag for openGraph.alternateLocale (node_modules/vinext/dist/shims/metadata.js), and its
     // `other` field writes <meta name=…>, which Open Graph parsers ignore: app/layout.tsx writes the

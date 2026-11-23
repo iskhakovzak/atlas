@@ -64,7 +64,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
   ru: {
     hero: {
       title: 'Покупки из США, Европы и Китая — в Ташкент',
-      lead: 'Вставьте ссылку на товар — сразу покажем итог в сумах. Выкупим и привезём сами.',
+      lead: 'Вставьте ссылку на товар. Atlas Market рассчитает предварительную стоимость в сумах с доставкой в Ташкент.',
       label: 'Ссылка на товар', placeholder: 'Вставьте ссылку', calculate: 'Рассчитать',
       invalid: 'Вставьте полную ссылку на страницу товара — она начинается с https://',
       notLink: 'Это не ссылка на товар. Откройте товар в магазине, скопируйте адрес страницы и вставьте сюда.',
@@ -145,7 +145,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
   uz: {
     hero: {
       title: 'AQSh, Yevropa va Xitoydan — Toshkentga',
-      lead: 'Tovar havolasini qo‘ying — yakuniy summani darhol so‘mda ko‘rsatamiz. Sotib olib, o‘zimiz olib kelamiz.',
+      lead: 'Tovar havolasini qo‘ying. Atlas Market Toshkentga yetkazish bilan dastlabki summani so‘mda hisoblaydi.',
       label: 'Tovar havolasi', placeholder: 'Havolani qo‘ying', calculate: 'Hisoblash',
       invalid: 'Tovar sahifasining to‘liq havolasini qo‘ying — u https:// bilan boshlanadi',
       notLink: 'Bu tovar havolasi emas. Tovarni do‘konda oching, sahifa manzilini nusxalab, shu yerga qo‘ying.',
@@ -226,7 +226,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
   en: {
     hero: {
       title: 'Shop US, European and Chinese stores — delivered to Tashkent',
-      lead: 'Paste a product link — we show the total in soum right away. We buy it and bring it to you.',
+      lead: 'Paste a product link. Atlas Market estimates the cost in soum for delivery to Tashkent.',
       label: 'Product link', placeholder: 'Paste a link', calculate: 'Calculate',
       invalid: 'Paste the full product page link — it starts with https://',
       notLink: 'That’s not a product link. Open the item in the store, copy the page address and paste it here.',

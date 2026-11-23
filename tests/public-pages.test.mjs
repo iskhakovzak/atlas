@@ -28,9 +28,9 @@ test('sitemap lists every store-required page with its ?lang versions (uz, uz-Cy
 
 test('robots allows the public pages for every agent and keeps /api/ and /auth/ blocked', async () => {
   const robots = await readFile(new URL('../public/robots.txt', import.meta.url), 'utf8');
-  const agents = robots.split(/\n(?=User-agent:)/).filter((block) => block.startsWith('User-agent:'));
-  assert.equal(agents.length, 3);
-  for (const block of agents) {
+  const groups = robots.replace(/\r\n/g, '\n').split(/\n\n/).filter((block) => /^User-agent:/m.test(block));
+  assert.equal(groups.length, 3);
+  for (const block of groups) {
     for (const path of pages) assert.match(block, new RegExp(`^Allow: ${path.replace('-', '\\-')}$`, 'm'), path);
     assert.match(block, /^Disallow: \/api\/$/m);
     assert.match(block, /^Disallow: \/auth\/$/m);

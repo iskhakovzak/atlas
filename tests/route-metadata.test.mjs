@@ -16,6 +16,7 @@ test('every public page has self-canonical ?lang versions and an x-default', () 
       const metadata = publicMetadata(page, lang, 'ru');
       assert.equal(metadata.alternates.canonical, `${path}?lang=${lang}`, `${page} ${lang}`);
       assert.equal(metadata.openGraph.url, `${path}?lang=${lang}`);
+      assert.equal(metadata.openGraph.siteName, 'Atlas Market');
       assert.equal(metadata.openGraph.locale, ogLocale, 'the explicit version wins over the visitor language');
       assert.ok(!metadata.openGraph.alternateLocale.includes(ogLocale), 'og:locale:alternate lists the other languages');
       assert.equal(metadata.openGraph.alternateLocale.length, 2);
@@ -55,7 +56,7 @@ test('the x-default page is titled in the language it renders in', () => {
   assert.match(publicMetadata('stores', undefined, 'ru').title, /Магазины/);
   assert.match(publicMetadata('stores', undefined, 'uz').title, /do‘konlar/);
   assert.match(publicMetadata('customs', 'en', 'ru').title, /Customs/);
-  assert.match(publicMetadata('support', undefined, 'ru').title.absolute, /^Поддержка Atlas$/);
+  assert.equal(publicMetadata('support', undefined, 'ru').title.absolute, 'Поддержка Atlas Market');
   assert.match(publicMetadata('delete-account', 'en', 'uz').title, /Delete/);
   assert.match(publicMetadata('app', 'uz').title.absolute, /ilovasi/);
   assert.equal(homeMetadata('en').title, `Shop Amazon, Nike, Zara and ${storeBrands.length - 3} more from Tashkent`);
@@ -70,6 +71,7 @@ test('owner decision 2 November 2026: the home title and description name the st
   for (const lang of ['uz', 'oz', 'ru', 'en']) {
     const { title, description } = homeMetadata(lang);
     assert.match(description, new RegExp(`Amazon, eBay, Nike, Zara .*${storeBrands.length - 4}`), lang);
+    assert.match(description, /\bAtlas Market\b/, lang);
     assert.ok(`${title} · Atlas`.length <= 60, `${lang}: ${title}`);
     assert.ok(description.length >= 70 && description.length <= 160, `${lang}: ${description.length}`);
   }
@@ -105,6 +107,8 @@ test('root metadata points at the app icons and manifest', () => {
   assert.equal(metadata.manifest, '/manifest.webmanifest');
   assert.equal(metadata.icons.apple, '/apple-touch-icon.png');
   assert.equal(metadata.title.template, '%s · Atlas');
+  assert.equal(metadata.applicationName, 'Atlas Market');
+  assert.equal(metadata.openGraph.siteName, 'Atlas Market');
   assert.equal(metadata.openGraph.locale, 'ru_RU');
   assert.deepEqual(metadata.openGraph.alternateLocale, ['uz_UZ', 'en_US']);
 });

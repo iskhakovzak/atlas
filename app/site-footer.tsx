@@ -4,6 +4,8 @@ import {usePathname,useSearchParams} from 'next/navigation';
 import {ArrowUpRight} from 'lucide-react';
 import Link from '@/components/site-link';
 import {useMarket} from '@/lib/market/store';
+import {instagramProfileUrl} from '@/lib/market/site-content';
+import {siteName} from '@/lib/seo/locales';
 import {ThemeToggle} from './theme-control';
 import {footerCopy,navCopy,routeTitle,type Locale} from '@/lib/market/i18n';
 import {pickLocale} from '@/lib/market/uz-cyrl';
@@ -35,7 +37,7 @@ export function SiteFooter(){
   contacts.telegramSupport&&{href:`https://t.me/${contacts.telegramSupport}`,label:c.footer.telegramSupport,value:'@'+contacts.telegramSupport},
   contacts.telegramChannel&&{href:`https://t.me/${contacts.telegramChannel}`,label:c.footer.telegramChannel,value:'@'+contacts.telegramChannel},
   contacts.phone&&{href:`tel:${contacts.phone.replace(/[^+\d]/g,'')}`,label:c.footer.phone,value:contacts.phone},
-  contacts.instagram&&{href:`https://instagram.com/${contacts.instagram}`,label:c.footer.instagram,value:'@'+contacts.instagram},
+  contacts.instagram&&{href:instagramProfileUrl(contacts.instagram),label:c.footer.instagram,value:'@'+contacts.instagram},
   contacts.supportEmail&&{href:`mailto:${contacts.supportEmail}`,label:c.footer.email,value:contacts.supportEmail},
  ].filter((item):item is {href:string;label:string;value:string}=>Boolean(item));
  const hours=(contacts.supportHours?pickLocale(contacts.supportHours,locale):undefined);
@@ -47,7 +49,7 @@ export function SiteFooter(){
  // columns under a hairline. Styles: app/footer.css. Hidden in the app shell (app/native.css).
  const languages=[{code:'ru',short:'RU',lang:'ru',name:'Русский'},{code:'uz',short:'UZ',lang:'uz-Latn',name:'O‘zbekcha'},{code:'oz',short:'ЎЗ',lang:'uz-Cyrl',name:'Ўзбекча'},{code:'en',short:'EN',lang:'en',name:'English'}] as const;
  return <footer className="home-footer">
-  <div className="home-footer-brand"><Link className="wordmark" href="/" aria-label="Atlas">atlas<ArrowUpRight aria-hidden="true"/></Link><p><span className="home-footer-tagline-long">{c.footer.tagline}</span><span className="home-footer-tagline-short">{c.footer.taglineShort}</span></p></div>
+  <div className="home-footer-brand"><Link className="wordmark" href="/" aria-label={siteName}>atlas<ArrowUpRight aria-hidden="true"/></Link><p><span className="home-footer-tagline-long">{c.footer.tagline}</span><span className="home-footer-tagline-short">{c.footer.taglineShort}</span></p></div>
   <div className="home-footer-groups">
   <nav className="home-footer-buyers" aria-labelledby="footer-buyers"><h2 id="footer-buyers" className="home-footer-title">{c.footer.buyers}</h2><ul>
    {/* Phones hide the links the bottom bar already has, so the footer stays short there. */}

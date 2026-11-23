@@ -6,10 +6,7 @@ import { pageMetadata, alternateOgLocales } from '../lib/seo/metadata.ts';
 import { breadcrumbList, collectionPage, jsonLd, productJsonLd, webPage } from '../lib/seo/structured-data.ts';
 import { buildSitemap, entryUrls, productEntries, publicPageEntries, storeEntries } from '../lib/seo/sitemap.ts';
 import { productPath, seoRouteFiles, seoRoutes, storePath } from '../lib/seo/routes.ts';
-import { customsPageCheckedOn, courierAllowanceUsd } from '../lib/market/customs.ts';
-import { atlasServiceFee, customsHelpShare, deliveryPerKgUsd, standardDeliveryPerKgUsd, tariff } from '../lib/market/domain.ts';
-import { packagingKg } from '../lib/market/world.ts';
-import { storeBrands } from '../lib/market/store-brands.ts';
+import { customsPageCheckedOn } from '../lib/market/customs.ts';
 
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -136,8 +133,12 @@ test('sitemap lists a redesigned page family only once its page file exists', ()
 
 // 5. Crawling rules, head metadata for bots, Vary.
 test('robots lets crawlers render the catalog feed and see the noindex of /order-by-link', () => {
-  const robots = source('public/robots.txt');
-  const groups = robots.split(/\n(?=User-agent:)/).filter((block) => block.startsWith('User-agent:'));
+  const robots = source('public/robots.txt').replace(/\r\n/g, '\n');
+  const groups = robots.split(/\n\n/).filter((block) => /^User-agent:/m.test(block));
+  const search = groups.find(block => /^User-agent: OAI-SearchBot$/m.test(block));
+  assert.ok(search);
+  assert.match(search, /^User-agent: PerplexityBot$/m);
+  assert.match(search, /^User-agent: Claude-SearchBot$/m);
   for (const block of groups) {
     assert.ok(block.indexOf('Allow: /api/catalog$') !== -1 && block.indexOf('Allow: /api/catalog$') < block.indexOf('Disallow: /api/'), block.split('\n')[0]);
     assert.match(block, /^Disallow: \/order-by-link\?$/m);
@@ -145,6 +146,9 @@ test('robots lets crawlers render the catalog feed and see the noindex of /order
     // /login is linked from every page: closing it would hide its noindex and let the bare address be indexed.
     assert.doesNotMatch(block, /^Disallow: \/login/m);
     assert.match(block, /^Disallow: \/cart$/m);
+    assert.match(block, /^Disallow: \/account$/m);
+    assert.match(block, /^Disallow: \/operations$/m);
+    assert.match(block, /^Allow: \/$/m);
   }
   assert.match(robots, /^Sitemap: https:\/\/atlasmarket.uz\/sitemap.xml$/m);
 });
@@ -171,12 +175,10 @@ test('verification fixes: og:locale:alternate as property, no SearchAction, ?lan
   assert.match(middleware, /isPublicPath\(request\.nextUrl\.pathname\) \|\| request\.cookies\.has\(SESSION_COOKIE\)\) return response/, 'signed-in and private pages keep no-store');
 });
 
-// 6. llms.txt states the same figures as the code defaults.
-test('llms.txt key facts match the tariff, customs and store constants', () => {
+test('the public factsheet points to current contact and estimate sources', () => {
   const llms = source('public/llms.txt');
-  const guarantee = tariff.serviceCatalog.find((service) => service.id === 'shipping-insurance');
-  const percent = (share) => `${+(share * 100).toFixed(2)}%`;
-  for (const fact of [`$${deliveryPerKgUsd} per kg`, `$${standardDeliveryPerKgUsd} per kg`, `${percent(atlasServiceFee)} fee`, `${percent(customsHelpShare)} of the cart`, `${percent(guarantee.valuePercent)} of the parcel`, `at least ${guarantee.valueMinimumUzs.toLocaleString('en-US')} soum per parcel`, `up to $${courierAllowanceUsd} per recipient`, `${packagingKg} kg of packaging`, `${storeBrands.length} supported stores`, '?lang=oz', 'delivering to Tashkent'])
+  for (const fact of ['# Atlas Market', 'Tashkent, Uzbekistan', 'preliminary estimate', 'simulated payments', '?lang=oz',
+    'https://atlasmarket.uz/delivery', 'https://atlasmarket.uz/customs', 'https://atlasmarket.uz/support', 'official Instagram profile'])
     assert.ok(llms.includes(fact), fact);
-  assert.doesNotMatch(llms, /separate quote lines/, 'the bill shows one "Atlas service" line since PR #48');
+  assert.doesNotMatch(llms, /\$\s*\d|\d%|safe-arrival guarantee/i);
 });

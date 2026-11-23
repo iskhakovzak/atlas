@@ -1,6 +1,7 @@
 import type { Locale, TextLocale } from '../market/i18n.ts';
+import { instagramProfileUrl } from '../market/site-content.ts';
 import { pickLocale, withCyrillic } from '../market/uz-cyrl.ts';
-import { absoluteUrl, canonicalPath, hreflangCode, seoLocales, siteOrigin, type LanguageSet } from './locales.ts';
+import { absoluteUrl, canonicalPath, hreflangCode, seoLocales, siteAlternateNames, siteName, siteOrigin, type LanguageSet } from './locales.ts';
 
 // schema.org JSON-LD for the public pages. Only facts the site already shows: no stock, ratings or delivery promises
 // (imported products are editable estimates, see CLAUDE.md); a product page states the Atlas sum it shows (productLd).
@@ -23,9 +24,9 @@ type Contacts = {
 type Legal = { entityName: string | null; inn: string | null; address: Record<TextLocale, string> | null };
 
 const organizationText: Record<Locale, string> = /*@__PURE__*/withCyrillic({
-  uz: 'Xorijiy do‘konlardan xarid qilishda vositachi va logistika agenti: tovarni xorijda sotib olib, Toshkentga yetkazib beradi.',
-  ru: 'Посредник и логистический агент для покупок в зарубежных магазинах: выкупает товар за рубежом и доставляет его в Ташкент.',
-  en: 'Purchasing intermediary and logistics agent for international shopping: buys items abroad and delivers them to Tashkent.',
+  uz: 'Xorijiy do‘konlardan buyurtma xizmati. Tovar havolasi orqali yoki katalogdan Toshkentga yetkazish uchun so‘mda dastlabki hisobni oling.',
+  ru: 'Сервис заказов из зарубежных магазинов с доставкой в Ташкент. Предварительный расчёт в сумах по ссылке на товар или из каталога.',
+  en: 'An ordering service for international stores with delivery to Tashkent. Get a preliminary estimate in Uzbek soum from a product link or the catalog.',
 });
 const homeName: Record<Locale, string> = /*@__PURE__*/withCyrillic({ uz: 'Bosh sahifa', ru: 'Главная', en: 'Home' });
 
@@ -38,7 +39,7 @@ export function localizedUrl(path: string, locale: Locale): string {
 export function siteGraph(locale: Locale, contacts: Contacts, legal?: Legal) {
   const sameAs = [
     contacts.telegramChannel && `https://t.me/${contacts.telegramChannel}`,
-    contacts.instagram && `https://instagram.com/${contacts.instagram}`,
+    contacts.instagram && instagramProfileUrl(contacts.instagram),
   ].filter((value): value is string => !!value);
   const contactPoint = contacts.supportEmail || contacts.phone || contacts.telegramSupport ? [{
     '@type': 'ContactPoint',
@@ -55,10 +56,9 @@ export function siteGraph(locale: Locale, contacts: Contacts, legal?: Legal) {
       {
         '@type': 'Organization',
         '@id': organizationId,
-        name: 'Atlas',
-        // The domain the brand is shown with; "Atlas" alone names many companies.
-        alternateName: 'atlasmarket.uz',
-        url: siteOrigin,
+        name: siteName,
+        alternateName: siteAlternateNames,
+        url: `${siteOrigin}/`,
         // A square mark: search engines crop a 1200×630 banner badly.
         logo: { '@type': 'ImageObject', url: `${siteOrigin}/icon-512.png`, width: 512, height: 512 },
         image: `${siteOrigin}/og-image.png`,
@@ -74,8 +74,9 @@ export function siteGraph(locale: Locale, contacts: Contacts, legal?: Legal) {
       {
         '@type': 'WebSite',
         '@id': websiteId,
-        name: 'Atlas',
-        url: siteOrigin,
+        name: siteName,
+        alternateName: siteAlternateNames,
+        url: `${siteOrigin}/`,
         inLanguage: pageLanguages,
         publisher: { '@id': organizationId },
         // No SearchAction: Google retired the sitelinks search box in November 2024, and `/catalog?q=` is filtered in
@@ -257,7 +258,7 @@ export function productLd(product: { id: string; name: string; brand?: string; d
     ...(product.description ? { description: product.description.slice(0, 5000) } : {}),
     ...(product.category ? { category: product.category } : {}),
     ...(images.length ? { image: images } : {}),
-    ...(product.totalSoum ? { offers: { '@type': 'Offer', url, price: product.totalSoum, priceCurrency: 'UZS', seller: { '@type': 'Organization', name: 'Atlas', url: siteOrigin } } } : {}),
+    ...(product.totalSoum ? { offers: { '@type': 'Offer', url, price: product.totalSoum, priceCurrency: 'UZS', seller: { '@type': 'Organization', '@id': organizationId, name: siteName, url: `${siteOrigin}/` } } } : {}),
   };
 }
 

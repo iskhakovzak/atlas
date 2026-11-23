@@ -20,7 +20,7 @@ test('internal screens promise delivery to Tashkent, not to Uzbekistan', () => {
     assert.ok(orders.includes(text), text);
   for (const text of ['Отправить в Узбекистан', 'Ship to Uzbekistan', 'O‘zbekistonga jo‘natish', 'до Узбекистана, от и до'])
     assert.ok(!orders.includes(text), text);
-  assert.match(source('public/llms.txt'), /delivering to Tashkent/);
+  assert.match(source('public/llms.txt'), /delivery to Tashkent, Uzbekistan/);
 });
 
 // 2. The customs allowance from the tariff.

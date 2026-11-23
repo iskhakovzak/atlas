@@ -5,6 +5,8 @@ import { supportedLocale, type Locale } from '../market/i18n.ts';
 // on the server (middleware.ts). `oz` (Uzbek in Cyrillic) is internal: outside it is `uz-Cyrl`.
 
 export const siteOrigin = 'https://atlasmarket.uz';
+export const siteName = 'Atlas Market';
+export const siteAlternateNames = ['Atlas', 'atlasmarket.uz'] as const;
 
 /** The four language versions, in the order hreflang lists them. */
 export const seoLocales: readonly Locale[] = ['uz', 'oz', 'ru', 'en'];

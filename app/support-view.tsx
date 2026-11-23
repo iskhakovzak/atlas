@@ -5,6 +5,7 @@ import {launchCopy} from '@/lib/market/launch-copy';
 import {ArrowRight,ArrowUpRight,FileText,LifeBuoy,MessageCircle,Package,ShieldCheck,Smartphone,Trash2} from "lucide-react";
 import Link from "@/components/site-link";
 import {useMarket} from "@/lib/market/store";
+import {instagramProfileUrl} from "@/lib/market/site-content";
 import {signInPath} from "@/lib/market/access";
 import type {Locale} from "@/lib/market/i18n";
 import {PageHeading} from "./market-ui";
@@ -64,7 +65,7 @@ export function SupportView(){
   contacts.telegramChannel&&{href:`https://t.me/${contacts.telegramChannel}`,label:c.footer.telegramChannel,value:"@"+contacts.telegramChannel},
   contacts.phone&&{href:`tel:${contacts.phone.replace(/[^+\d]/g,"")}`,label:c.footer.phone,value:contacts.phone},
   contacts.supportEmail&&{href:`mailto:${contacts.supportEmail}`,label:t.email,value:contacts.supportEmail},
-  contacts.instagram&&{href:`https://instagram.com/${contacts.instagram}`,label:c.footer.instagram,value:"@"+contacts.instagram},
+  contacts.instagram&&{href:instagramProfileUrl(contacts.instagram),label:c.footer.instagram,value:"@"+contacts.instagram},
  ].filter((item):item is {href:string;label:string;value:string}=>Boolean(item));
  // While the account loads, a session cookie already means "signed in" (as the header shows it): no guest button flashes.
  const signedIn=status==="authenticated"||(status==="loading"&&sessionHint);

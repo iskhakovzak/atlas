@@ -18,7 +18,7 @@ const filled = {
   prohibitedListUrl: 'https://customs.uz/prohibited',
 };
 
-test('an empty or missing document parses to revision 0 and merges into the code defaults (blocks stay hidden)', () => {
+test('an empty or missing document merges into the published defaults at revision 0', () => {
   const empty = emptySiteContentDocument();
   assert.equal(empty.revision, 0);
   assert.deepEqual(empty.paymentMethods, []);
@@ -29,9 +29,15 @@ test('an empty or missing document parses to revision 0 and merges into the code
   assert.deepEqual(parseStoredSiteContent('{"contacts":{"phone":"12"}}'), empty, 'an invalid stored document never breaks the first render');
   const view = mergeSiteContent(empty);
   assert.equal(view.revision, 0);
+  assert.equal(view.contacts.instagram, 'atlasmarket.uzb');
   assert.deepEqual({ ...view, revision: undefined }, { ...siteContent, revision: undefined }, 'the merged view equals the code defaults');
   assert.deepEqual(mergeSiteContent(null).contacts, siteContent.contacts);
   assert.deepEqual(mergeSiteContent(parseStoredSiteContent('{}')).deliveryDays, siteContent.deliveryDays, 'delivery tables always come from the code / tariff');
+});
+
+test('a published blank Instagram setting hides the default profile', () => {
+  const published = siteContentDocumentSchema.parse({ revision: 2, contacts: { instagram: '' } });
+  assert.equal(mergeSiteContent(published).contacts.instagram, null);
 });
 
 test('a filled document is normalized: phone without spaces, unique payment methods, consent kept', () => {
@@ -42,6 +48,7 @@ test('a filled document is normalized: phone without spaces, unique payment meth
   assert.equal(document.revision, 3);
   const view = mergeSiteContent(document);
   assert.equal(view.contacts.telegramSupport, 'atlas_support');
+  assert.equal(view.contacts.instagram, 'atlas.uz');
   assert.equal(view.legal.inn, '123456789');
   assert.equal(view.completedOrders, 12);
   assert.equal(view.prohibitedListUrl, 'https://customs.uz/prohibited');
