@@ -6,10 +6,18 @@ import Link from '@/components/site-link';
 import {withCyrillic,intlLocale} from '@/lib/market/uz-cyrl';
 import type {Locale} from '@/lib/market/i18n';
 import {responseTargetMs} from '@/lib/market/telegram-commerce';
+import {menuCopy, type TicketStatus, type TicketTopic} from '@/lib/market/telegram-menu';
 
 type Dialog={subject:string;name:string;username:string;pending_since:number|null};
 type Inbox={dialogs:Dialog[];waiting:number;ownerConnected:boolean};
-type Thread={dialog:Dialog;messages:Array<{id:string;author:'customer'|'operator'|'bot';text:string;at:number;delivery:'sent'|'queued'|'failed'|null}>;orders:Array<{order_id:string;account_id:string}>;accountId:string|null};
+type Ticket={id:string;topic:TicketTopic;order_id:string|null;status:TicketStatus};
+type Thread={dialog:Dialog;messages:Array<{id:string;author:'customer'|'operator'|'bot';text:string;at:number;delivery:'sent'|'queued'|'failed'|null}>;orders:Array<{order_id:string;account_id:string}>;accountId:string|null;tickets:Ticket[];selected:Ticket|null};
+
+const ticketCopy=withCyrillic({
+  ru:{topics:menuCopy.ru.topics,status:menuCopy.ru.statuses,label:'Обращение',close:'Закрыть',reopen:'Открыть снова',closed:'Откройте обращение снова, чтобы ответить.'},
+  uz:{topics:menuCopy.uz.topics,status:menuCopy.uz.statuses,label:'Murojaat',close:'Yopish',reopen:'Qayta ochish',closed:'Javob berish uchun murojaatni qayta oching.'},
+  en:{topics:menuCopy.en.topics,status:menuCopy.en.statuses,label:'Ticket',close:'Close',reopen:'Reopen',closed:'Reopen the ticket to reply.'},
+});
 
 const copy=withCyrillic({
   ru:{title:'Диалоги Telegram',search:'Найти диалог',empty:'Диалоги появятся, когда клиенты напишут в бот.',unbound:'Привяжите свой Telegram к аккаунту администратора, чтобы получать уведомления о заявках и сообщениях.',settings:'Настройки входа',choose:'Выберите диалог',waiting:(sec:number)=>'Ждёт '+sec+' с',expired:'Целевое время ответа прошло',open:'Открыть клиента',orders:'Заявки клиента',send:'Отправить',sending:'Отправляем…',reply:'Ответ в Telegram',customer:'Клиент',operator:'Оператор',bot:'Автоответ',queued:'В очереди',failed:'Не доставлено',sent:'Доставлено',failure:'Не удалось обновить Telegram.',messages:'Сообщения',noMessages:'В этой переписке пока только заявка.',cards:'Предоплата',receipt:'При получении',cardText:'По этой заявке нужна предоплата. Перед оплатой я подтвержу итоговую сумму и передам реквизиты.',receiptText:'По этой заявке доступна оплата при получении. Я сверю итоговую сумму и напишу условия.'},
@@ -24,27 +32,34 @@ async function readTelegram<T>(params:URLSearchParams,signal?:AbortSignal):Promi
   return response.json();
 }
 
-export function AdminTelegram({locale,initialDialog,canSetup}:{locale:Locale;initialDialog?:string;canSetup:boolean}) {
+export function AdminTelegram({locale,initialDialog,initialTicket,canSetup}:{locale:Locale;initialDialog?:string;initialTicket?:string;canSetup:boolean}) {
   const t=copy[locale];
+  const labels=ticketCopy[locale];
   const [filter,setFilter]=useState(''),[inbox,setInbox]=useState<Inbox|null>(null);
   const [chosen,setChosen]=useState(initialDialog??''), [thread,setThread]=useState<Thread|null>(null);
+  const [chosenTicket,setChosenTicket]=useState(initialTicket??'');
   const [text,setText]=useState(''),[sending,setSending]=useState(false),[failed,setFailed]=useState(false),[now,setNow]=useState(()=>Date.now());
-  const [seen,setSeen]=useState(initialDialog);
-  if(initialDialog!==seen){setSeen(initialDialog);if(initialDialog)setChosen(initialDialog)}
-  const active=thread?.dialog.subject===chosen?thread:null;
-  const lastReply=useRef<{subject:string;text:string;key:string}|null>(null);
+  const [seen,setSeen]=useState({dialog:initialDialog,ticket:initialTicket});
+  if(initialDialog!==seen.dialog||initialTicket!==seen.ticket){
+    setSeen({dialog:initialDialog,ticket:initialTicket});
+    if(initialDialog){setChosen(initialDialog);setChosenTicket(initialTicket??'');setText('')}
+  }
+  const active=thread?.dialog.subject===chosen&&(!chosenTicket||thread.selected?.id===chosenTicket)?thread:null;
+  const selected=active?.selected;
+  const lastReply=useRef<{subject:string;ticket:string;text:string;key:string}|null>(null);
   const heading=useRef<HTMLHeadingElement>(null);
   const messages=useRef<HTMLOListElement>(null);
 
   const reload=useCallback(async(signal:AbortSignal)=>{
     const list=readTelegram<Inbox>(new URLSearchParams({q:filter}),signal);
-    const detail=chosen?readTelegram<Thread>(new URLSearchParams({dialog:chosen}),signal):null;
+    const detail=chosen?readTelegram<Thread>(new URLSearchParams({dialog:chosen,view:'ticket',...(chosenTicket?{ticket:chosenTicket}:{})}),signal):null;
     try{
       const results=await Promise.all([list,detail]);
       if(signal.aborted)return;
       setInbox(results[0]);setThread(results[1]);setNow(Date.now());setFailed(false);
+      if(!chosenTicket&&results[1]?.selected)setChosenTicket(results[1].selected.id);
     }catch{if(!signal.aborted)setFailed(true)}
-  },[chosen,filter]);
+  },[chosen,chosenTicket,filter]);
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -55,23 +70,29 @@ export function AdminTelegram({locale,initialDialog,canSetup}:{locale:Locale;ini
   const last=active?.messages.at(-1)?.id;
   useEffect(()=>{const list=messages.current;if(list)list.scrollTop=list.scrollHeight},[last]);
 
-  function choose(subject:string){
-    setChosen(subject);setText('');setFailed(false);
+  function choose(subject:string,ticket=''){
+    setChosen(subject);setChosenTicket(ticket);setText('');setFailed(false);
     const params=new URLSearchParams(window.location.search);params.set('tab','support');params.set('dialog',subject);
+    if(ticket)params.set('ticket',ticket);else params.delete('ticket');
     window.history.replaceState(window.history.state,'','/admin?'+params.toString());
     requestAnimationFrame(()=>heading.current?.focus());
   }
-  async function reply(){
-    const clean=text.trim();
-    if(!active||!clean||sending)return;
-    if(lastReply.current?.subject!==chosen||lastReply.current.text!==clean)lastReply.current={subject:chosen,text:clean,key:crypto.randomUUID()};
+  async function save(body:object){
     setSending(true);setFailed(false);
     try{
-      const response=await fetch('/api/operations/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lastReply.current)});
+      const response=await fetch('/api/operations/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       if(!response.ok)throw new Error();
-      const delivered=await response.json() as Thread;
-      setThread(delivered);lastReply.current=null;setText('');setNow(Date.now());
-    }catch{setFailed(true)}finally{setSending(false)}
+      setThread(await response.json() as Thread);setNow(Date.now());
+      return true;
+    }catch{setFailed(true);return false}finally{setSending(false)}
+  }
+  async function reply(){
+    const clean=text.trim();
+    if(!selected||selected.status==='closed'||!clean||sending)return;
+    if(lastReply.current?.subject!==chosen||lastReply.current.ticket!==selected.id||lastReply.current.text!==clean){
+      lastReply.current={subject:chosen,ticket:selected.id,text:clean,key:crypto.randomUUID()};
+    }
+    if(await save(lastReply.current)){lastReply.current=null;setText('')}
   }
   const timestamp=(at:number)=>new Intl.DateTimeFormat(intlLocale(locale),{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'medium'}).format(at);
   return <section className="surface admin-section admin-telegram" aria-labelledby="admin-telegram-title">
@@ -96,18 +117,29 @@ export function AdminTelegram({locale,initialDialog,canSetup}:{locale:Locale;ini
             {(active.accountId||active.orders[0]?.account_id)&&<Link href={'/admin?tab=customers&customer='+encodeURIComponent(active.accountId??active.orders[0].account_id)}>{t.open}<ArrowUpRight size={14} aria-hidden="true"/></Link>}
             {active.orders.map(order=><Link key={order.order_id} href={'/operations#'+encodeURIComponent(order.order_id)} aria-label={t.orders+' '+order.order_id}>{order.order_id}</Link>)}
           </div>}
+          {selected&&<div className="admin-telegram-references">
+            <label className="field"><span>{labels.label}</span><select value={selected.id} disabled={sending} onChange={event=>choose(chosen,event.target.value)}>
+              {active.tickets.map(ticket=><option key={ticket.id} value={ticket.id}>
+                {labels.topics[ticket.topic]}{ticket.order_id?' · '+ticket.order_id:''} · {labels.status[ticket.status]}
+              </option>)}
+            </select></label>
+            <button className="btn secondary" type="button" disabled={sending} onClick={()=>void save({
+              subject:chosen,ticket:selected.id,action:selected.status==='closed'?'reopen':'close',
+            })}>{selected.status==='closed'?labels.reopen:labels.close}</button>
+          </div>}
           {active.messages.length?<ol className="admin-telegram-messages" aria-label={t.messages} ref={messages}>{active.messages.map(message=><li key={message.id} data-author={message.author}>
             <div><b>{t[message.author]}</b><time dateTime={new Date(message.at).toISOString()}>{timestamp(message.at)}</time></div>
             <p>{message.text}</p>{message.delivery&&<small>{t[message.delivery]}</small>}
           </li>)}</ol>:<p className="micro">{t.noMessages}</p>}
-          <form onSubmit={event=>{event.preventDefault();void reply()}}>
+          {selected?.status==='closed'&&<p className="micro">{labels.closed}</p>}
+          {selected&&selected.status!=='closed'&&<form onSubmit={event=>{event.preventDefault();void reply()}}>
             {active.orders.length>0&&<div className="admin-telegram-templates">
               <button type="button" className="btn secondary" onClick={()=>setText(t.cardText)}>{t.cards}</button>
               <button type="button" className="btn secondary" onClick={()=>setText(t.receiptText)}>{t.receipt}</button>
             </div>}
             <label className="field"><span>{t.reply}</span><textarea maxLength={3800} rows={3} value={text} onChange={event=>setText(event.target.value)} required/></label>
             <button type="submit" className="btn primary" disabled={!text.trim()||sending}>{sending?t.sending:t.send}<Send size={16} aria-hidden="true"/></button>
-          </form>
+          </form>}
         </>}
       </div>
     </div>

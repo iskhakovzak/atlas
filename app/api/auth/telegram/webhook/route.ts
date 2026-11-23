@@ -5,8 +5,8 @@ import {handleTelegramCommerce} from '@/lib/market/telegram-commerce-server';
 // Authentication and order-notice commands share this webhook with the durable support inbox.
 export async function POST(request:Request){
  let retry=false;
- try{await telegramWebhook(request,telegramNoticeHooks,async raw=>{
-  try{return await handleTelegramCommerce(request,raw)}
+ try{await telegramWebhook(request,telegramNoticeHooks,async (raw,afterNotice)=>{
+  try{return await handleTelegramCommerce(request,raw,afterNotice)}
   catch(error){retry=true;throw error}
  })}
  catch(error){

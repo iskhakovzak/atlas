@@ -1,4 +1,5 @@
 import {botLang, validStartToken} from '../auth/telegram-bot.ts';
+import {parseMenuAction, type MenuAction} from './telegram-menu.ts';
 
 type BotLocale = ReturnType<typeof botLang>;
 export type TelegramPerson = {subject:string; name:string; username:string; lang:BotLocale};
@@ -7,7 +8,8 @@ export type CommerceUpdate = TelegramPerson & (
   | {kind:'order-start'; token:string}
   | {kind:'order-confirm'; token:string; callbackId:string}
   | {kind:'contact'; phone:string}
-  | {kind:'message'; messageId:number; text:string; replyTo?:number}
+  | {kind:'message'; messageId:number; text:string; replyTo?:number; attachment?:true}
+  | {kind:'menu'; action:MenuAction|null; callbackId?:string; screenMessageId?:number; plainStart?:true}
 );
 
 export const responseTargetMs = 3 * 60_000;
@@ -36,6 +38,11 @@ function privatePerson(chat:Record<string,unknown>, sender:Record<string,unknown
 /** Separates checkout and support from the existing login and notification commands. */
 export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
   const root=object(raw), callback=object(root.callback_query);
+  if (typeof callback.data==='string' && callback.data.startsWith('ab:') && typeof callback.id==='string') {
+    const message=object(callback.message), user=privatePerson(object(message.chat),object(callback.from));
+    return user ? {...user,kind:'menu',action:parseMenuAction(callback.data),callbackId:callback.id,
+      ...(messageId(message.message_id)?{screenMessageId:message.message_id}:{})} : null;
+  }
   if (typeof callback.data==='string' && callback.data.startsWith('order:') && typeof callback.id==='string') {
     const user=privatePerson(object(object(callback.message).chat),object(callback.from)), token=callback.data.slice(6);
     return user && validStartToken(token) ? {...user,kind:'order-confirm',token,callbackId:callback.id} : null;
@@ -48,20 +55,24 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
     return contact.user_id===sender.id ? {...user,kind:'contact',phone:contact.phone_number.slice(0,32)} : null;
   }
   let text=typeof message.text==='string' ? message.text.trim() : '';
+  const command=/^\/(start|menu|orders|tickets|admin)(?:@\w+)?$/i.exec(text)?.[1]?.toLowerCase();
+  if (command==='orders'||command==='tickets') return {...user,kind:'menu',action:{screen:command,page:0}};
+  if (command==='admin') return {...user,kind:'menu',action:{screen:'staff'}};
+  if (command==='menu'||command==='start') return {...user,kind:'menu',action:{screen:'home'},...(command==='start'?{plainStart:true}:{})};
   const start=/^\/start(?:@\w+)?\s+(\S+)$/.exec(text)?.[1];
   const help=/^help_(ru|uz|en)$/.exec(start??'')?.[1];
   if (help || /^\/help(?:@\w+)?$/i.test(text)) return {...user,lang:help ? botLang(help) : user.lang,kind:'help',messageId:message.message_id};
   const order=start?.startsWith('o_') ? start.slice(2) : undefined;
   if (validStartToken(order)) return {...user,kind:'order-start',token:order};
-  if (/^\/(start|stop)(?:@\w+)?(?:\s|$)/i.test(text) || /^(?:stop|стоп)[.!]*$/i.test(text)) return null;
-  const attachment=message.photo || message.document || message.video || message.voice || message.audio || message.sticker;
+  if (/^\/[a-z][\w]*(?:@\w+)?(?:\s|$)/i.test(text) || /^(?:stop|стоп)[.!]*$/i.test(text)) return null;
+  const attachment=message.photo || message.document || message.video || message.voice || message.audio || message.sticker || message.animation;
   if (attachment) {
     const caption=typeof message.caption==='string' ? message.caption.trim() : '';
     text=commerceCopy[user.lang].attachment+(caption ? '\n'+caption : '');
   }
   if (!text) return null;
   const replyTo=object(message.reply_to_message).message_id;
-  return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,4000),...(messageId(replyTo)?{replyTo}:{})};
+  return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,3800),...(messageId(replyTo)?{replyTo}:{}),...(attachment?{attachment:true}:{})};
 }
 
 export const commerceCopy = {
@@ -75,7 +86,7 @@ export const commerceCopy = {
     contact:'Чтобы подтвердить заявку, поделитесь своим номером Telegram. Он должен совпадать с номером в профиле Atlas.',
     share:'Поделиться моим номером',
     mismatch:'Номер не совпал с профилем Atlas. Проверьте его в кабинете или откройте заявку в своём Telegram.',
-    attachment:'[Вложение Telegram. В Atlas доступен текст сообщения.]',
+    attachment:'[Вложение Telegram]',
     price:'Автоответ Atlas. В корзине — текущий расчёт с доставкой до Ташкента. Оператор сверит наличие, цену и условия перед оплатой. Любую дополнительную сумму согласуем с вами заранее.',
     pay:'Автоответ Atlas. После оформления подтвердите заявку в этом чате. Оператор сообщит итоговую сумму и доступный способ оплаты для вашего товара.',
     shipping:'Автоответ Atlas. Ориентир по сроку доставки есть рядом с ценой товара. Срок зависит от магазина, страны отправления и выбранной доставки.',
@@ -90,7 +101,7 @@ export const commerceCopy = {
     contact:'Arizani tasdiqlash uchun Telegramdagi raqamingizni ulashing. U Atlas profilingizdagi raqam bilan bir xil bo‘lishi kerak.',
     share:'Raqamimni ulashish',
     mismatch:'Raqam Atlas profiliga mos kelmadi. Kabinetdagi raqamni tekshiring yoki arizani o‘z Telegramingizda oching.',
-    attachment:'[Telegram fayli. Atlasda xabar matni mavjud.]',
+    attachment:'[Telegram fayli]',
     price:'Atlas avtomatik javobi. Savatda Toshkentgacha yetkazish bilan joriy hisob-kitob bor. Operator to‘lovdan oldin mavjudlik, narx va shartlarni tekshiradi. Qo‘shimcha summa siz bilan oldindan kelishiladi.',
     pay:'Atlas avtomatik javobi. Rasmiylashtirgach arizani shu chatda tasdiqlang. Operator jami summa va to‘lov usulini yozadi.',
     shipping:'Atlas avtomatik javobi. Yetkazishning taxminiy muddati tovar narxi yonida. Muddat do‘kon, jo‘natish mamlakati va yetkazish usuliga bog‘liq.',
@@ -105,7 +116,7 @@ export const commerceCopy = {
     contact:'Share your own Telegram phone number to confirm the request. It must match the number in your Atlas profile.',
     share:'Share my phone number',
     mismatch:'This number does not match your Atlas profile. Check the profile or open the request with your own Telegram account.',
-    attachment:'[Telegram attachment. Only the message text is available in Atlas.]',
+    attachment:'[Telegram attachment]',
     price:'Atlas automated reply. Your basket shows the current estimate including delivery to Tashkent. An operator verifies price, stock and terms before payment. Any additional amount is agreed with you first.',
     pay:'Atlas automated reply. Confirm your order request in this chat after checkout. An operator will share the verified total and available payment method.',
     shipping:'Atlas automated reply. See the estimated delivery time next to the product price. Timing depends on the store, dispatch country and delivery method.',

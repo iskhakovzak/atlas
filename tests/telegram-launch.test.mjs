@@ -102,6 +102,8 @@ test('a Google checkout requires a phone, persists an unpaid request once, and h
 
 test('support messages are deduplicated, stay visible to staff, and delivered replies are recorded together with the dialog',async t=>{
   const h=routeHarness({TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_BOT_USERNAME:'atlas_test_bot',ATLAS_TELEGRAM_NOTICES:'on',ATLAS_MONITOR_TELEGRAM:'112200'});
+  h.db.sqlite.prepare("INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?, 'telegram','',?)")
+    .run('tg:112200',owner.userId,Date.now());
   const sent=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     assert.match(String(url),/^https:\/\/api\.telegram\.org\//);
@@ -127,11 +129,11 @@ test('support messages are deduplicated, stay visible to staff, and delivered re
   assert.equal(thread.messages.find(message=>message.author==='operator').delivery,'sent');
   assert.equal(thread.dialog.pending_since,null);
   await h.call(crm.POST,{method:'POST',cookie,body:reply});
-  assert.equal(sent.filter(body=>body.text===reply.text).length,1);
+  assert.equal(sent.filter(body=>body.text?.endsWith('\n\n'+reply.text)).length,1);
   const alertId=8000+sent.findIndex(body=>body.chat_id==='112200')+1;
   await post(tg(112200,{message_id:581,text:'Отвечаю из Telegram',reply_to_message:{message_id:alertId}}));
   await h.settle();
-  assert.equal(sent.filter(body=>body.text==='Отвечаю из Telegram'&&body.chat_id==='555666').length,1);
+  assert.equal(sent.filter(body=>body.text?.endsWith('\n\nОтвечаю из Telegram')&&body.chat_id==='555666').length,1);
 });
 
 test('the price FAQ answers the shopper’s question about price accuracy',()=>{

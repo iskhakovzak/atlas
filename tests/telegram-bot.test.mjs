@@ -59,8 +59,8 @@ test('Bot API failures are told apart by their description: only "not started" a
   for (const status of [0, 401, 404, 500, 502]) assert.deepEqual(classifyBotFailure({ status }), { kind: 'unavailable' });
 });
 
-test('the command menu offers only /stop, Uzbek by default', () => {
-  for (const key of ['default', 'ru', 'uz', 'en']) assert.deepEqual(botCommands[key].map(item => item.command), ['stop']);
+test('the public command menu includes orders and support, Uzbek by default', () => {
+  for (const key of ['default', 'ru', 'uz', 'en']) assert.deepEqual(botCommands[key].map(item => item.command), ['start','orders','tickets','help','stop']);
   assert.equal(botCommands.default[0].description, botCommands.uz[0].description);
   for (const list of Object.values(botCommands)) for (const item of list) assert.ok(item.description.length >= 3 && item.description.length <= 256);
 });

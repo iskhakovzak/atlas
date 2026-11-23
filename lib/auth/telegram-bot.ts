@@ -79,13 +79,16 @@ export type BotUpdate =
   /** Any other text: the bot does not read replies and points to support (at most once an hour per chat). */
   | { kind: 'text'; chatId: number; subject: string; lang: Lang };
 
-/** The bot's command menu: only /stop, in the languages Telegram users here have; the default is Uzbek. */
+const commands=['start','orders','tickets','help','stop'] as const;
+const commandList=(descriptions:readonly [string,string,string,string,string]) =>
+  commands.map((command,index)=>({command,description:descriptions[index]}));
+const uzCommands=commandList(['Bosh menyu','Buyurtmalarim','Murojaatlarim','Yordam','Buyurtma bildirishnomalarini o‘chirish']);
 export const botCommands = {
-  default: [{ command: 'stop', description: 'Buyurtma bildirishnomalarini o‘chirish' }],
-  ru: [{ command: 'stop', description: 'Выключить уведомления о заказах' }],
-  uz: [{ command: 'stop', description: 'Buyurtma bildirishnomalarini o‘chirish' }],
-  en: [{ command: 'stop', description: 'Turn off order notifications' }],
-} as const;
+  default: uzCommands,
+  ru: commandList(['Главное меню','Мои заказы','Мои обращения','Помощь Atlas','Выключить уведомления о заказах']),
+  uz: uzCommands,
+  en: commandList(['Main menu','My orders','My support tickets','Atlas help','Turn off order notifications']),
+};
 
 /**
  * The Telegram an account's order notices may go to, from the rows already read (lib/auth/server.ts

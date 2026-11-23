@@ -939,7 +939,7 @@ export const cartCustomsSchema = z.object({
 export type CartCustoms = z.infer<typeof cartCustomsSchema>;
 /** Who pays customs in later carts, as the customer asked Atlas to remember it. */
 export const customsPreferenceSchema = z.object({ help: z.boolean() });
-const orderSchema = z.object({
+export const orderSchema = z.object({
   id: z.string(),
   product: productSchema,
   variant: z.string(),

@@ -619,8 +619,17 @@ export async function sendTelegram(subject:string,payload:Record<string,unknown>
  const reply=await botCall(method,{...payload,chat_id:subject.slice(3)});
  return reply.ok?{ok:true,messageId:reply.messageId}:{ok:false,failure:classifyBotFailure(reply)};
 }
-export async function answerTelegramCallback(callbackId:string,text:string){
- return botCall('answerCallbackQuery',{callback_query_id:callbackId,text:text.slice(0,180)});
+export async function answerTelegramCallback(callbackId:string,text?:string){
+ return botCall('answerCallbackQuery',{callback_query_id:callbackId,...(text?{text:text.slice(0,180)}:{})});
+}
+
+export async function editTelegramScreen(subject:string,messageId:number,payload:Record<string,unknown>){
+ const reply=await botCall('editMessageText',{...payload,chat_id:subject.slice(3),message_id:messageId});
+ return reply.ok || /message is not modified/i.test(reply.description??'');
+}
+export async function copyTelegramAttachment(subject:string,source:string,messageId:number){
+ const result=await botCall('copyMessage',{chat_id:subject.slice(3),from_chat_id:source.slice(3),message_id:messageId,protect_content:true});
+ return result.ok;
 }
 
 /** What the bot does with order-notice commands; the routes pass them in (lib/market/telegram-notices-server.ts). */
@@ -689,7 +698,7 @@ async function sendWelcome(chatId:number,caption:string,replyMarkup:unknown,site
  }
 }
 
-export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks,commerce?:(raw:unknown)=>Promise<boolean>){
+export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks,commerce?:(raw:unknown,afterNotice?:boolean)=>Promise<boolean>){
  if(!configured.telegram())throw new AuthError(503,'method_unavailable');
  if(!constantTimeEqual(request.headers.get('x-telegram-bot-api-secret-token')??'',await webhookSecret()))throw new AuthError(403,'forbidden_origin');
  // Telegram messages and file metadata are small; cap the body before JSON parsing.
@@ -735,6 +744,7 @@ export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks
     try{await limit(`telegram-bot-notify:tg:${update.chatId}`,20,60*60*1000)}catch{allowed=false}
     if(allowed&&await hooks.notify({chatId:update.chatId,subject:'tg:'+update.chatId,lang:update.lang,plain:true},telegramNoticesLive(request)))return;
    }
+   if(commerce&&await commerce(raw,true))return;
    await sendWelcome(update.chatId,t.hello,openSite,site);
    return;
   }
@@ -759,7 +769,7 @@ export async function connectTelegramBot(origin:string,operatorEmail:string){
  await botApi('setWebhook',{url,secret_token:await webhookSecret(),allowed_updates:['message','callback_query'],drop_pending_updates:false});
  await db().prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by')
   .bind(TG_BOT_SETTING,JSON.stringify({url}),Date.now(),operatorEmail).run();
- // The command menu shows /stop (order notices). Best effort: the bot works without the menu.
+ // Telegram's command list is separate from the webhook.
  await Promise.all(Object.entries(botCommands).map(([language,commands])=>botCall('setMyCommands',{commands,...(language==='default'?{}:{language_code:language})})));
  return {url};
 }
