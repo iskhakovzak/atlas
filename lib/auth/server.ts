@@ -12,6 +12,7 @@ import {consumeChallenge,detachLinkedMethod,renewSessionRow} from './session-sto
 import {limitName,maskContact,recordAbuse,watchedLimit,type AbuseEvent} from './abuse-alert';
 import {TG_ANIMATION_SETTING,TG_BOT_SETTING,TG_CHALLENGE_KINDS,TG_WELCOME_ANIMATION,TG_LOGIN_COOKIE,TG_LOGIN_TTL_MS,botCommands,botLinks,consentSubject,botText,classifyBotFailure,parseBotUpdate,telegramPublicCommandMenus,validStartToken,type BotFailure,type BotLanguage,type TgChallengeKind} from './telegram-bot';
 import {markTelegramMenuLanguage,telegramMenuNeedsSync,telegramPreference} from './telegram-preferences';
+import {rememberTelegramContact} from './telegram-contact';
 
 // AuthError lives in core.ts (no parameter properties there, so tests load it); routes keep importing it from here.
 export {AuthError};
@@ -304,6 +305,7 @@ async function telegramUser(fields:TelegramFields,request:Request){
  await limit(`telegram-ip:${await clientKey(request)}`,30,60*60*1000,request);
  const verified=await verifyTelegramAuth(fields,env.TELEGRAM_BOT_TOKEN!);
  if(!verified)throw new AuthError(400,'telegram_invalid');
+ await rememberTelegramContact(db(),'tg:'+verified.id,verified.name,fields.username).catch(()=>undefined);
  return identityFor('telegram',verified.id,{name:verified.name});
 }
 export async function signInWithTelegram(fields:TelegramFields,request:Request){return createSession(await telegramUser(fields,request))}
@@ -771,8 +773,10 @@ export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks
  }
  await limit(`telegram-bot-confirm:${update.user.id}`,30,60*60*1000);
  const row=await pending(update.token);
- const saved=row?await db().prepare("UPDATE market_auth_challenges SET target=? WHERE id=? AND target=''").bind(JSON.stringify(update.user),await sha256Hex(update.token)).run():null;
+ const {id,name,username}=update.user;
+ const saved=row?await db().prepare("UPDATE market_auth_challenges SET target=? WHERE id=? AND target=''").bind(JSON.stringify({id,name}),await sha256Hex(update.token)).run():null;
  const ok=!!saved?.meta.changes;
+ if(ok&&String(update.chatId)===id)await rememberTelegramContact(db(),'tg:'+id,name,username).catch(()=>undefined);
  await botApi('answerCallbackQuery',{callback_query_id:update.callbackId,text:ok?t.toast:t.expired.split('.')[0]});
  const result=ok?(row?.kind==='telegram-link'?t.linked:t.done):t.expired;
  await botApi(update.media?'editMessageCaption':'editMessageText',{chat_id:update.chatId,message_id:update.messageId,...(update.media?{caption:result}:{text:result}),parse_mode:'HTML',reply_markup:openSite});

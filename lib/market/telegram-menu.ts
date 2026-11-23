@@ -15,7 +15,7 @@ export type MenuAction =
   | {screen:'language'; back:LanguageReturn}
   | {screen:'lang'; language:MenuLanguage; back:LanguageReturn}
   | {screen:'orders'|'tickets'|'queue'|'all'|'requests'; page:number}
-  | {screen:'order'|'order-question'|'request'; id:string}
+  | {screen:'order'|'order-question'|'request'|'staff-confirm-order'; id:string}
   | {screen:'ticket'|'staff-ticket'; id:string; page:number}
   | {screen:'write'|'staff-write'|'close'|'staff-close'|'reopen'|'staff-reopen'; id:string}
   | {screen:'topic'; topic:Exclude<TicketTopic,'order'>}
@@ -47,7 +47,7 @@ export function parseMenuAction(data:string):MenuAction|null {
     }
     case 'order': case 'order-question':
       return value && orderId.test(value) && detail===undefined ? {screen,id:value} : null;
-    case 'request':
+    case 'request': case 'staff-confirm-order':
       return value && ticketId.test(value) && detail===undefined ? {screen,id:value} : null;
     case 'ticket': case 'staff-ticket': {
       const page=pageNumber(detail);
@@ -92,6 +92,8 @@ export const menuCopy = withCyrillic({
     customer:'Вы', operator:'Atlas', automated:'Автоответ Atlas', newer:'Новые', older:'Ранее', previous:'Назад', next:'Далее',
     order:'Заказ', status:'Статус', variant:'Вариант', quantity:'Количество', total:'Текущий итог', updated:'Обновлено',
     cancelled:'Отменён', pending:'Сохранён, ждёт подтверждения в Telegram', confirmed:'На проверке у оператора', due:'Ожидается оплата',
+    acceptOrder:'Подтвердить заявку', orderAccepted:'Подтверждена оператором', acceptanceText:'Оператор подтвердил заявку. Вы можете обсудить детали заказа и способ оплаты в этом чате.',
+    customerCard:'Карточка клиента', customerTelegram:'Telegram клиента', orderUnavailable:'У заявки больше нет активных позиций.',
     browse:'Заказы на сайте', staffHome:'Управление Atlas', queue:'Ждут ответа', all:'Все обращения', requests:'Заявки на заказы',
     noQueue:'Нет обращений, которые ждут ответа.', noRequests:'Заявок пока нет.', viewOrder:'Открыть очередь на сайте', viewTicket:'Открыть обращение', webTicket:'Переписка на сайте',
     alerts:{order:'Новая заявка Atlas',confirmed:'Клиент подтвердил заявку в Telegram',support:'Новое обращение в Telegram Atlas.',overdue:'Клиент ещё ждёт ответа в Telegram.',orderWeb:'Заказ на сайте',orderBot:'Заказ в боте',dialog:'Диалог'},
@@ -119,6 +121,8 @@ export const menuCopy = withCyrillic({
     customer:'Siz',operator:'Atlas',automated:'Atlas avtomatik javobi',newer:'Yangiroq',older:'Avvalgi',previous:'Orqaga',next:'Keyingi',
     order:'Buyurtma',status:'Holati',variant:'Variant',quantity:'Soni',total:'Joriy jami',updated:'Yangilangan',
     cancelled:'Bekor qilingan',pending:'Saqlandi, Telegramda tasdiqlash kerak',confirmed:'Operator tekshirmoqda',due:'To‘lov kutilmoqda',
+    acceptOrder:'Arizani tasdiqlash',orderAccepted:'Operator tasdiqladi',acceptanceText:'Operator arizani tasdiqladi. Buyurtma tafsilotlari va to‘lov usulini shu chatda muhokama qilishingiz mumkin.',
+    customerCard:'Mijoz kartasi',customerTelegram:'Mijozning Telegrami',orderUnavailable:'Arizada faol tovarlar qolmagan.',
     browse:'Saytda buyurtmalar',staffHome:'Atlas boshqaruvi',queue:'Javob kutilmoqda',all:'Barcha murojaatlar',requests:'Buyurtma arizalari',
     noQueue:'Javob kutilayotgan murojaatlar yo‘q.',noRequests:'Hozircha arizalar yo‘q.',viewOrder:'Saytda navbatni ochish',viewTicket:'Murojaatni ochish',webTicket:'Saytdagi yozishma',
     alerts:{order:'Yangi Atlas arizasi',confirmed:'Mijoz arizani Telegramda tasdiqladi',support:'Atlas Telegramida yangi murojaat.',overdue:'Mijoz Telegramda javob kutmoqda.',orderWeb:'Saytdagi buyurtma',orderBot:'Botdagi buyurtma',dialog:'Yozishma'},
@@ -146,6 +150,8 @@ export const menuCopy = withCyrillic({
     customer:'You',operator:'Atlas',automated:'Atlas automated reply',newer:'Newer',older:'Older',previous:'Previous',next:'Next',
     order:'Order',status:'Status',variant:'Option',quantity:'Quantity',total:'Current total',updated:'Updated',
     cancelled:'Cancelled',pending:'Saved, waiting for Telegram confirmation',confirmed:'Under operator review',due:'Waiting for payment',
+    acceptOrder:'Confirm request',orderAccepted:'Confirmed by the operator',acceptanceText:'The operator confirmed your request. You can discuss your order details and payment options in this chat.',
+    customerCard:'Customer profile',customerTelegram:'Customer Telegram',orderUnavailable:'This request has no active items.',
     browse:'Orders on the website',staffHome:'Atlas administration',queue:'Waiting for a reply',all:'All support tickets',requests:'Order requests',
     noQueue:'No tickets are waiting for a reply.',noRequests:'No order requests yet.',viewOrder:'Open operations on the website',viewTicket:'Open ticket',webTicket:'Conversation on the website',
     alerts:{order:'New Atlas request',confirmed:'The customer confirmed the request in Telegram',support:'New support ticket in Atlas Telegram.',overdue:'A customer is waiting for a reply in Telegram.',orderWeb:'Order on the website',orderBot:'Order in the bot',dialog:'Conversation'},

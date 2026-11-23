@@ -19,7 +19,7 @@ const copy = /*@__PURE__*/withCyrillic({
     always: "Всегда",
     categories: {
       necessary: ["Необходимые", "Вход, корзина, язык и тема, защита от злоупотреблений и отчёты об ошибках. Работают всегда."],
-      analytics: ["Аналитика", "Скорость страниц без привязки к вам — чтобы ускорять сайт."],
+      analytics: ["Аналитика", "Замеры скорости страниц. После входа также сохраняем поисковые запросы о товарах, просмотры, клики и примерное активное время в магазине за 30 дней."],
       partners: ["Партнёрские ссылки", "Impact учитывает переходы по партнёрским ссылкам магазинов."],
     },
   },
@@ -31,7 +31,7 @@ const copy = /*@__PURE__*/withCyrillic({
     always: "Doim",
     categories: {
       necessary: ["Zarur", "Kirish, savat, til va mavzu, suiiste’moldan himoya va xatolar haqida hisobotlar. Doim ishlaydi."],
-      analytics: ["Analitika", "Sahifalar tezligi, sizga bog‘lanmagan holda — saytni tezlashtirish uchun."],
+      analytics: ["Analitika", "Sahifalar tezligini o‘lchaymiz. Hisobga kirgandan keyin mahsulot qidiruvlari, ko‘rishlar, bosishlar va do‘kondagi taxminiy faol vaqtni 30 kun saqlaymiz."],
       partners: ["Hamkor havolalari", "Impact do‘konlarning hamkor havolalari bo‘yicha o‘tishlarni hisobga oladi."],
     },
   },
@@ -43,7 +43,7 @@ const copy = /*@__PURE__*/withCyrillic({
     always: "Always on",
     categories: {
       necessary: ["Necessary", "Sign-in, cart, language and theme, abuse protection and error reports. Always on."],
-      analytics: ["Analytics", "Page speed, not linked to you — so we can make the site faster."],
+      analytics: ["Analytics", "Page speed measurements. After sign-in we also keep product searches, views, clicks and approximate active shopping time for 30 days."],
       partners: ["Partner links", "Impact counts visits through stores’ partner links."],
     },
   },
@@ -65,7 +65,7 @@ const reducedMotion = () => { try { return window.matchMedia("(prefers-reduced-m
 const keepClearOf = ".mobile-nav, .mobile-nav a, .mobile-nav a > *, .co-paybar, .basket-sticky:not(.is-hidden), main[data-view=\"link\"] .lo-sticky";
 
 export function StorageNotice({ choice, known }: { choice: CookieChoice | null; known: boolean }) {
-  const { state, ready, act } = useMarket();
+  const { state, status, ready, act } = useMarket();
   const pathname = usePathname() ?? "";
   const [phase, setPhase] = useState<Phase>("hidden");
   const [settings, setSettings] = useState(false);
@@ -75,7 +75,9 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   const card = useRef<HTMLElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const missingKey = ready ? missingConsents(state).join(",") : "";
-  const needed = known && (choice === null || missingKey.length > 0);
+  const accountChoice = state.cookieConsent?.version === cookieConsentVersion ? state.cookieConsent : null;
+  const confirmAnalytics = status === "authenticated" && ready && choice?.analytics === true && !accountChoice?.analytics;
+  const needed = known && (choice === null || missingKey.length > 0 || confirmAnalytics);
   const onLogin = pathname.startsWith("/login");
 
   // Asked by itself: after the first paint and a short pause, so the card is never the page's largest paint.

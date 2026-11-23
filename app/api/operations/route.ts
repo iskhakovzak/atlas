@@ -46,6 +46,8 @@ import { vitalsSummary } from "@/lib/market/telemetry-store";
 import { database } from "@/lib/market/server";
 import {customerActivity} from '@/lib/market/customer-activity';
 import {customerTelegramDialogs,orderRequest} from '@/lib/market/telegram-commerce-server';
+import {crmCatalogItemUrl,crmCatalogProductLookup,crmEngagementProducts,crmMerchantItemUrl,customerCartActivity,customerOrderApprovals,customerTelegramContact} from '@/lib/market/customer-crm-server';
+import {customerEngagement} from '@/lib/market/customer-engagement-server';
 import { operatorQueue, operatorQueueCounts } from "@/lib/market/operator-queue-server";
 import { operatorQueueTabs, type OperatorQueueTab } from "@/lib/market/operator-queue";
 
@@ -126,16 +128,35 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
   }
   if(section==='customer'){
     const id=params.get('customer')??'';
-    const [account,status,notes,activity,dialogs]=await Promise.all([
+    const support=hasPermission(access,'support.reply'),primaryOperator=access.operator&&operator(user.email);
+    const [account,status,notes,activity,dialogs,telegram,approvals,engagement,cartActivity]=await Promise.all([
       storedAccount(id),customerStatus(id),customerNotes(id),customerActivity(database(),id),
-      hasPermission(access,'support.reply')?customerTelegramDialogs(id):[],
+      support?customerTelegramDialogs(id):[],support?customerTelegramContact(id):null,customerOrderApprovals(id),
+      primaryOperator?customerEngagement(id):null,primaryOperator?customerCartActivity(id):null,
     ]);
-    const orders=account.state.orders.map(order=>({id:order.id,status:order.status,cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,name:order.product.name,brand:order.product.brand,variant:order.variant,quantity:order.quantity,payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express'})).sort((a,b)=>b.createdAt-a.createdAt);
+    const lookup=engagement?.products.length||[...account.state.orders,...account.state.cart].some(line=>!line.product.sourceUrl)
+      ? await crmCatalogProductLookup() : ()=>undefined;
+    const links=(item:(typeof account.state.cart)[number]|(typeof account.state.orders)[number])=>({
+      sourceUrl:crmMerchantItemUrl(item.product,item.variant),catalogUrl:crmCatalogItemUrl(item.product.id,lookup),
+    });
+    const orders=account.state.orders.map(order=>({
+      id:order.id,status:order.status,cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,
+      name:order.product.name,brand:order.product.brand,variant:order.variant,quantity:order.quantity,
+      payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express',...links(order),
+      ...(order.manualCheckout&&order.batchId&&approvals.has(order.batchId)?{operatorConfirmedAt:approvals.get(order.batchId)??null}:{}),
+    })).sort((a,b)=>b.createdAt-a.createdAt);
     const tickets=account.state.supportTickets.map(ticket=>({id:ticket.id,subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt,replies:ticket.replies.length})).sort((a,b)=>b.updatedAt-a.updatedAt);
     const recipients=(account.state.deliveryProfiles??[]).map(profile=>({recipient:profile.recipient,city:profile.city??'',phone:profile.phone??''}));
-    const cart=account.state.cart.map(line=>({id:line.id,name:line.product.name,brand:line.product.brand,variant:line.variant,quantity:line.quantity,total:line.quote.total,selected:line.selected!==false}));
-    const canDelete=operator(user.email)&&account.id!==user.userId&&account.id!=='email:'+user.email.trim().toLowerCase();
-    return json({customer:customerRow(account,status as 'active'|'review'|'blocked'),revision:account.revision,orders,tickets,notes,recipients,cart,activity,dialogs,canDelete,telegramUsername:account.state.launchContact?.telegramUsername,language:account.state.communication.language});
+    const cart=account.state.cart.map(line=>({id:line.id,name:line.product.name,brand:line.product.brand,variant:line.variant,
+      quantity:line.quantity,total:line.quote.total,selected:line.selected!==false,...links(line)}));
+    const canDelete=primaryOperator&&account.id!==user.userId&&account.id!=='email:'+user.email.trim().toLowerCase();
+    return json({customer:customerRow(account,status as 'active'|'review'|'blocked'),revision:account.revision,
+      orders,tickets,notes,recipients,cart,activity,dialogs,telegram,canDelete,
+      telegramUsername:support?account.state.launchContact?.telegramUsername:undefined,
+      engagement:engagement?{...engagement,cartAdds:cartActivity?.cartAdds??0,
+        lastAt:Math.max(engagement.lastAt??0,cartActivity?.lastAt??0)||null,
+        products:crmEngagementProducts(engagement.products,lookup)}:null,
+      language:account.state.communication.language});
   }
   if(section==='investor'){
     // The investor showcase: an anonymised snapshot (customers are c1, c2, …; no emails). `?investor=csv` exports the report for the chosen period and filters.
@@ -201,7 +222,7 @@ export async function GET(request:Request) {
     // The overview is computed here (thresholds from market_settings "admin"); attention items are cut to the viewer's rights.
     const {settings:adminSettings,dashboard}=await dashboardFor(can,accounts,settings.pricing,staff).catch(error=>{console.error('Admin dashboard failed',error);return {settings:null,dashboard:null}});
     const staffSignIns=can('staff.manage')&&staff.length?await staffLastSignIns(staff.map(member=>member.email)):{};
-    return json({ accounts, pricing: settings.pricing, policy: settings.policy, staff, staffSignIns, audit, health, customerStatuses, errors, vitals, setupWarnings, dashboard, adminSettings, access:{operator:access.operator,role:access.role,permissions:access.permissions} });
+    return json({ accounts, pricing: settings.pricing, policy: settings.policy, staff, staffSignIns, audit, health, customerStatuses, errors, vitals, setupWarnings, dashboard, adminSettings, access:{operator:access.operator,role:access.role,permissions:access.permissions,primaryOperator:access.operator&&operator(user.email)} });
   } catch (error) {
     return failure(error,request);
   }

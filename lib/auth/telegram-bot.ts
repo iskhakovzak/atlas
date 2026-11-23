@@ -76,7 +76,7 @@ export const botText = /*@__PURE__*/withCyrillic({
 
 export type BotUpdate =
   | { kind: 'start'; chatId: number; token?: string; lang: BotLanguage }
-  | { kind: 'confirm'; callbackId: string; chatId: number; messageId: number; token: string; lang: BotLanguage; user: { id: string; name: string }; media: boolean }
+  | { kind: 'confirm'; callbackId: string; chatId: number; messageId: number; token: string; lang: BotLanguage; user: { id: string; name: string; username?: string }; media: boolean }
   // Order notices (lib/market/telegram-notices-server.ts). `subject` is the sender's "tg:<id>".
   /** Plain /start too: it completes a "Turn on" pressed on the site within the last 30 minutes. */
   | { kind: 'notify'; chatId: number; subject: string; lang: BotLanguage; plain: boolean }
@@ -143,7 +143,7 @@ function person(from: Raw | undefined) {
   if (!from || !/^\d{1,20}$/.test(String(from.id ?? '')) || from.is_bot === true) return undefined;
   const name = [from.first_name, from.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ').slice(0, 120);
   const username = typeof from.username === 'string' ? from.username.slice(0, 64) : '';
-  return { id: String(from.id), name: name || (username ? '@' + username : '') };
+  return { id: String(from.id), name: name || (username ? '@' + username : ''), ...(/^[a-z0-9_]{4,32}$/i.test(username)?{username}:{}) };
 }
 
 /**

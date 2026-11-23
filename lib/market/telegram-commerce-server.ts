@@ -7,15 +7,20 @@ import {parseState} from './domain.ts';
 import {ownerTelegram} from './import-monitor-server';
 import {database, deferBackground, HttpError, rateLimit} from './server';
 import {commerceCopy, orderInviteTtlMs, parseCommerceUpdate, responseTargetMs, validBotName, type CommerceUpdate, type TelegramPerson} from './telegram-commerce.ts';
-import {handleSupportMessage, orderMenuButtons, sendTelegramMenu, showTelegramHelp, supportReplyPayload} from './telegram-menu-server';
+import {handleSupportMessage, orderAcceptedPayload, orderMenuButtons, sendTelegramMenu, showTelegramHelp, staffOrderButtons, supportReplyPayload} from './telegram-menu-server';
 import {menuCopy} from './telegram-menu';
-import {customerOrder, telegramOperatorSubject, type TelegramRequest as OrderRequest} from './telegram-orders-server';
+import {confirmedOrderChat, customerOrder, orderAcceptanceJob, telegramOperatorSubject, telegramRequestRecord, type TelegramRequest as OrderRequest} from './telegram-orders-server';
 import {getTicket, listTickets, ticketMessages, upsertDialog} from './telegram-tickets-server';
 export {enqueueSupportReply} from './telegram-tickets-server';
 
 const publicSite='https://atlasmarket.uz';
 const allowedSubject=(subject:string)=>/^tg:\d{1,20}$/.test(subject);
 type Invite=OrderRequest&{digest:string;verified_subject:string|null;verified_contact_at:number|null;state:string};
+type DispatchTelegramJobs=(...ids:string[])=>void;
+
+function dispatchCustomerConfirmation(order:OrderRequest,dispatch:DispatchTelegramJobs) {
+  dispatch('confirmed:'+order.id,...(order.operator_confirmed_at===null?[]:[orderAcceptanceJob(order.id)]));
+}
 
 function activeRequest(invite:Pick<Invite,'batch_id'|'state'>) {
   const state=parseState(invite.state);
@@ -62,7 +67,7 @@ async function orderAccess(user:TelegramPerson,invite:Invite) {
   return 'contact';
 }
 
-async function enterOrder(user:Extract<CommerceUpdate,{kind:'order-start'|'order-confirm'}>) {
+async function enterOrder(user:Extract<CommerceUpdate,{kind:'order-start'|'order-confirm'}>,dispatch:DispatchTelegramJobs) {
   const db=database(), now=Date.now(), copy=commerceCopy[user.lang], digest=await sha256Hex(user.token);
   const invite=await inviteByDigest(digest);
   const access=invite ? await orderAccess(user,invite) : 'denied';
@@ -84,8 +89,9 @@ async function enterOrder(user:Extract<CommerceUpdate,{kind:'order-start'|'order
       await answerTelegramCallback(user.callbackId,copy.expired);
       return;
     }
+    dispatchCustomerConfirmation(confirmed,dispatch);
     await answerTelegramCallback(user.callbackId,copy.confirm);
-    if (access==='ready') await sendTelegram(user.subject,{text:copy.confirmed.replace('{order}',confirmed.order_id),protect_content:true,
+    if (access==='ready' && confirmed.operator_confirmed_at===null) await sendTelegram(user.subject,{text:copy.confirmed.replace('{order}',confirmed.order_id),protect_content:true,
       reply_markup:orderMenuButtons(user.lang,confirmed.order_id)});
     return;
   }
@@ -100,7 +106,7 @@ async function enterOrder(user:Extract<CommerceUpdate,{kind:'order-start'|'order
   await sendTelegram(user.subject,{text:copy.contact,reply_markup:{keyboard:[[{text:copy.share,request_contact:true}]],one_time_keyboard:true,resize_keyboard:true}});
 }
 
-async function acceptContact(user:Extract<CommerceUpdate,{kind:'contact'}>) {
+async function acceptContact(user:Extract<CommerceUpdate,{kind:'contact'}>,dispatch:DispatchTelegramJobs) {
   const db=database(), copy=commerceCopy[user.lang];
   const invite=await db.prepare(inviteSql+` JOIN market_telegram_dialogs d ON d.pending_invite=i.digest
     WHERE d.subject=? AND i.expires_at>?`).bind(user.subject,Date.now()).first<Invite>();
@@ -140,6 +146,7 @@ async function acceptContact(user:Extract<CommerceUpdate,{kind:'contact'}>) {
   ]);
   const order=await orderRequest(invite.account_id,invite.batch_id);
   const acknowledged=result[0].meta.changes || order?.telegram_subject===user.subject;
+  if (acknowledged&&order) dispatchCustomerConfirmation(order,dispatch);
   await sendTelegram(user.subject,{text:acknowledged?copy.confirmed.replace('{order}',invite.order_id):copy.expired,protect_content:true,reply_markup:{remove_keyboard:true}});
   if (acknowledged) await sendTelegram(user.subject,{text:menuCopy[user.lang].orders,protect_content:true,
     reply_markup:orderMenuButtons(user.lang,invite.order_id)});
@@ -157,34 +164,35 @@ export async function handleTelegramCommerce(request:Request,raw:unknown,afterNo
   }
   const preference=await telegramPreference(database(),user.subject);
   if (preference) user={...user,lang:preference.language};
+  const dispatch:DispatchTelegramJobs=(...ids)=>deferBackground(flushTelegramOutbox(Date.now(),ids),'Telegram queue delivery failed');
   switch(user.kind) {
     case 'order-start':
-    case 'order-confirm': await enterOrder(user); break;
-    case 'contact': await acceptContact(user); break;
-    case 'message': await handleSupportMessage(user,user.subject===await telegramOperatorSubject()); break;
-    case 'menu': await sendTelegramMenu(user,user.subject===await telegramOperatorSubject(),preference); break;
+    case 'order-confirm': await enterOrder(user,dispatch); break;
+    case 'contact': await acceptContact(user,dispatch); break;
+    case 'message': await handleSupportMessage(user,user.subject===await telegramOperatorSubject(),dispatch); break;
+    case 'menu': await sendTelegramMenu(user,user.subject===await telegramOperatorSubject(),preference,dispatch); break;
     case 'help': await showTelegramHelp(user); return true;
   }
-  deferBackground(flushLiveTelegram(request),'Telegram queue delivery failed');
   return true;
 }
 
 type Outgoing={id:string;kind:'order'|'confirmed'|'support'|'overdue'|'reply';request_id:string|null;subject:string|null;message_id:string|null;ticket_id:string|null;attempts:number};
 
-export async function flushTelegramOutbox(now=Date.now()) {
+export async function flushTelegramOutbox(now=Date.now(),jobIds?:readonly string[]) {
   const db=database();
-  if (!env.TELEGRAM_BOT_TOKEN || env.ATLAS_TELEGRAM_NOTICES==='off') return {delivered:0,retry:0,failed:0};
+  const counts={delivered:0,retry:0,failed:0};
+  if (!env.TELEGRAM_BOT_TOKEN || env.ATLAS_TELEGRAM_NOTICES==='off' || jobIds?.length===0) return counts;
   const operator=await telegramOperatorSubject(), owner=operator??await ownerTelegram();
   // Give the operator time to respond before the three-minute target expires.
-  await db.prepare(`INSERT OR IGNORE INTO market_telegram_outbox (id,kind,subject,ticket_id,due_at,queued_at)
+  if (!jobIds) await db.prepare(`INSERT OR IGNORE INTO market_telegram_outbox (id,kind,subject,ticket_id,due_at,queued_at)
     SELECT 'overdue:'||id||':'||waiting_since,'overdue',subject,id,?,? FROM market_telegram_tickets
     WHERE status='open' AND waiting_since<=? AND waiting_since>? ORDER BY waiting_since LIMIT 30`)
     .bind(now,now,now-responseTargetMs+60_000,now-48*60*60_000).run();
+  const targeted=jobIds?`AND id IN (${jobIds.map(()=>'?').join(',')})`:'';
   const rows=await db.prepare(`SELECT id FROM market_telegram_outbox WHERE sent_at IS NULL AND failed_reason IS NULL AND due_at<=?
-    AND (?=1 OR kind='reply')
+    AND (?=1 OR kind='reply') ${targeted}
     ORDER BY CASE WHEN kind IN ('reply','order','confirmed') THEN 0 ELSE 1 END,due_at,id LIMIT 8`)
-    .bind(now,owner?1:0).all<{id:string}>();
-  const counts={delivered:0,retry:0,failed:0};
+    .bind(now,owner?1:0,...(jobIds??[])).all<{id:string}>();
   const ownerLanguage=operator&&rows.results.length?(await telegramPreference(db,operator))?.language??'ru':'ru';
   const ownerCopy=menuCopy[ownerLanguage], alerts=ownerCopy.alerts;
   await Promise.all(rows.results.map(async ({id})=>{
@@ -195,17 +203,32 @@ export async function flushTelegramOutbox(now=Date.now()) {
     if(!job)return;
     const target=job.kind==='reply'?job.subject:owner;
     if(!target)return;
-    const ticket=job.ticket_id ? await getTicket(job.ticket_id,job.subject) : null;
+    const approval=job.request_id!==null && id===orderAcceptanceJob(job.request_id);
+    const request=job.request_id ? await telegramRequestRecord(job.request_id) : null;
+    const ticketId=job.ticket_id??(approval?job.request_id:null);
+    const ticket=ticketId ? await getTicket(ticketId,job.subject) : null;
+    const skip=async(reason:string)=>{
+      await db.prepare('UPDATE market_telegram_outbox SET failed_reason=?,lease=NULL WHERE id=? AND lease=?').bind(reason,id,lease).run();
+    };
     let payload:Record<string,unknown>;
-    if (job.kind==='reply') {
+    if (approval) {
+      if (!request?.active || !ticket || target!==await confirmedOrderChat(request)) {
+        await skip('order-unavailable');
+        return;
+      }
+      payload=orderAcceptedPayload(ticket,request.order_id);
+    } else if (job.kind==='reply') {
       const message=await db.prepare('SELECT text FROM market_telegram_messages WHERE id=? AND subject=?').bind(job.message_id,job.subject).first<{text:string}>();
       if (!message)return;
+      if (ticket?.topic==='order' && ticket.order_id && !await customerOrder(target,ticket.order_id)) {
+        await skip('order-unavailable');
+        return;
+      }
       payload=supportReplyPayload(ticket,message.text);
     } else {
-      const request=job.request_id ? await db.prepare('SELECT order_id FROM market_order_requests WHERE id=?').bind(job.request_id).first<{order_id:string}>() : null;
       if(job.kind==='overdue'&&(!ticket?.waiting_since||now-ticket.waiting_since<responseTargetMs-60_000||
         (id.startsWith('overdue:'+ticket.id+':')&&id!=='overdue:'+ticket.id+':'+ticket.waiting_since))){
-        await db.prepare("UPDATE market_telegram_outbox SET failed_reason='resolved',lease=NULL WHERE id=? AND lease=?").bind(id,lease).run();
+        await skip('resolved');
         return;
       }
       const thread=publicSite+'/admin?tab=support&dialog='+encodeURIComponent(job.subject??'')+(ticket?'&ticket='+ticket.id:'');
@@ -216,15 +239,28 @@ export async function flushTelegramOutbox(now=Date.now()) {
           +(ticket?'\n'+ownerCopy.topics[ticket.topic]+(ticket.order_id?' · '+ticket.order_id:''):'');
       const buttons=[{text:request?alerts.orderWeb:ownerCopy.webTicket,url:open}];
       if(request&&job.subject)buttons.push({text:alerts.dialog,url:thread});
-      const native=request&&job.request_id?{text:alerts.orderBot,callback_data:'ab:request:'+job.request_id}:
-        ticket?{text:ownerCopy.viewTicket,callback_data:'ab:staff-ticket:'+ticket.id}:null;
-      payload={text,protect_content:true,reply_markup:{inline_keyboard:[...(native&&target===operator?[[native]]:[]),buttons]}};
+      const native=ticket?{text:ownerCopy.viewTicket,callback_data:'ab:staff-ticket:'+ticket.id}:null;
+      const quickReply=request?.telegram_subject && job.kind==='confirmed' && target===operator
+        ? await getTicket(request.id,request.telegram_subject) : null;
+      const rows=request&&target===operator
+        ? staffOrderButtons(ownerLanguage,request,quickReply,true)
+        : [...(native&&target===operator?[[native]]:[]),buttons];
+      payload={text,protect_content:true,reply_markup:{inline_keyboard:rows}};
     }
     const sent=await sendTelegram(target,payload);
     if (sent.ok) {
       const at=Date.now();
       const statements=[db.prepare('UPDATE market_telegram_outbox SET sent_at=?,sent_to=?,telegram_message_id=?,lease=NULL WHERE id=? AND lease=?')
         .bind(at,target,sent.messageId??null,id,lease)];
+      if (approval&&ticket) statements.push(
+        db.prepare(`INSERT OR IGNORE INTO market_telegram_messages (id,subject,author,text,created_at,ticket_id)
+          SELECT ?,subject,'bot',?,?,id FROM market_telegram_tickets WHERE id=? AND subject=? AND changes()=1`)
+          .bind(id,payload.text,at,ticket.id,target),
+        db.prepare(`UPDATE market_telegram_tickets SET status='answered',waiting_since=NULL,updated_at=MAX(updated_at,?)
+          WHERE id=? AND status='open' AND changes()=1 AND NOT EXISTS (SELECT 1 FROM market_telegram_messages
+            WHERE ticket_id=? AND author='customer' AND created_at>=market_telegram_tickets.waiting_since)`)
+          .bind(at,ticket.id,ticket.id),
+      );
       if (job.kind==='reply' && job.ticket_id) statements.push(db.prepare(`UPDATE market_telegram_tickets
         SET status='answered',waiting_since=NULL,updated_at=MAX(updated_at,?) WHERE id=? AND status<>'closed'
         AND changes()=1 AND NOT EXISTS (SELECT 1 FROM market_telegram_messages
@@ -241,14 +277,21 @@ export async function flushTelegramOutbox(now=Date.now()) {
       if(final)counts.failed++;else counts.retry++;
     }
   }));
+  if (jobIds) return counts;
   await db.prepare('DELETE FROM market_telegram_invites WHERE digest IN (SELECT digest FROM market_telegram_invites WHERE expires_at<? LIMIT 100)').bind(now).run();
   await db.prepare('DELETE FROM market_telegram_prompts WHERE rowid IN (SELECT rowid FROM market_telegram_prompts WHERE expires_at<? LIMIT 100)').bind(now).run();
   await db.prepare("DELETE FROM market_telegram_tickets WHERE id IN (SELECT id FROM market_telegram_tickets WHERE status='draft' AND created_at<? LIMIT 100)")
     .bind(now-49*60*60_000).run();
   return counts;
 }
-export async function flushLiveTelegram(request:Request) {
-  if (telegramNoticesLive(request)) return flushTelegramOutbox();
+export async function flushLiveTelegram(request:Request,jobIds?:readonly string[]) {
+  if (telegramNoticesLive(request)) return flushTelegramOutbox(Date.now(),jobIds);
+}
+
+export async function flushCheckoutTelegram(request:Request,accountId:string,batchId:string) {
+  if (!telegramNoticesLive(request)) return;
+  const order=await orderRequest(accountId,batchId);
+  if (order) return flushTelegramOutbox(Date.now(),['order:'+order.id]);
 }
 
 type Dialog={subject:string;name:string;username:string;locale:string;updated_at:number;pending_since:number|null};
@@ -283,10 +326,14 @@ export async function telegramDialog(subject:string,ticketId:string|null=null,fo
 }
 
 export async function customerTelegramDialogs(accountId:string) {
-  const db=database();
+  const db=database(), attached=await telegramConsentSubject(accountId);
   const {results}=await db.prepare(`SELECT subject,name,username,pending_since FROM market_telegram_dialogs d
-    WHERE subject=? OR EXISTS(SELECT 1 FROM market_auth_links WHERE user_id=? AND subject=d.subject)
-    OR EXISTS(SELECT 1 FROM market_order_requests WHERE account_id=? AND telegram_subject=d.subject)
-    ORDER BY updated_at DESC LIMIT 20`).bind(accountId,accountId,accountId).all<Pick<Dialog,'subject'|'name'|'username'|'pending_since'>>();
+    WHERE d.subject=? OR EXISTS (
+      SELECT 1 FROM market_order_requests r JOIN market_accounts a ON a.user_id=r.account_id
+      WHERE r.account_id=? AND r.account_id NOT LIKE 'tg:%' AND r.telegram_subject=d.subject AND r.confirmed_at IS NOT NULL
+        AND r.contact_proof_at=COALESCE(json_extract(a.state,'$.launchContact.savedAt'),0)
+        AND NOT EXISTS (SELECT 1 FROM market_auth_links WHERE user_id=r.account_id AND subject LIKE 'tg:%')
+        AND NOT EXISTS (SELECT 1 FROM market_auth_links WHERE subject=d.subject)
+    ) ORDER BY updated_at DESC LIMIT 20`).bind(attached,accountId).all<Pick<Dialog,'subject'|'name'|'username'|'pending_since'>>();
   return results;
 }

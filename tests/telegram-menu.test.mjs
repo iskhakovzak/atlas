@@ -13,7 +13,7 @@ const email='email:owner@atlas.test';
 const customer='email:customer@atlas.test';
 const token='fixture-token';
 const privateChat=id=>({id,type:'private'});
-const sender=id=>({id,first_name:'Fixture',language_code:'ru'});
+const sender=id=>({id,first_name:'Fixture',language_code:'ru',...(id===buyer?{username:'atlas_shopper'}:{})});
 const replyTo=messageId=>({reply_to_message:{message_id:messageId}});
 const markup=body=>body.reply_markup?.inline_keyboard?.flat().map(button=>button.callback_data).filter(Boolean)??[];
 
@@ -56,8 +56,122 @@ function orderState(batch,manual=false) {
   const article=products.find(item=>!item.sourceUrl&&item.variants.length);
   const cart=addToCart(blank(),article,article.variants[0],Date.now());
   const delivery={recipient:'Private recipient name',phone:'+998901234567',region:'Ташкент',city:'Ташкент',address:'Private street 8',postalCode:'100001',comment:''};
-  return checkoutCart(cart,batch,cartSignature(cart.cart),false,Date.now(),customsVersion,delivery,undefined,undefined,undefined,undefined,undefined,manual);
+  return checkoutCart(cart,batch,cartSignature(cart.cart),false,Date.now(),customsVersion,delivery,undefined,undefined,undefined,undefined,undefined,undefined,undefined,manual);
 }
+
+function placeManualOrder(f,accountId,batch) {
+  const db=f.h.db.sqlite;
+  const state=orderState(batch,true);
+  seed(f.h,accountId,blank());
+  db.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify(state),accountId);
+  const request=db.prepare('SELECT * FROM market_order_requests WHERE account_id=? AND batch_id=?').get(accountId,batch);
+  return {request,state};
+}
+
+async function confirmBuyer(f,accountId,batch) {
+  const endpoint=await f.h.route('app/api/checkout/telegram/route.ts');
+  const cookie=f.h.signIn({userId:accountId});
+  const invite=await f.h.call(endpoint.POST,{method:'POST',cookie,body:{batchId:batch}});
+  assert.equal(invite.status,200);
+  const link=new URL((await invite.json()).url);
+  const code=link.searchParams.get('start');
+  await f.say(buyer,'/start '+code);
+  const data=markup(f.last(buyer).body).find(value=>value.startsWith('order:'));
+  assert.ok(data);
+  await f.tap(buyer,data);
+}
+
+test('dispatch after checkout targets the new order even when the timer queue already contains older alerts',async t=>{
+  const f=await fixture(t), db=f.h.db.sqlite;
+  f.link(owner,email);
+  const old='email:earlier@atlas.test', now=Date.now();
+  seed(f.h,old,blank());
+  const record=db.prepare('INSERT INTO market_order_requests (id,account_id,batch_id,order_id,created_at) VALUES (?,?,?,?,?)');
+  for(let i=0;i<10;i++)record.run(String(i+1).padStart(32,'0'),old,'older-'+i,'AT-OLD-'+i,now-60_000);
+  const accountId='tg:'+buyer,batch='new-placed-order';
+  const {request}=placeManualOrder(f,accountId,batch);
+  const dispatch=await f.h.route('lib/market/telegram-commerce-server.ts');
+  const http=new Request('https://atlasmarket.uz/api/actions');
+  await Promise.all([dispatch.flushCheckoutTelegram(http,accountId,batch),dispatch.flushCheckoutTelegram(http,accountId,batch)]);
+  const alerts=f.calls.filter(call=>call.method==='sendMessage'&&String(call.body.chat_id)===String(owner));
+  assert.equal(alerts.length,1);
+  assert.ok(alerts[0].body.text.includes(request.order_id));
+  assert.ok(markup(alerts[0].body).includes('ab:staff-confirm-order:'+request.id));
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM market_telegram_outbox WHERE sent_at IS NULL').get().n,10);
+});
+
+test('only the linked operator can confirm an active request and the two confirmations deliver once in either order',async t=>{
+  for (const operatorFirst of [true,false]) {
+    await t.test(operatorFirst?'operator first':'buyer first',async inner=>{
+      const f=await fixture(inner);
+      f.link(owner,email);
+      const accountId='tg:'+buyer, batch='operator-approval-fixture';
+      const db=f.h.db.sqlite;
+      const {request}=placeManualOrder(f,accountId,batch);
+      const approval='ab:staff-confirm-order:'+request.id;
+      const receipt=()=>f.calls.filter(call=>call.method==='sendMessage'&&String(call.body.chat_id)===String(buyer)&&call.body.text.includes('Подтверждена оператором'));
+      const current=()=>db.prepare('SELECT confirmed_at,operator_confirmed_at FROM market_order_requests WHERE id=?').get(request.id);
+
+      await f.tap(stranger,approval);
+      assert.equal(current().operator_confirmed_at,null);
+      if (operatorFirst) {
+        await Promise.all([f.tap(owner,approval),f.tap(owner,approval)]);
+        assert.ok(current().operator_confirmed_at);
+        assert.equal(current().confirmed_at,null);
+        assert.equal(receipt().length,0);
+        await confirmBuyer(f,accountId,batch);
+      } else {
+        await confirmBuyer(f,accountId,batch);
+        assert.ok(current().confirmed_at);
+        assert.equal(receipt().length,0);
+        await Promise.all([f.tap(owner,approval),f.tap(owner,approval)]);
+      }
+      assert.ok(current().confirmed_at);
+      assert.ok(current().operator_confirmed_at);
+      assert.equal(receipt().length,1);
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM market_customer_activity WHERE kind='operator-confirmed'").get().n,1);
+      const order=db.prepare("SELECT json_extract(state,'$.orders[0].payment.status') AS status FROM market_accounts WHERE user_id=?").get(accountId);
+      assert.equal(order.status,'pending');
+      const delivered=receipt()[0];
+      assert.ok(markup(delivered.body).includes('ab:write:'+request.id));
+      await f.say(buyer,'Уточню срок отгрузки',replyTo(delivered.id));
+      assert.equal(db.prepare("SELECT ticket_id FROM market_telegram_messages WHERE text='Уточню срок отгрузки'").get().ticket_id,request.id);
+      const prompt='ab:staff-write:'+request.id;
+      await f.tap(owner,'ab:request:'+request.id);
+      const card=f.last(owner);
+      assert.ok(markup(card.body).includes(prompt));
+      const urls=card.body.reply_markup.inline_keyboard.flat().map(button=>button.url).filter(Boolean);
+      assert.ok(urls.includes('https://t.me/atlas_shopper'));
+      assert.ok(urls.some(url=>url.includes('tab=customers&customer=tg%3A'+buyer)));
+      assert.doesNotMatch(card.body.text,/Private recipient|Private street/);
+      await f.tap(owner,prompt);
+      await f.say(owner,'Уточнили сроки у магазина',replyTo(f.last(owner).id));
+      assert.ok(f.calls.some(call=>call.method==='sendMessage'&&String(call.body.chat_id)===String(buyer)&&call.body.text.includes('Уточнили сроки у магазина')));
+    });
+  }
+});
+
+test('cancelled orders cannot be approved and a detached Telegram cannot receive acceptance',async t=>{
+  const f=await fixture(t);
+  f.link(owner,email);
+  f.link(buyer,customer);
+  const batch='verified-chat-expiry-fixture';
+  const db=f.h.db.sqlite;
+  const {request,state}=placeManualOrder(f,customer,batch);
+  await confirmBuyer(f,customer,batch);
+  db.prepare('DELETE FROM market_auth_links WHERE subject=?').run('tg:'+buyer);
+  await f.tap(owner,'ab:staff-confirm-order:'+request.id);
+  assert.equal(db.prepare('SELECT failed_reason FROM market_telegram_outbox WHERE id=?').get('approved:'+request.id).failed_reason,'order-unavailable');
+  assert.equal(f.calls.some(call=>call.method==='sendMessage'&&String(call.body.chat_id)===String(buyer)&&call.body.text.includes('Подтверждена оператором')),false);
+
+  const other='email:cancelled@atlas.test';
+  const placed=placeManualOrder(f,other,'cancelled-order-fixture');
+  placed.state.orders[0].cancelled=true;
+  db.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify(placed.state),other);
+  await f.tap(owner,'ab:staff-confirm-order:'+placed.request.id);
+  assert.equal(db.prepare('SELECT operator_confirmed_at FROM market_order_requests WHERE id=?').get(placed.request.id).operator_confirmed_at,null);
+  assert.equal(state.orders[0].manualCheckout,true);
+});
 
 test('first Start selects a language, Settings changes it, and personal Telegram commands retry after a provider error',async t=>{
   let fail=true;

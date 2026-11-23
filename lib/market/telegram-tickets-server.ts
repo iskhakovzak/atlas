@@ -96,15 +96,19 @@ export async function recordCustomerMessage(user:IncomingMessage,ticketId:string
       .bind(id,user.text,at,user.attachment?user.messageId:null,ticketId,user.subject),
     db.prepare(`UPDATE market_telegram_tickets SET status='open',waiting_since=COALESCE(waiting_since,?),updated_at=MAX(updated_at,?)
       WHERE id=? AND changes()=1`).bind(at,at,ticketId),
-    enqueueTicketAlert(db,ticketId,at),
+    enqueueTicketAlert(db,ticketId,at,id),
   ]);
-  return {id,created:Boolean(inserted.meta.changes),alerted:Boolean(alert.meta.changes)};
+  return {id,created:Boolean(inserted.meta.changes),alertId:alert.meta.changes ? 'support:'+ticketId+':'+at : null};
 }
 
-function enqueueTicketAlert(db:D1Database,ticketId:string,at:number) {
+function enqueueTicketAlert(db:D1Database,ticketId:string,at:number,customerMessageId:string|null=null) {
   return db.prepare(`INSERT OR IGNORE INTO market_telegram_outbox (id,kind,subject,ticket_id,due_at,queued_at)
-    SELECT 'support:'||id||':'||waiting_since,'support',subject,id,?,? FROM market_telegram_tickets
-    WHERE id=? AND waiting_since=? AND changes()=1`).bind(at,at,ticketId,at);
+    SELECT 'support:'||id||':'||CAST(? AS INTEGER),'support',subject,id,?,? FROM market_telegram_tickets
+    WHERE id=? AND waiting_since IS NOT NULL AND changes()=1
+      AND (waiting_since=? OR (topic='order' AND ? IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM market_telegram_messages m WHERE m.ticket_id=market_telegram_tickets.id
+          AND m.author='customer' AND m.id<>? AND m.created_at>=market_telegram_tickets.waiting_since)))`)
+    .bind(at,at,at,ticketId,at,customerMessageId,customerMessageId);
 }
 
 export async function recordBotReply(ticket:Ticket,id:string,text:string) {

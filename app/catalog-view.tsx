@@ -21,6 +21,7 @@ import { searchWords } from '@/lib/market/catalog-synonyms';
 import { browserStorage, clearRecentProducts, readRecentProducts, rememberRecentProduct, itemParam, pendingFavoriteToSave, productPath, takePendingFavorite, withoutItemParam } from '@/lib/market/catalog-links';
 import { toast } from '@/lib/market/toast';
 import { focusSearchKey, publishCatalogSearch } from '@/lib/market/shell-search';
+import { recordShoppingSearch } from '@/lib/market/customer-engagement';
 import {
   activeFilterCount, applyCatalogQuery, catalogFacets, catalogItems, catalogQueryString, cartParcelStores, emptyCatalogQuery, filterId,
   paginate, parcelExtra, quickChipActive, quickChips, readCatalogQuery, relaxations, sameCatalogProduct, toggleQuickChip, withoutFilter,
@@ -166,6 +167,11 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   const storeName = storeSlug ? storeBySlug(storeSlug)?.name : undefined;
   const headerPlaceholder = storeName ? cc.searchInStore(storeName) : undefined;
   useEffect(() => { if (mode === 'catalog') publishCatalogSearch(searchOwner, { q: query.q, placeholder: headerPlaceholder, set: setSearchText }); }, [mode, searchOwner, query.q, headerPlaceholder, setSearchText]);
+  useEffect(() => {
+    if (mode !== 'catalog' || !catalogReady || !query.q.trim()) return;
+    const timer = window.setTimeout(() => recordShoppingSearch(query.q), 1600);
+    return () => window.clearTimeout(timer);
+  }, [mode, catalogReady, query.q]);
   const allowance = ready ? catalogAllowance(state, pricing.fx) : null;
   const dutyLimitUsd = allowance?.remainingUsd ?? courierAllowanceUsd;
   // Everything that walks the products sits in one memo (a few thousand products, one pass per filter group): it reruns

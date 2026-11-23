@@ -37,10 +37,10 @@ export async function POST(request:Request) {
       await markTicket(data.ticket,data.subject,data.action);
       await recordAudit(user,'telegram.ticket.'+data.action,'support',data.ticket);
     } else {
-      await enqueueSupportReply(data.subject,data.text,data.key,data.ticket);
+      const job=await enqueueSupportReply(data.subject,data.text,data.key,data.ticket);
+      await flushLiveTelegram(request,[job]).catch(()=>undefined);
       await recordAudit(user,'telegram.reply','support',data.ticket);
     }
-    await flushLiveTelegram(request).catch(()=>undefined);
     return json(await telegramDialog(data.subject,data.ticket));
   } catch(error) {return failure(error,request)}
 }

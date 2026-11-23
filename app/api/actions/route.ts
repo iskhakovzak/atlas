@@ -34,6 +34,14 @@ function editorialShippingLookup(){
     return editorialShippingFor(await document,product.sourceUrl);
   };
 }
+
+function notifyCheckout(request:Request,accountId:string,batchId:string) {
+  deferBackground(
+    import('@/lib/market/telegram-commerce-server').then(({flushCheckoutTelegram})=>flushCheckoutTelegram(request,accountId,batchId)),
+    'Telegram checkout alert failed',
+  );
+}
+
 export async function POST(request:Request){try{
   sameOrigin(request);
   const user=await identity();
@@ -69,6 +77,7 @@ export async function POST(request:Request){try{
   }
   // A reply may be lost after the order was saved. A retry receives the saved state, even with the earlier revision.
   if(parsed.data.type==='checkout'&&current.state.checkoutKeys.includes(parsed.data.key)){
+    notifyCheckout(request,user.userId,parsed.data.key);
     return json({state:customerState(current.state),revision:current.revision});
   }
   if(staleRevision(payload.revision,current.revision)){const locale=requestLocale(request);return json({error:locale==='ru'?'Данные изменились. Проверьте обновлённый заказ и повторите действие.':apiErrorMessage(409,locale),state:customerState(current.state),revision:current.revision},409)}
@@ -112,12 +121,12 @@ export async function POST(request:Request){try{
   const placedBatch=action.type==='checkout'&&!refusal&&promo?next.orders.filter(order=>order.batchId===action.key&&order.promo):[];
   const use=placedBatch.length&&promo&&action.type==='checkout'?{rule:promo,userId:user.userId,batchId:action.key,orderIds:placedBatch.map(order=>order.id),discount:placedBatch.reduce((sum,order)=>sum+(order.quote.promoDiscount??0),0)}:null;
   await persist(user.userId,next,current.revision,current.state,{promoUse:use});
+  if(action.type==='checkout'&&!refusal)notifyCheckout(request,user.userId,action.key);
   // A checkout with a code whose orders are now all cancelled before the purchase gives its use back, once (owner,
   // 2 November 2026). The cancel is already saved; a failed return is made good at the customer's next use of a code.
   const returning=promoReturns(current.state,next);
   if(returning.length)await returnPromoUses(database(),user.userId,returning).catch(error=>console.error('Promo use return failed',error));
   if(refusal)return json({error:serverError(requestLocale(request),refusal),errorCode:refusal,state:customerState(next),revision:current.revision+1},409);
-  if(action.type==='checkout')deferBackground(import('@/lib/market/telegram-commerce-server').then(({flushLiveTelegram})=>flushLiveTelegram(request)),'Telegram checkout alert failed');
   const event=trackedCartEvent(action.type);
   if(event)deferBackground(customerEvent(database(),user.userId,event,null,Date.now()),'Customer activity write failed');
   const addedProduct=parsed.data.type==='cart-add'?parsed.data.product:parsed.data.type==='cart-add-many'?parsed.data.items[0].product:undefined;

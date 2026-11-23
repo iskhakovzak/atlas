@@ -1,6 +1,33 @@
 .atlas-customer-modal:not([data-side]) { width: min(calc(100% - 24px), 60rem); max-width: 60rem; }
 .atlas-customer-modal .admin-card { min-width: 0; }
 .admin-customer-cart li, .admin-customer-activity li { display: grid; gap: 4px 16px; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; overflow-wrap: anywhere; }
+.admin-customer-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+.admin-customer-links a, .admin-customer-ranked a, .admin-customer-order-heading a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.admin-customer-contact, .admin-customer-insights { display: grid; gap: var(--space-3); min-width: 0; }
+.admin-customer-contact { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--r-control); }
+.admin-customer-contact h3, .admin-customer-insights h3, .admin-customer-insights h4, .admin-customer-insights p { margin: 0; }
+.admin-customer-contact-profile, .admin-customer-order-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px var(--space-3); flex-wrap: wrap; overflow-wrap: anywhere; }
+.admin-customer-contact-profile > b { min-width: 0; }
+.admin-customer-dialogs a { display: grid; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.admin-customer-confirmation { width: fit-content; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-control); font-size: var(--fs-12); }
+.admin-customer-orders li { overflow-wrap: anywhere; }
+.admin-customer-order-details, .admin-customer-measures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--space-2); margin: 0; }
+.admin-customer-order-details { padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.admin-customer-order-details dt, .admin-customer-measures dt { color: var(--text-2); font-size: var(--fs-12); }
+.admin-customer-order-details dd, .admin-customer-measures dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-customer-overview { margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--r-control); }
+.admin-customer-overview > summary { min-height: 48px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); list-style: none; cursor: pointer; }
+.admin-customer-overview > summary::-webkit-details-marker { display: none; }
+.admin-customer-overview[open] > summary > svg:last-child { transform: rotate(180deg); }
+.admin-customer-overview > .admin-customer-insights { padding: var(--space-3); border-top: 1px solid var(--line); }
+.admin-customer-insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
+.admin-customer-insight-grid > div { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
+.admin-customer-measures > div { min-width: 0; background: var(--hover); border-radius: var(--r-control); padding: var(--space-2); }
+.admin-customer-ranked li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; overflow-wrap: anywhere; }
+.admin-customer-ranked a { min-width: 0; }
+.admin-customer-ranked small { display: block; }
+.admin-customer-ranked svg { flex: none; }
+.admin-customer-insight-retry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .admin-customer-activity { max-height: 17rem; overflow-y: auto; }
 .admin-customer-activity time { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .admin-customer-delete { border-top: 1px solid var(--line); padding-top: var(--space-3); margin-top: var(--space-2); }
