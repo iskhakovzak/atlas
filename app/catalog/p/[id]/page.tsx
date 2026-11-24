@@ -32,8 +32,9 @@ const shownBrand = (product: { brand?: string; sourceUrl?: string }) => {
   const store = brandForHost(host);
   return displayBrand(product.brand, store?.name ?? host, store?.focus === 'marketplace' ? store.name : undefined) || undefined;
 };
-/** The card's "to Tashkent" sum, as the catalog grid prices it (lib/market/deals.ts), for the title and search engines. */
-const catalogSum = (found: NonNullable<Awaited<ReturnType<typeof publicCatalogProduct>>>) => dealQuote(found.product, found.pricing, [found.product]).costs?.total;
+/** Search metadata uses a total only while the catalog has a confirmed source price. */
+const catalogSum = ({product, pricing}: NonNullable<Awaited<ReturnType<typeof publicCatalogProduct>>>) =>
+  product.priceNeedsConfirmation ? undefined : dealQuote(product, pricing, [product]).costs?.total;
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [{ id }, { lang }, locale] = await Promise.all([params, searchParams, pageLocale()]);

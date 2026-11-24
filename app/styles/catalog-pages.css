@@ -625,8 +625,8 @@ html[data-theme="dark"] .store-link .store-link-field > input:not([type="checkbo
 /* While the catalog loads: the store row and the chips' room (app/catalog-view.tsx `controlsLoading`), so the grid
    below does not move when they arrive. Heights of the real rows at each width. */
 .catalog-bar-placeholder { height: 162px; }
-.catalog-bar-placeholder.is-store { height: 46px; }
-@media (min-width: 761px) { .catalog-bar-placeholder { height: 212px; } .catalog-bar-placeholder.is-store { height: 40px; } }
+.catalog-bar-placeholder.quick-only { height: 46px; }
+@media (min-width: 761px) { .catalog-bar-placeholder { height: 212px; } .catalog-bar-placeholder.quick-only { height: 40px; } }
 @media (min-width: 1024px) { .catalog-bar-placeholder { height: 164px; } }
 
 /* Small chips in the card's text (owner, 2 November 2026: on the photo they covered the product): «Топ-цена» on the

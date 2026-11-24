@@ -32,7 +32,7 @@ import { CatalogCard, CatalogSkeleton } from './catalog-card';
 import { CatalogStoreRow } from './catalog-store-row';
 import { ActiveFilters, attrLabel, clearedQuery, collectionName, FilterPanel, filterLabel, presentCategories, type Collection } from './catalog-filters';
 import { CatalogMore, CatalogPagination } from './catalog-pagination';
-import { firstPageEager, firstPageHigh } from '@/lib/market/catalog-first-page';
+import { firstPageEager, firstPageHigh, type CatalogFirstView } from '@/lib/market/catalog-first-page';
 import { LazyProductSheet, preloadProductSheet } from './product-sheet-lazy';
 import { useSheetSide } from './use-sheet-side';
 import {uzText} from '@/lib/market/uz-cyrl';
@@ -74,7 +74,7 @@ export type CatalogStore = { slug: string; count: number | null; head: ReactNode
  * The catalog, the saved-products page and a store's page. Filters, sort and page live in the URL (`?cat=shoes&size=9&page=2`),
  * so a selection can be shared and survives a reload; counts next to every option say what it shows.
  */
-export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: 'catalog' | 'favorites'; initial?: CatalogQuery; lang?: string; store?: CatalogStore; /** The server's first page (app/catalog/page.tsx), shown until the catalog arrives. */ firstPage?: CatalogItem[] | null }) {
+export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: 'catalog' | 'favorites'; initial?: CatalogQuery; lang?: string; store?: CatalogStore; /** The server's catalog cards and pager, shown until the feed arrives. */ firstPage?: CatalogFirstView | null }) {
   const { state, pricing, ready, status, act, catalogProducts, catalogReady, collections, catalogError, loadCatalog } = useMarket();
   const locale = state.communication.language as Locale;
   const cc = catalogCopy[locale], copy = dealCopy(locale);
@@ -137,7 +137,12 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     });
   };
   // Page links keep the language address (`?lang=en`, the hreflang version); the server passes it so both renders agree.
-  const pageHref = (page: number) => catalogQueryString({ ...query, page }, language ? new URLSearchParams({ lang: language }) : undefined) || '?';
+  const pageHref = (page: number) => {
+    const params = new URLSearchParams(catalogQueryString({ ...query, page }));
+    if (language) params.set('lang', language);
+    const path = store ? storePath(store.slug) : mode === 'favorites' ? '/favorites' : '/catalog';
+    return params.size ? `${path}?${params}` : path;
+  };
 
   const items = useMemo(() => catalogItems(catalogProducts, pricing), [catalogProducts, pricing]);
   // `?item=<id>` (a product row of a store card) opens that product's sheet once the catalog is in; the sheet drops it on close.
@@ -198,10 +203,10 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   // reload or a shared link shows the same products. Computers keep page numbers and the page size.
   const phone = side === 'bottom';
   const visible = phone ? list.slice(0, paged.end) : paged.items;
-  // Until the catalog arrives the grid shows the server's first page (the same cards, in the same order): the full ones
-  // take their place by key, so nothing moves and no photo loads twice. A tap before that opens the product's own page.
-  const serverCards = !catalogReady && firstPage?.length ? firstPage : null;
+  // Keep the server cards and pager until the feed arrives. Full cards take their place by product id.
+  const serverCards = !catalogReady ? firstPage?.items ?? null : null;
   const gridItems = serverCards ?? visible;
+  const pager = catalogReady ? { ...paged, total: list.length } : firstPage?.range;
   // A phone opened at `?page=N` (a reload, a shared link) shows pages 1..N once it knows it is a phone: it scrolls once to
   // the first product of page N, so the reader lands where the address points, not at the top of the longer list. After
   // "Показать ещё" the focus moves to the first product added (the button it was on has moved below the new cards).
@@ -303,7 +308,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     </div>}
     {showControls && <section className="catalog-bar" aria-label={cc.filtersTitle}>
       {/* The stores as round logos: the «Магазин» filter in one tap (a store's own page is already one store). */}
-      {controlsLoading && <div className={'catalog-bar-placeholder' + (store ? ' is-store' : '')} aria-hidden="true" />}
+      {controlsLoading && <div className={'catalog-bar-placeholder' + (store || firstPage?.singleStore ? ' quick-only' : '')} aria-hidden="true" />}
       {mode === 'catalog' && !store && !controlsLoading && <CatalogStoreRow stores={facets.stores} query={query} setQuery={setQuery} cc={cc} locale={locale} />}
       {/* One row of common filters: scrolls sideways on a phone, wraps on a wide screen. */}
       {chips.length > 0 && <div {...chipsRow} className="catalog-categories catalog-quick" role="group" aria-label={cc.quickLabel}>
@@ -329,7 +334,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
           {gridItems.map((item, index) => <CatalogCard key={item.product.id} item={item} locale={locale} lang={language} select={select}
             saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)}
             signals={serverCards ? [] : signalsOf(item)} inCart={!serverCards && inCart(item.product)} speed={serverCards ? catalogDeliverySpeed : speed}
-            priority={paged.page === 1 && index < firstPageEager ? (index < firstPageHigh ? 'high' : 'eager') : undefined} />)}
+            priority={(pager?.page ?? paged.page) === 1 && index < firstPageEager ? (index < firstPageHigh ? 'high' : 'eager') : undefined} />)}
         </div> : <EmptyResult mode={mode} empty={!pool.length} query={query} setQuery={setQuery} cc={cc} copy={copy} options={options} collections={collections} locale={locale} />}
         {suggest.length > 0 && <section className="favorites-suggest" aria-labelledby="favorites-suggest-title">
           <div className="favorites-suggest-head"><h2 id="favorites-suggest-title">{copy.suggestTitle}</h2><Link className="text-link" href="/catalog?sale=1">{copy.suggestAll}<ArrowRight size={16} aria-hidden="true" /></Link></div>
@@ -338,9 +343,9 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
               saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)} speed={speed} />)}
           </div>
         </section>}
-        {catalogReady && visible.length > 0 && (phone
+        {pager && gridItems.length > 0 && (phone && catalogReady
           ? <CatalogMore shown={visible.length} total={list.length} per={query.per} href={pageHref(paged.page + 1)} onMore={() => { focusFrom.current = visible.length; setQueryState({ ...query, page: paged.page + 1 }); }} cc={cc} />
-          : <CatalogPagination page={paged.page} pages={paged.pages} start={paged.start} end={paged.end} total={list.length} per={query.per} href={pageHref} onPage={setPage} onPer={(per) => setQuery({ ...query, per })} cc={cc} />)}
+          : <CatalogPagination page={pager.page} pages={pager.pages} start={pager.start} end={pager.end} total={pager.total} per={query.per} href={pageHref} onPage={catalogReady ? setPage : undefined} onPer={catalogReady ? (per) => setQuery({ ...query, per }) : undefined} cc={cc} />)}
         {visible.length > 0 && <p className="finds-price-note">{copy.priceNote}</p>}
         {status === 'guest' && mode === 'catalog' && <p className="finds-signin"><Link href={'/login?return_to=' + encodeURIComponent(storeSlug ? storePath(storeSlug) : '/catalog')}><Heart size={16} />{copy.signin}</Link></p>}
         {mode === 'catalog' && !store && catalogReady && <section className="catalog-end">

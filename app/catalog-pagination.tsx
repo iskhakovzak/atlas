@@ -13,11 +13,11 @@ type Copy = (typeof catalogCopy)['ru'];
  */
 export function CatalogPagination({ page, pages, start, end, total, per, href, onPage, onPer, cc }: {
   page: number; pages: number; start: number; end: number; total: number; per: number;
-  href: (page: number) => string; onPage: (page: number) => void; onPer: (per: number) => void; cc: Copy;
+  href: (page: number) => string; onPage?: (page: number) => void; onPer?: (per: number) => void; cc: Copy;
 }) {
   if (!total) return null;
   const go = (target: number) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (!onPage || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     onPage(target);
   };
@@ -35,7 +35,7 @@ export function CatalogPagination({ page, pages, start, end, total, per, href, o
     </ul>}
     {total > perPageOptions[0] && <div className="catalog-per" role="group" aria-label={cc.perPage}>
       <span aria-hidden="true">{cc.perPage}:</span>
-      {perPageOptions.map((option) => <button type="button" key={option} aria-pressed={option === per} onClick={() => onPer(option)}>{option}</button>)}
+      {perPageOptions.map((option) => <button type="button" key={option} disabled={!onPer} aria-pressed={option === per} onClick={() => onPer?.(option)}>{option}</button>)}
     </div>}
   </nav>;
 }

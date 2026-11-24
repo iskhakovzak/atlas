@@ -1,4 +1,4 @@
-import { applyCatalogQuery, catalogItems, paginate, type CatalogItem, type CatalogQuery } from './catalog-query.ts';
+import { applyCatalogQuery, catalogItems, paginate, storeHost, type CatalogItem, type CatalogQuery } from './catalog-query.ts';
 import { catalogCopy } from './catalog-copy.ts';
 import { searchWords } from './catalog-synonyms.ts';
 import { courierAllowanceUsd } from './customs.ts';
@@ -6,6 +6,7 @@ import type { CatalogCollection } from './catalog-editor.ts';
 import type { MerchantFind } from './catalog.ts';
 import type { Pricing } from './domain.ts';
 import type { Locale } from './i18n.ts';
+import { storeSlugOfHost } from './store-pages.ts';
 
 /**
  * The first page of /catalog in the server HTML (owner, 2 November 2026): the 24 cards a guest sees first — name, brand,
@@ -20,6 +21,16 @@ import type { Locale } from './i18n.ts';
 export const firstPageEager = 4;
 /** Of those, the ones asked first (the first row on a phone, two columns). */
 export const firstPageHigh = 2;
+
+export type CatalogPageRange = { page: number; pages: number; start: number; end: number; total: number };
+export type CatalogFirstView = { items: CatalogItem[] | null; singleStore: boolean; range?: CatalogPageRange };
+
+/** A row with fewer than two merchant brands is hidden by CatalogStoreRow. */
+export function catalogHasOneStore(products: readonly MerchantFind[]): boolean {
+  const hosts = new Set(products.map(storeHost));
+  const stores = new Set([...hosts].map(host => storeSlugOfHost(host) || host));
+  return stores.size === 1;
+}
 
 /** What CatalogCard reads from an item, nothing else: the card is replaced by the full one when the catalog arrives. */
 export function slimCatalogItem(item: CatalogItem): CatalogItem {
@@ -45,13 +56,14 @@ export function slimCatalogItem(item: CatalogItem): CatalogItem {
   };
 }
 
-/**
- * The first page as a guest's browser orders it for this address (`?cat=…&sort=…`): page 1 only (a phone opened at
- * `?page=3` shows pages 1–3 and keeps its skeleton until the catalog arrives). Null when there is nothing to show.
- */
-export function catalogFirstPage(products: MerchantFind[], collections: Array<CatalogCollection & { productIds: string[] }>, pricing: Pricing, query: CatalogQuery, locale: Locale): CatalogItem[] | null {
-  if (query.page !== 1 || !products.length) return null;
+/** The requested slice in the same order as a guest's browser, with the range for links in the server HTML. */
+export function catalogPage(products: MerchantFind[], collections: Array<CatalogCollection & { productIds: string[] }>, pricing: Pricing, query: CatalogQuery, locale: Locale) {
   const context = { dutyLimitUsd: courierAllowanceUsd, collections, words: (item: CatalogItem) => [catalogCopy[locale].categories[item.product.category] ?? '', searchWords(item, locale)].join(' ') };
-  const items = paginate(applyCatalogQuery(catalogItems(products, pricing), query, context), 1, query.per).items;
-  return items.length ? items.map(slimCatalogItem) : null;
+  const list=applyCatalogQuery(catalogItems(products,pricing),query,context);
+  const {items,...range}=paginate(list,query.page,query.per);
+  return {items:items.length?items.map(slimCatalogItem):null,range:{...range,total:list.length}};
+}
+
+export function catalogFirstPage(products: MerchantFind[], collections: Array<CatalogCollection & { productIds: string[] }>, pricing: Pricing, query: CatalogQuery, locale: Locale): CatalogItem[] | null {
+  return query.page===1 ? catalogPage(products,collections,pricing,query,locale).items : null;
 }

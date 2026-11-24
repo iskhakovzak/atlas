@@ -104,8 +104,8 @@ const rootText: Record<Locale, { title: string; description: string; social: str
  * (middleware.ts). Titles always match the language of the page text. Built by lib/seo/metadata.ts, which the
  * redesigned pages (/catalog/p/[id], /stores/[slug], /delivery) use too.
  */
-export function publicMetadata(page: PublicPage, lang: string | undefined, fallback: Locale = 'uz'): Metadata {
-  return pageMetadata({ path: paths[page], lang, fallback, text: (locale) => pageText[page][locale], languages: pageLanguages[page] });
+export function publicMetadata(page: PublicPage, lang: string | undefined, fallback: Locale = 'uz', path = paths[page]): Metadata {
+  return pageMetadata({ path, lang, fallback, text: (locale) => pageText[page][locale], languages: pageLanguages[page] });
 }
 
 const productText: Record<Locale, (title: string, sum?: string) => string> = /*@__PURE__*/withCyrillic({
