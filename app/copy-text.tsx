@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/market/i18n";
 import {withCyrillic} from '@/lib/market/uz-cyrl';
 
 /** What the button copies: the label says it, so a tracking number is not announced as the order number. */
-export type CopyWhat = "order" | "tracking" | "address" | "link" | "sku";
+export type CopyWhat = "order" | "tracking" | "address" | "link" | "sku" | "telegramUsername" | "telegramId";
 
 const copyLabels: Record<Locale, Record<CopyWhat, { copy: string; copied: string; failed: string }>> = /*@__PURE__*/withCyrillic({
   ru: {
@@ -15,6 +15,8 @@ const copyLabels: Record<Locale, Record<CopyWhat, { copy: string; copied: string
     address: { copy: "Скопировать получателя и адрес", copied: "Получатель и адрес скопированы", failed: "Не удалось скопировать адрес" },
     link: { copy: "Скопировать ссылку на товар", copied: "Ссылка скопирована", failed: "Не удалось скопировать ссылку" },
     sku: { copy: "Скопировать артикул магазина", copied: "Артикул скопирован", failed: "Не удалось скопировать артикул" },
+    telegramUsername: { copy: "Скопировать ник Telegram", copied: "Ник Telegram скопирован", failed: "Выделите и скопируйте ник вручную" },
+    telegramId: { copy: "Скопировать Telegram ID", copied: "Telegram ID скопирован", failed: "Выделите и скопируйте Telegram ID вручную" },
   },
   uz: {
     order: { copy: "Buyurtma raqamini nusxalash", copied: "Buyurtma raqami nusxalandi", failed: "Raqamni nusxalab bo‘lmadi" },
@@ -22,6 +24,8 @@ const copyLabels: Record<Locale, Record<CopyWhat, { copy: string; copied: string
     address: { copy: "Qabul qiluvchi va manzilni nusxalash", copied: "Qabul qiluvchi va manzil nusxalandi", failed: "Manzilni nusxalab bo‘lmadi" },
     link: { copy: "Tovar havolasini nusxalash", copied: "Havola nusxalandi", failed: "Havolani nusxalab bo‘lmadi" },
     sku: { copy: "Do‘kon artikulini nusxalash", copied: "Artikul nusxalandi", failed: "Artikulni nusxalab bo‘lmadi" },
+    telegramUsername: { copy: "Telegram nomini nusxalash", copied: "Telegram nomi nusxalandi", failed: "Telegram nomini belgilab nusxalang" },
+    telegramId: { copy: "Telegram ID raqamini nusxalash", copied: "Telegram ID raqami nusxalandi", failed: "Telegram ID raqamini belgilab nusxalang" },
   },
   en: {
     order: { copy: "Copy order number", copied: "Order number copied", failed: "Could not copy order number" },
@@ -29,6 +33,8 @@ const copyLabels: Record<Locale, Record<CopyWhat, { copy: string; copied: string
     address: { copy: "Copy recipient and address", copied: "Recipient and address copied", failed: "Could not copy the address" },
     link: { copy: "Copy product link", copied: "Link copied", failed: "Could not copy the link" },
     sku: { copy: "Copy store SKU", copied: "SKU copied", failed: "Could not copy the SKU" },
+    telegramUsername: { copy: "Copy Telegram username", copied: "Telegram username copied", failed: "Select and copy the Telegram username manually" },
+    telegramId: { copy: "Copy Telegram ID", copied: "Telegram ID copied", failed: "Select and copy the Telegram ID manually" },
   },
 });
 

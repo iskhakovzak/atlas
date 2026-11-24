@@ -8,6 +8,11 @@
 .admin-customer-contact h3, .admin-customer-insights h3, .admin-customer-insights h4, .admin-customer-insights p { margin: 0; }
 .admin-customer-contact-profile, .admin-customer-order-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px var(--space-3); flex-wrap: wrap; overflow-wrap: anywhere; }
 .admin-customer-contact-profile > b { min-width: 0; }
+.admin-telegram-contact { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); min-width: 0; }
+.admin-telegram-contact-value { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.admin-telegram-contact .admin-telegram-contact-value a, .admin-support-customer { text-decoration: underline; text-underline-offset: 3px; }
+.admin-telegram-contact .admin-telegram-contact-value a { -webkit-user-select: text; user-select: text; }
+.admin-telegram-contact-value .copy-text-btn { flex: none; min-width: 44px; min-height: 44px; }
 .admin-customer-dialogs a { display: grid; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 .admin-customer-confirmation { width: fit-content; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-control); font-size: var(--fs-12); }
 .admin-customer-orders li { overflow-wrap: anywhere; }

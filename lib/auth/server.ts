@@ -13,6 +13,7 @@ import {limitName,maskContact,recordAbuse,watchedLimit,type AbuseEvent} from './
 import {TG_ANIMATION_SETTING,TG_BOT_SETTING,TG_CHALLENGE_KINDS,TG_WELCOME_ANIMATION,TG_LOGIN_COOKIE,TG_LOGIN_TTL_MS,botCommands,botLinks,consentSubject,botText,classifyBotFailure,parseBotUpdate,telegramPublicCommandMenus,validStartToken,type BotFailure,type BotLanguage,type TgChallengeKind} from './telegram-bot';
 import {markTelegramMenuLanguage,telegramMenuNeedsSync,telegramPreference} from './telegram-preferences';
 import {rememberTelegramContact} from './telegram-contact';
+import {insertAccountIfMissing} from '@/lib/market/account-record';
 
 // AuthError lives in core.ts (no parameter properties there, so tests load it); routes keep importing it from here.
 export {AuthError};
@@ -100,9 +101,12 @@ async function resolveAccount(user:AuthUser):Promise<AuthUser>{
 }
 
 export async function createSession(signedIn:AuthUser){
- const user=await resolveAccount(signedIn),token=randomToken(32),now=Date.now();
- await db().prepare('INSERT INTO market_auth_sessions (id,user_id,method,email,display_name,contact,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)')
-  .bind(await sha256Hex(token),user.userId,user.method,user.email||null,user.displayName,user.contact,now,now+SESSION_TTL_MS).run();
+ const user=await resolveAccount(signedIn),token=randomToken(32),now=Date.now(),database=db();
+ await database.batch([
+  insertAccountIfMissing(database,user,now),
+  database.prepare('INSERT INTO market_auth_sessions (id,user_id,method,email,display_name,contact,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)')
+   .bind(await sha256Hex(token),user.userId,user.method,user.email||null,user.displayName,user.contact,now,now+SESSION_TTL_MS),
+ ]);
  waitUntil(import('@/lib/market/customer-activity').then(({customerEvent})=>customerEvent(db(),user.userId,'sign-in',user.method,now)).catch(()=>undefined));
  return cookie(SESSION_COOKIE,token,SESSION_TTL_MS/1000);
 }

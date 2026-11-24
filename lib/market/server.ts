@@ -1,6 +1,6 @@
 import {env,waitUntil} from 'cloudflare:workers';
 import {currentUser} from '@/lib/auth/server';
-import {blank,parseState,pricingSchema,tariff,upgradePricing,type Pricing,type State} from './domain';
+import {parseState,pricingSchema,tariff,upgradePricing,type Pricing,type State} from './domain';
 import {defaultPolicy,policySchema,type Policy} from './policy';
 import {bankRatesUrl,cbuUsdUrl,fxRefreshDue,parseBankSellRate,parseCbuRate,withCbuRate} from './fx';
 import {foreignOrderIds,writeProjection} from './projection';
@@ -9,6 +9,7 @@ import {translateDomainError} from './domain-errors.ts';
 import {hasNewNotice,shouldNotifyTelegram} from './telegram-state';
 import {emailVerifiedSignIn,hasPermission,resolveAccess,type Permission,type StaffAccess,type StaffRole,type StaffStatus} from './access';
 import {commitPromoAccount,type PromoUse} from './promo-store';
+import {insertAccountIfMissing} from './account-record';
 export type {Permission,StaffAccess,StaffRole,StaffStatus};
 export function database(){if(!env.DB)throw Error('Серверное хранилище пока недоступно.');return env.DB}
 export function deferBackground(task:Promise<unknown>,label:string){waitUntil(task.catch(error=>console.error(label,error)))}
@@ -48,7 +49,7 @@ export async function account(user:{userId:string;platformUserId?:string|null;di
  if(!row){
   const now=Date.now(),writes=[];
   if(user.platformUserId&&user.platformUserId!==user.userId)writes.push(db.prepare('INSERT OR IGNORE INTO market_accounts (user_id,name,state,revision,created_at,updated_at) SELECT ?,name,state,revision,created_at,updated_at FROM market_accounts WHERE user_id=?').bind(user.userId,user.platformUserId));
-  writes.push(db.prepare('INSERT OR IGNORE INTO market_accounts (user_id,name,state,revision,created_at,updated_at) VALUES (?,?,?,0,?,?)').bind(user.userId,user.displayName,JSON.stringify(blank()),now,now));
+  writes.push(insertAccountIfMissing(db,user,now));
   await db.batch(writes);
   row=await select();
  }

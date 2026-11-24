@@ -27,9 +27,11 @@ import {AdminRules} from "./admin-rules";
 import {AdminSystem} from "./admin-system";
 import {AdminInvestor} from "./admin-investor";
 import {PricingSummary} from "./admin-pricing-summary";
-import {money,roleLabelsFor,type AdminData,type CustomerStatus} from "./admin-shared";
+import {getOperations,money,roleLabelsFor,type AdminData,type CustomerStatus} from "./admin-shared";
 import {intlLocale,pickLocale} from '@/lib/market/uz-cyrl';
 import {agoLocalized} from '@/lib/market/relative-time';
+import {operatorCustomerPath} from '@/lib/market/operator-links';
+import Link from '@/components/site-link';
 
 type Tab=AdminTabId;
 const tabIcons:Record<Tab,typeof BarChart3>={overview:BarChart3,catalog:Package,content:FileText,customers:UsersRound,support:MessageSquare,finance:WalletCards,investor:TrendingUp,pricing:Percent,promo:Tag,staff:ShieldCheck,rules:Settings2,system:Database,audit:History};
@@ -52,6 +54,8 @@ export function AdminView(){
  const accessKey=(access.operator?'admin|':'')+access.permissions.join('|');
  const tabs=adminTabIds.map((id,index)=>({id,label:c.tabs[index]})).filter(item=>{const required=adminTabPermissions[item.id];return !required||can(required)});
  const activeTab:Tab=tabs.some(item=>item.id===tab)?tab:'overview';
+ const canOpenCustomers=can('customers.manage'),hasData=data!==null;
+ const customerCardLabel=pickLocale({ru:'Карточка клиента',uz:'Mijoz kartasi',en:'Customer card'},lang);
  const roleLabels=roleLabelsFor(lang),roleBadge=user?.operator?roleLabels.admin:user?.role&&(staffRoles as readonly string[]).includes(user.role)?roleLabels[user.role as keyof typeof roleLabels]:c.yourRole;
  const load=useCallback(async()=>{if(!staffAccess)return;setLoadError("");try{const response=await fetch('/api/operations',{cache:'no-store'});const next=await response.json() as AdminData&{error?:string};const parsedPricing=pricingSchema.safeParse(next.pricing),parsedPolicy=policySchema.safeParse(next.policy);if(!response.ok||!next.accounts||!next.staff||!next.audit||!next.health||!next.customerStatuses||!next.errors||!parsedPricing.success||!parsedPolicy.success)throw Error(next.error??shell.loadFailed);setData({...next,pricing:parsedPricing.data,policy:parsedPolicy.data})}catch(error){setData(null);setLoadError((error as Error).message)}// eslint-disable-next-line react-hooks/exhaustive-deps
  },[staffAccess,accessKey]);
@@ -60,11 +64,37 @@ export function AdminView(){
  if(search!==seenSearch){setSeenSearch(search);setTab(tabFromSearch(search?`?${search}`:''));setCustomerParam(searchParams.get('customer')??undefined)}
  const selectTab=(next:Tab)=>{if(next===tab)return;if(tab==='pricing'&&pricingDirty&&!window.confirm(c.unsavedPricing))return;setPricingDirty(false);setTab(next);setCustomerParam(undefined);window.history.replaceState(window.history.state,'',window.location.pathname+searchWithTab(window.location.search,next))};
  useEffect(()=>{queueMicrotask(()=>void load())},[load]);
+ useEffect(()=>{
+  if(!hasData||!canOpenCustomers||busy||(activeTab!=='customers'&&activeTab!=='support'))return;
+  const controller=new AbortController();
+  let loading=false;
+  async function refreshCustomers(){
+   if(loading||document.visibilityState!=='visible')return;
+   loading=true;
+   try{
+    const next=await getOperations<Pick<AdminData,'accounts'|'customerStatuses'>>('customers=list',controller.signal);
+    if(!controller.signal.aborted&&Array.isArray(next.accounts)&&next.customerStatuses){
+     setData(current=>current?{...current,accounts:next.accounts,customerStatuses:next.customerStatuses}:current);
+    }
+   }catch{/* Keep the current list until the next refresh. */}
+   finally{loading=false}
+  }
+  void refreshCustomers();
+  const timer=window.setInterval(refreshCustomers,15_000);
+  document.addEventListener('visibilitychange',refreshCustomers);
+  window.addEventListener('focus',refreshCustomers);
+  return ()=>{
+   controller.abort();
+   window.clearInterval(timer);
+   document.removeEventListener('visibilitychange',refreshCustomers);
+   window.removeEventListener('focus',refreshCustomers);
+  };
+ },[activeTab,busy,canOpenCustomers,hasData]);
  const openTickets=useMemo(()=>(data?.accounts??[]).reduce((sum,account)=>sum+account.state.supportTickets.filter(ticket=>ticket.status==='open').length,0),[data]);
  const counters:Partial<Record<Tab,number>>={overview:data?.dashboard?.attentionTotal??0,support:openTickets,staff:data?.staff.filter(member=>member.status==='invited').length??0};
  const finance=useMemo(()=>{const orders=(data?.accounts??[]).flatMap(account=>account.state.orders),now=new Date(),monthStart=new Date(now.getFullYear(),now.getMonth(),1).getTime(),filtered=financePeriod==='month'?orders.filter(order=>order.quote.createdAt>=monthStart):orders;return summarizeSavedQuotes(filtered)},[data,financePeriod]);
  const customerStatus=useCallback(async(accountId:string,status:CustomerStatus)=>{setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'customer-status',accountId,status})});const next=await response.json() as {audit?:AdminData['audit'];error?:string};if(!response.ok)throw Error(next.error??shell.statusFailed);setData(current=>current?{...current,customerStatuses:{...current.customerStatuses,[accountId]:status},audit:next.audit??current.audit}:current);toast.success(shell.statusSaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}},[shell.statusFailed,shell.statusSaved]);
- async function reply(account:{id:string;revision:number},ticketId:string,text:string){if(!text.trim())return;setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'action',accountId:account.id,revision:account.revision,action:{type:'support-reply',id:ticketId,text:text.trim()}})});const next=await response.json() as {error?:string};if(!response.ok)throw Error(next.error??shell.replyFailed);await load();setReplyTarget(null);setReplyText("");toast.success(shell.replySaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}}
+ async function reply(account:{id:string;revision:number},ticketId:string,text:string){if(!text.trim())return;setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'action',accountId:account.id,revision:data?.accounts.find(item=>item.id===account.id)?.revision??account.revision,action:{type:'support-reply',id:ticketId,text:text.trim()}})});const next=await response.json() as {error?:string};if(!response.ok)throw Error(next.error??shell.replyFailed);await load();setReplyTarget(null);setReplyText("");toast.success(shell.replySaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}}
  if(!staffAccess)return <Empty title={c.noAccessTitle} description={c.noAccessText} href="/account" label={c.cabinet}/>;
  // While the operations center loads, its box already takes a screen's height: the footer starts below the fold and does
  // not jump down when the tables arrive (layout shift 0.15–0.27 at 1440 px before, owner 2 November 2026).
@@ -84,7 +114,7 @@ export function AdminView(){
   {activeTab==='promo'&&<AdminPromo/>}
   {activeTab==='audit'&&<AdminAudit/>}
   {activeTab==='customers'&&<AdminCustomers data={data} busy={busy} canBlock={access.operator} onStatus={customerStatus} initialCustomer={customerParam} onDeleted={load}/>}
-  {activeTab==='support'&&<><AdminTelegram locale={lang} initialDialog={searchParams.get('dialog')??undefined} initialTicket={searchParams.get('ticket')??undefined} canSetup={access.operator}/><section className="surface admin-section"><div className="admin-section-head"><div><h2>{sp.title}</h2><p>{sp.intro}</p></div><span className="admin-count">{sp.open(openTickets)}</span></div><div className="audit-list support-list">{data.accounts.flatMap(account=>account.state.supportTickets.map(ticket=>({account,ticket}))).sort((a,b)=>Number(b.ticket.status==='open')-Number(a.ticket.status==='open')||b.ticket.updatedAt-a.ticket.updatedAt).map(({account,ticket})=>{const asked=ticket.replies.filter(item=>item.author==='customer').at(-1)?.text;return <article key={ticket.id} className={'is-'+ticket.status}><div><b>{ticket.subject}</b><span><span className="support-status">{sp.status[ticket.status]}</span> · {account.name} · {sp.messages(ticket.replies.length)} · {new Date(ticket.updatedAt).toLocaleDateString(intlLocale(lang))}</span>{asked&&<span className="support-preview" title={asked}>{asked}</span>}</div><button type="button" className="btn secondary" disabled={busy} onClick={()=>{setReplyTarget({account,ticketId:ticket.id,subject:ticket.subject});setReplyText("")}}>{sp.reply}</button></article>})}{!data.accounts.some(account=>account.state.supportTickets.length)&&<p className="micro">{sp.empty}</p>}</div></section></>}
+  {activeTab==='support'&&<><AdminTelegram locale={lang} initialDialog={searchParams.get('dialog')??undefined} initialTicket={searchParams.get('ticket')??undefined} canSetup={access.operator} canOpenCustomer={canOpenCustomers}/><section className="surface admin-section"><div className="admin-section-head"><div><h2>{sp.title}</h2><p>{sp.intro}</p></div><span className="admin-count">{sp.open(openTickets)}</span></div><div className="audit-list support-list">{data.accounts.flatMap(account=>account.state.supportTickets.map(ticket=>({account,ticket}))).sort((a,b)=>Number(b.ticket.status==='open')-Number(a.ticket.status==='open')||b.ticket.updatedAt-a.ticket.updatedAt).map(({account,ticket})=>{const asked=ticket.replies.filter(item=>item.author==='customer').at(-1)?.text;return <article key={ticket.id} className={'is-'+ticket.status}><div><b>{ticket.subject}</b><span><span className="support-status">{sp.status[ticket.status]}</span> · {account.name} · {sp.messages(ticket.replies.length)} · {new Date(ticket.updatedAt).toLocaleDateString(intlLocale(lang))}</span>{asked&&<span className="support-preview" title={asked}>{asked}</span>}{canOpenCustomers&&<Link className="admin-support-customer" href={operatorCustomerPath(account.id)}>{customerCardLabel}</Link>}</div><button type="button" className="btn secondary" disabled={busy} onClick={()=>{setReplyTarget({account,ticketId:ticket.id,subject:ticket.subject});setReplyText("")}}>{sp.reply}</button></article>})}{!data.accounts.some(account=>account.state.supportTickets.length)&&<p className="micro">{sp.empty}</p>}</div></section></>}
   {activeTab==='finance'&&<><AccountingView/><details className="surface admin-section admin-legacy"><summary><span>Старая сводка расчётов</span><small>по сохранённым котировкам, до бухгалтерии</small></summary><div className="admin-legacy-body"><div className="admin-section-head"><div><h2>Финансовый контроль</h2><p>Это сохранённые предварительные расчёты, а не реальные поступления. Все платёжные статусы на сайте пока симулируются.</p></div><label className="field admin-period-filter"><span>Период</span><select value={financePeriod} onChange={event=>setFinancePeriod(event.target.value as 'all'|'month')}><option value="month">Текущий месяц</option><option value="all">Всё время</option></select></label></div><section className="admin-metrics admin-finance-metrics"><article><WalletCards/><span>Сумма расчётов</span><strong>{money(finance.quoteTotal)}</strong><small>{finance.includedCount} активных заказов · отменено: {finance.cancelledCount}</small></article><article><BarChart3/><span>Сборы Atlas по смете</span><strong>{money(finance.atlasFees)}</strong><small>сервис, выкуп, конвертация, маржа и услуги</small></article><article><ClipboardList/><span>Отмечено «оплачено»</span><strong>{money(finance.paymentStates.paid.amount)}</strong><small>{finance.paymentStates.paid.count} отметок в Atlas</small></article><article><History/><span>Ожидает отметки оплаты</span><strong>{money(finance.paymentStates.pending.amount)}</strong><small>{finance.paymentStates.pending.count} симулируемых статусов</small></article></section><div className="finance-breakdown"><h3>Подробный состав расчётов</h3><div className="finance-lines">{finance.lines.map(line=><div key={line.key}><span>{line.label}</span><strong>{money(line.amount)}</strong></div>)}<div className="finance-line-total"><span>Сумма сохранённых расчётов</span><strong>{money(finance.quoteTotal)}</strong></div></div></div><div className="finance-breakdown"><h3>Состояние оплат в системе</h3><div className="finance-payment-states"><div><span>Ожидается</span><b>{finance.paymentStates.pending.count}</b><small>{money(finance.paymentStates.pending.amount)}</small></div><div><span>Отмечено оплачено</span><b>{finance.paymentStates.paid.count}</b><small>{money(finance.paymentStates.paid.amount)}</small></div><div><span>Возврат</span><b>{finance.paymentStates.refunded.count}</b><small>{money(finance.paymentStates.refunded.amount)}</small></div><div><span>Без записи</span><b>{finance.paymentStates.unrecorded.count}</b><small>нет платёжного статуса</small></div></div></div><p className="micro">Итоги исключают отменённые заказы. Статус «оплачено» здесь — отметка в Atlas и не подтверждает движение денег; для сверки реальных поступлений нужен подключённый провайдер и его отчёты.</p></div></details></>}
   {activeTab==='investor'&&<AdminInvestor/>}
   {activeTab==='system'&&<AdminSystem data={data} copy={c} onChanged={next=>setData(current=>current?{...current,...(next.health?{health:next.health}:{}),...(next.audit?{audit:next.audit}:{}),...(next.pricing?{pricing:next.pricing}:{}),...(next.adminSettings?{adminSettings:next.adminSettings}:{})}:current)}/>}

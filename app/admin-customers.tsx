@@ -2,7 +2,7 @@
 // Admin → Клиенты: search, the table, CSV export (contacts and totals only) and the customer card with operator notes.
 import {useEffect,useMemo,useState} from "react";
 import Link from "@/components/site-link";
-import {Download,ExternalLink,MessageCircle,Search,UserRound} from "lucide-react";
+import {Download,MessageCircle,Search,UserRound} from "lucide-react";
 import { toast } from "@/lib/market/toast";
 import {localizedStatuses,type Locale} from "@/lib/market/i18n";
 import {customerRow,searchCustomers,type CustomerRow} from "@/lib/market/admin-dashboard";
@@ -10,6 +10,8 @@ import {useMarket} from "@/lib/market/store";
 import {intlLocale,pickLocale,withCyrillic} from "@/lib/market/uz-cyrl";
 import {agoLocalized} from "@/lib/market/relative-time";
 import {Modal} from "./modal";
+import {CopyText} from "./copy-text";
+import {AdminTelegramContact} from "./admin-telegram-contact";
 import {customerStatusLabelsFor,dateOnly,dateTime,downloadCsv,getOperations,money,postOperations,type AdminData,type CustomerNote,type CustomerStatus} from "./admin-shared";
 import {CustomerAnalyticsOverview,CustomerProductLinks,CustomerSiteEngagement,type CustomerEngagement} from "./admin-customer-engagement";
 
@@ -70,9 +72,9 @@ const cardCopy=withCyrillic({
 });
 
 const connectionCopy=withCyrillic({
- ru:{telegram:"Telegram",provided:"Ник, указанный клиентом",openProfile:"Открыть Telegram",openDialog:"Переписка в Atlas",operatorConfirmed:"Оператор подтвердил заявку",awaitingConfirmation:"Ожидает подтверждения оператора"},
- uz:{telegram:"Telegram",provided:"Mijoz ko‘rsatgan nom",openProfile:"Telegramni ochish",openDialog:"Atlas yozishmasi",operatorConfirmed:"Operator arizani tasdiqladi",awaitingConfirmation:"Operator tasdiqlashi kutilmoqda"},
- en:{telegram:"Telegram",provided:"Customer-provided username",openProfile:"Open Telegram",openDialog:"Atlas conversation",operatorConfirmed:"Request confirmed by operator",awaitingConfirmation:"Awaiting operator confirmation"},
+ ru:{telegram:"Telegram",provided:"Ник, указанный клиентом",openDialog:"Переписка в Atlas",operatorConfirmed:"Оператор подтвердил заявку",awaitingConfirmation:"Ожидает подтверждения оператора"},
+ uz:{telegram:"Telegram",provided:"Mijoz ko‘rsatgan nom",openDialog:"Atlas yozishmasi",operatorConfirmed:"Operator arizani tasdiqladi",awaitingConfirmation:"Operator tasdiqlashi kutilmoqda"},
+ en:{telegram:"Telegram",provided:"Customer-provided username",openDialog:"Atlas conversation",operatorConfirmed:"Request confirmed by operator",awaitingConfirmation:"Awaiting operator confirmation"},
 });
 
 export function AdminCustomers({data,busy,canBlock,onStatus,initialCustomer,onDeleted}:{data:AdminData&{access?:{primaryOperator?:boolean}};busy:boolean;canBlock:boolean;onStatus:(accountId:string,status:CustomerStatus)=>Promise<void>;initialCustomer?:string;onDeleted:()=>void|Promise<void>}){
@@ -132,14 +134,15 @@ export function AdminCustomers({data,busy,canBlock,onStatus,initialCustomer,onDe
 
 function CustomerTelegram({card,locale}:{card:Card;locale:Locale}){
  const copy=connectionCopy[locale],telegram=card.telegram;
- const verifiedUrl=telegram?.url&&/^https:\/\/t\.me\/[a-z0-9_]{4,32}\/?$/i.test(telegram.url)?telegram.url:null;
  if(!telegram&&!card.telegramUsername&&!card.dialogs.length)return null;
  return <section className="admin-customer-contact" aria-labelledby="customer-telegram-heading">
   <h3 id="customer-telegram-heading"><MessageCircle size={17} aria-hidden="true"/>{copy.telegram}</h3>
   {telegram?<div className="admin-customer-contact-profile">
-   <b>{[telegram.name,telegram.username?'@'+telegram.username:(!telegram.name?telegram.subject:null)].filter(Boolean).join(' · ')}</b>
-   {verifiedUrl&&<a className="btn secondary" href={verifiedUrl} target="_blank" rel="noreferrer">{copy.openProfile}<ExternalLink size={15} aria-hidden="true"/></a>}
-  </div>:card.telegramUsername&&<p className="micro">{copy.provided} · @{card.telegramUsername}</p>}
+   {telegram.name&&<b>{telegram.name}</b>}
+   <AdminTelegramContact subject={telegram.subject} username={telegram.username} locale={locale}/>
+  </div>:card.telegramUsername&&<p className="micro admin-telegram-contact-value">
+   {copy.provided} · @{card.telegramUsername}<CopyText text={'@'+card.telegramUsername} locale={locale} what="telegramUsername"/>
+  </p>}
   {card.dialogs.length>0&&<ul className="admin-plain-list admin-customer-dialogs">
    {card.dialogs.map(dialog=><li key={dialog.subject}>
     <Link href={'/admin?tab=support&dialog='+encodeURIComponent(dialog.subject)}>{copy.openDialog}{dialog.name||dialog.username?' · '+(dialog.name||'@'+dialog.username):''}</Link>

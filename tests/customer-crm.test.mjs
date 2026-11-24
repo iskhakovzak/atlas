@@ -75,3 +75,80 @@ test('the commerce overview groups order lines by checkout and reports basket an
   assert.equal(crmMerchantItemUrl({sourceUrl:'http://127.0.0.1/private'},'x'),null);
   assert.equal(crmMerchantItemUrl({sourceUrl:'https://shop.example:444/cart'},'x'),null);
 });
+
+
+test('a completed sign-in appears in the live customer list before the buyer opens the account page',async()=>{
+  const h=routeHarness();
+  const [auth,operations]=await Promise.all([h.route('lib/auth/server.ts'),h.route('app/api/operations/route.ts')]);
+  const staff=h.signIn(owner);
+  const verified={userId:customer,email:'customer@atlas.test',method:'google',displayName:'New customer',contact:'customer@atlas.test'};
+  const cookie=(await auth.createSession(verified)).split(';',1)[0];
+  const list=(authCookie)=>h.call(operations.GET,{url:'/?customers=list',cookie:authCookie});
+  assert.equal((await list(cookie)).status,403);
+  const refreshed=await list(staff);
+  assert.equal(refreshed.headers.get('cache-control'),'no-store');
+  const {accounts}=await refreshed.json();
+  assert.equal(accounts.find(account=>account.id===customer)?.name,'New customer');
+  assert.equal((await h.call(operations.GET,{url:'/?customer='+encodeURIComponent(customer),cookie:staff})).status,200);
+  await auth.createSession({...verified,displayName:'New provider name'});
+  await h.settle();
+  assert.equal(h.db.sqlite.prepare('SELECT name FROM market_accounts WHERE user_id=?').get(customer).name,'New customer');
+});
+
+test('Telegram support finds current verified usernames and keeps guest IDs usable',async()=>{
+  const h=routeHarness();
+  const telegram=await h.route('app/api/operations/telegram/route.ts');
+  const staff=h.signIn(owner),guest='tg:123457';
+  seed(h,customer,blank());
+  const db=h.db.sqlite;
+  db.prepare("INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?,'telegram','Fixture',?)").run(buyer,customer,now);
+  const createDialog=db.prepare("INSERT INTO market_telegram_dialogs (subject,name,username,locale,updated_at) VALUES (?,?,?,'ru',?)");
+  createDialog.run(buyer,'Telegram customer','old_handle',now);
+  createDialog.run(guest,'Guest customer','',now);
+  db.prepare("UPDATE market_telegram_contacts SET username='current_handle',updated_at=? WHERE subject=?").run(now+1,buyer);
+  const read=(query)=>h.call(telegram.GET,{url:'/?'+new URLSearchParams(query),cookie:staff});
+  const linked=await (await read({dialog:buyer})).json();
+  assert.equal(linked.dialog.username,'current_handle');
+  assert.equal(linked.accountId,customer);
+  const match=await (await read({q:'@current_handle'})).json();
+  assert.equal(match.dialogs[0]?.subject,buyer);
+  const matchId=await (await read({q:'123457'})).json();
+  assert.equal(matchId.dialogs[0]?.subject,guest);
+  const unlinked=await (await read({dialog:guest})).json();
+  assert.equal(unlinked.dialog.subject,guest);
+  assert.equal(unlinked.dialog.username,'');
+  assert.equal(unlinked.accountId,null);
+});
+
+
+test('a signed-in import notice opens the canonical Atlas customer and an anonymous notice has no customer link',async t=>{
+  const h=routeHarness({ATLAS_IMPORT_MONITOR:'on',TELEGRAM_BOT_TOKEN:'fake',ATLAS_MONITOR_TELEGRAM:'112200'});
+  const sent=[];
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    assert.equal(new URL(String(url)).hostname,'api.telegram.org');
+    const payload=JSON.parse(init.body);
+    assert.equal(String(payload.chat_id),'112200');
+    sent.push(payload.text);
+    return Response.json({ok:true,result:{message_id:9200+sent.length}});
+  });
+  const importer=await h.route('app/api/import/route.ts');
+  seed(h,customer,blank());
+  const cookie=h.signIn({userId:customer,email:'customer@atlas.test',displayName:'Fixture buyer'});
+  h.db.sqlite.prepare("INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?,'telegram','Fixture',?)")
+    .run(buyer,customer,now);
+  h.db.sqlite.prepare("INSERT INTO market_telegram_contacts (subject,name,username,updated_at) VALUES (?,?,?,?)")
+    .run(buyer,'Fixture buyer','verified_buyer',now);
+
+  const attempt=async authCookie=>{
+    const response=await h.call(importer.POST,{method:'POST',cookie:authCookie,body:{url:'https://example.com/example-product'}});
+    assert.equal((await response.json()).manualEntryAvailable,true);
+    await h.settle();
+  };
+  await attempt(cookie);
+  await attempt(undefined);
+  assert.equal(sent.length,2);
+  assert.ok(sent[0].includes('https://atlasmarket.uz/admin?tab=customers&amp;customer=email%3Acustomer%40atlas.test'));
+  assert.ok(sent[0].includes('https://t.me/verified_buyer'));
+  assert.match(sent[1],/Покупатель: не вошёл в аккаунт/);
+  assert.doesNotMatch(sent[1],/tab=customers/);
+});

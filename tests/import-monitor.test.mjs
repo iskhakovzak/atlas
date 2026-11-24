@@ -48,6 +48,8 @@ test('the customer block gives every way to call back; a guest is named as one; 
   assert.match(lines, /📞 \+998901234567/);
   assert.match(lines, /✉️ aziz@example\.com/);
   assert.match(lines, /<a href="tg:\/\/user\?id=777">/);
+  assert.match(lines, /https:\/\/atlasmarket\.uz\/admin\?tab=customers&amp;customer=phone%3A%2B998901234567/);
+  assert.match(customerLines({...customer,telegramUsername:'verified_buyer'}), /https:\/\/t\.me\/verified_buyer/);
   assert.equal(customerLines(undefined), 'Покупатель: не вошёл в аккаунт');
   assert.match(customerLines({userId: 'tg:1', name: 'A'}), /Контакта нет/);
   const message = eventMessage({host: 'www.nike.com', url: 'https://nike.com/p?a=1&b=<x>', kind: 'failed', detail: 'Магазин <b>', customer});

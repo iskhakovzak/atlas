@@ -122,6 +122,7 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
   }
   if(section==='customers'){
     const [accounts,statuses]=await Promise.all([operatorAccounts(),operationalCustomers()]);
+    if(params.get('customers')==='list')return json({accounts,customerStatuses:statuses});
     const rows=accounts.map(account=>customerRow(account,statuses[account.id]??'active'));
     await recordAudit(user,'customers.export','customer',undefined,{count:rows.length});
     return csv(customersCsv(rows),`atlas-customers-${new Date().toISOString().slice(0,10)}.csv`);

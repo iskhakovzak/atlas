@@ -55,8 +55,8 @@ export async function postOperations<T>(body:Record<string,unknown>):Promise<T>{
  if(!response.ok)throw Error(next.error??'Не удалось выполнить действие.');
  return next;
 }
-export async function getOperations<T>(query:string):Promise<T>{
- const response=await fetch(`/api/operations?${query}`,{cache:'no-store',credentials:'same-origin'});
+export async function getOperations<T>(query:string,signal?:AbortSignal):Promise<T>{
+ const response=await fetch(`/api/operations?${query}`,{cache:'no-store',credentials:'same-origin',signal});
  const next=await response.json().catch(()=>({})) as T&{error?:string};
  if(!response.ok)throw Error(next.error??'Не удалось загрузить данные.');
  return next;

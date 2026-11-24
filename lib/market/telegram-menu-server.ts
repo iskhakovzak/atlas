@@ -1,3 +1,4 @@
+import {operatorCustomerPath} from './operator-links';
 import {botLang} from '../auth/telegram-bot';
 import {telegramPublicProfile} from '../auth/telegram-contact';
 import {answerTelegramCallback, copyTelegramAttachment, editTelegramScreen, sendTelegram, syncTelegramChatMenu} from '../auth/server';
@@ -12,7 +13,7 @@ import {telegramSettingsPath} from './telegram-notices';
 import {telegramCard} from './telegram-format';
 import {telegramOrderNoticeStatus} from './telegram-notices-server';
 import {
-  confirmOperatorOrder, customerOrder, customerOrders, operatorCustomerPath, orderAcceptanceJob, orderChatContact,
+  confirmOperatorOrder, customerOrder, customerOrders, orderAcceptanceJob, orderChatContact,
   telegramRequest, telegramRequests, type TelegramOrder, type TelegramRequest,
 } from './telegram-orders-server';
 import {

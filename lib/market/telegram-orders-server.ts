@@ -92,7 +92,6 @@ export async function orderChatContact(request:TelegramRequest) {
   return {subject,confirmed:Boolean(confirmed),profile};
 }
 
-export const operatorCustomerPath=(accountId:string)=>'/admin?tab=customers&customer='+encodeURIComponent(accountId);
 export const orderAcceptanceJob=(requestId:string)=>'approved:'+requestId;
 
 export function telegramRequestRecord(id:string) {

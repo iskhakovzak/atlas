@@ -7,6 +7,8 @@ import {withCyrillic,intlLocale} from '@/lib/market/uz-cyrl';
 import type {Locale} from '@/lib/market/i18n';
 import {responseTargetMs} from '@/lib/market/telegram-commerce';
 import {menuCopy, type TicketStatus, type TicketTopic} from '@/lib/market/telegram-menu';
+import {operatorCustomerPath} from '@/lib/market/operator-links';
+import {AdminTelegramContact} from './admin-telegram-contact';
 
 type Dialog={subject:string;name:string;username:string;pending_since:number|null};
 type Inbox={dialogs:Dialog[];waiting:number;ownerConnected:boolean};
@@ -20,9 +22,9 @@ const ticketCopy=withCyrillic({
 });
 
 const copy=withCyrillic({
-  ru:{title:'Диалоги Telegram',search:'Найти диалог',empty:'Диалоги появятся, когда клиенты напишут в бот.',unbound:'Привяжите свой Telegram к аккаунту администратора, чтобы получать уведомления о заявках и сообщениях.',settings:'Настройки входа',choose:'Выберите диалог',waiting:(sec:number)=>'Ждёт '+sec+' с',expired:'Целевое время ответа прошло',open:'Открыть клиента',orders:'Заявки клиента',send:'Отправить',sending:'Отправляем…',reply:'Ответ в Telegram',customer:'Клиент',operator:'Оператор',bot:'Автоответ',queued:'В очереди',failed:'Не доставлено',sent:'Доставлено',failure:'Не удалось обновить Telegram.',messages:'Сообщения',noMessages:'В этой переписке пока только заявка.',cards:'Предоплата',receipt:'При получении',cardText:'По этой заявке нужна предоплата. Перед оплатой я подтвержу итоговую сумму и передам реквизиты.',receiptText:'По этой заявке доступна оплата при получении. Я сверю итоговую сумму и напишу условия.'},
-  uz:{title:'Telegram yozishmalari',search:'Yozishmani qidirish',empty:'Mijozlar botga yozganda yozishmalar shu yerda chiqadi.',unbound:'Ariza va xabar bildirishnomalari uchun Telegramni administrator hisobiga bog‘lang.',settings:'Kirish sozlamalari',choose:'Yozishmani tanlang',waiting:(sec:number)=>sec+' soniya kutmoqda',expired:'Javob vaqti o‘tdi',open:'Mijozni ochish',orders:'Mijoz arizalari',send:'Yuborish',sending:'Yuborilmoqda…',reply:'Telegramda javob',customer:'Mijoz',operator:'Operator',bot:'Avtojavob',queued:'Navbatda',failed:'Yetkazilmadi',sent:'Yetkazildi',failure:'Telegram yangilanmadi.',messages:'Xabarlar',noMessages:'Hozircha bu yozishmada faqat ariza bor.',cards:'Oldindan to‘lov',receipt:'Qabul qilganda',cardText:'Bu ariza uchun oldindan to‘lov kerak. Jamini tekshirib, to‘lov ma’lumotlarini yuboraman.',receiptText:'Bu arizani qabul qilganda to‘lash mumkin. Jami summa va shartlarni tekshirib yozaman.'},
-  en:{title:'Telegram conversations',search:'Find a conversation',empty:'Conversations appear when customers message the bot.',unbound:'Attach your Telegram to the administrator account to receive and reply to order and support alerts.',settings:'Sign-in settings',choose:'Choose a conversation',waiting:(sec:number)=>'Waiting '+sec+'s',expired:'Response target missed',open:'Open customer',orders:'Customer requests',send:'Send',sending:'Sending…',reply:'Reply in Telegram',customer:'Customer',operator:'Operator',bot:'Automated reply',queued:'Queued',failed:'Delivery failed',sent:'Delivered',failure:'Could not refresh Telegram.',messages:'Messages',noMessages:'This conversation currently contains an order request only.',cards:'Prepayment',receipt:'Pay on delivery',cardText:'This request requires prepayment. I will verify the total and provide payment details before you pay.',receiptText:'You can pay on delivery for this request. I will confirm the total and terms.'},
+  ru:{title:'Диалоги Telegram',guest:'Гость Telegram',search:'Найти диалог',empty:'Диалоги появятся, когда клиенты напишут в бот.',unbound:'Привяжите свой Telegram к аккаунту администратора, чтобы получать уведомления о заявках и сообщениях.',settings:'Настройки входа',choose:'Выберите диалог',waiting:(sec:number)=>'Ждёт '+sec+' с',expired:'Целевое время ответа прошло',open:'Открыть клиента',orders:'Заявки клиента',send:'Отправить',sending:'Отправляем…',reply:'Ответ в Telegram',customer:'Клиент',operator:'Оператор',bot:'Автоответ',queued:'В очереди',failed:'Не доставлено',sent:'Доставлено',failure:'Не удалось обновить Telegram.',messages:'Сообщения',noMessages:'В этой переписке пока только заявка.',cards:'Предоплата',receipt:'При получении',cardText:'По этой заявке нужна предоплата. Перед оплатой я подтвержу итоговую сумму и передам реквизиты.',receiptText:'По этой заявке доступна оплата при получении. Я сверю итоговую сумму и напишу условия.'},
+  uz:{title:'Telegram yozishmalari',guest:'Telegram mehmoni',search:'Yozishmani qidirish',empty:'Mijozlar botga yozganda yozishmalar shu yerda chiqadi.',unbound:'Ariza va xabar bildirishnomalari uchun Telegramni administrator hisobiga bog‘lang.',settings:'Kirish sozlamalari',choose:'Yozishmani tanlang',waiting:(sec:number)=>sec+' soniya kutmoqda',expired:'Javob vaqti o‘tdi',open:'Mijozni ochish',orders:'Mijoz arizalari',send:'Yuborish',sending:'Yuborilmoqda…',reply:'Telegramda javob',customer:'Mijoz',operator:'Operator',bot:'Avtojavob',queued:'Navbatda',failed:'Yetkazilmadi',sent:'Yetkazildi',failure:'Telegram yangilanmadi.',messages:'Xabarlar',noMessages:'Hozircha bu yozishmada faqat ariza bor.',cards:'Oldindan to‘lov',receipt:'Qabul qilganda',cardText:'Bu ariza uchun oldindan to‘lov kerak. Jamini tekshirib, to‘lov ma’lumotlarini yuboraman.',receiptText:'Bu arizani qabul qilganda to‘lash mumkin. Jami summa va shartlarni tekshirib yozaman.'},
+  en:{title:'Telegram conversations',guest:'Telegram guest',search:'Find a conversation',empty:'Conversations appear when customers message the bot.',unbound:'Attach your Telegram to the administrator account to receive and reply to order and support alerts.',settings:'Sign-in settings',choose:'Choose a conversation',waiting:(sec:number)=>'Waiting '+sec+'s',expired:'Response target missed',open:'Open customer',orders:'Customer requests',send:'Send',sending:'Sending…',reply:'Reply in Telegram',customer:'Customer',operator:'Operator',bot:'Automated reply',queued:'Queued',failed:'Delivery failed',sent:'Delivered',failure:'Could not refresh Telegram.',messages:'Messages',noMessages:'This conversation currently contains an order request only.',cards:'Prepayment',receipt:'Pay on delivery',cardText:'This request requires prepayment. I will verify the total and provide payment details before you pay.',receiptText:'You can pay on delivery for this request. I will confirm the total and terms.'},
 });
 
 const nameOf=(dialog:Dialog)=>dialog.name||(dialog.username?'@'+dialog.username:dialog.subject);
@@ -32,7 +34,7 @@ async function readTelegram<T>(params:URLSearchParams,signal?:AbortSignal):Promi
   return response.json();
 }
 
-export function AdminTelegram({locale,initialDialog,initialTicket,canSetup}:{locale:Locale;initialDialog?:string;initialTicket?:string;canSetup:boolean}) {
+export function AdminTelegram({locale,initialDialog,initialTicket,canSetup,canOpenCustomer}:{locale:Locale;initialDialog?:string;initialTicket?:string;canSetup:boolean;canOpenCustomer:boolean}) {
   const t=copy[locale];
   const labels=ticketCopy[locale];
   const [filter,setFilter]=useState(''),[inbox,setInbox]=useState<Inbox|null>(null);
@@ -113,8 +115,10 @@ export function AdminTelegram({locale,initialDialog,initialTicket,canSetup}:{loc
       <div className="admin-telegram-thread">
         <h3 ref={heading} tabIndex={-1}>{active?nameOf(active.dialog):t.choose}</h3>
         {active&&<>
-          {(active.accountId||active.orders.length>0)&&<div className="admin-telegram-references">
-            {(active.accountId||active.orders[0]?.account_id)&&<Link href={'/admin?tab=customers&customer='+encodeURIComponent(active.accountId??active.orders[0].account_id)}>{t.open}<ArrowUpRight size={14} aria-hidden="true"/></Link>}
+          <AdminTelegramContact subject={active.dialog.subject} username={active.dialog.username} locale={locale}/>
+          {!active.accountId&&<p className="micro">{t.guest}</p>}
+          {((canOpenCustomer&&active.accountId)||active.orders.length>0)&&<div className="admin-telegram-references">
+            {canOpenCustomer&&active.accountId&&<Link href={operatorCustomerPath(active.accountId)}>{t.open}<ArrowUpRight size={14} aria-hidden="true"/></Link>}
             {active.orders.map(order=><Link key={order.order_id} href={'/operations#'+encodeURIComponent(order.order_id)} aria-label={t.orders+' '+order.order_id}>{order.order_id}</Link>)}
           </div>}
           {selected&&<div className="admin-telegram-references">

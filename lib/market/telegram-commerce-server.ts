@@ -335,12 +335,18 @@ export async function flushCheckoutTelegram(request:Request,accountId:string,bat
 }
 
 type Dialog={subject:string;name:string;username:string;locale:string;updated_at:number;pending_since:number|null};
+const dialogContacts=`SELECT d.subject,COALESCE(NULLIF(c.name,''),d.name) AS name,
+  CASE WHEN c.subject IS NULL THEN d.username ELSE COALESCE(c.username,'') END AS username,
+  d.locale,d.updated_at,d.pending_since
+  FROM market_telegram_dialogs d LEFT JOIN market_telegram_contacts c ON c.subject=d.subject`;
+
 export async function telegramInbox(query:string) {
   const db=database(), clean=query.trim().slice(0,100);
+  const subject=/^\d{1,20}$/.test(clean)?'tg:'+clean:clean;
   const [dialogRows,waiting,owner]=await Promise.all([
-    db.prepare(`SELECT subject,name,username,locale,updated_at,pending_since FROM market_telegram_dialogs
+    db.prepare(`SELECT * FROM (${dialogContacts})
       WHERE ?='' OR instr(lower(name),lower(?))>0 OR instr(lower(username),lower(?))>0 OR subject=?
-      ORDER BY pending_since IS NULL,pending_since,updated_at DESC LIMIT 120`).bind(clean,clean,clean.replace(/^@/,''),clean).all<Dialog>(),
+      ORDER BY pending_since IS NULL,pending_since,updated_at DESC LIMIT 120`).bind(clean,clean,clean.replace(/^@/,''),subject).all<Dialog>(),
     db.prepare('SELECT COUNT(*) AS count FROM market_telegram_outbox WHERE sent_at IS NULL AND failed_reason IS NULL').first<{count:number}>(),
     telegramOperatorSubject(),
   ]);
@@ -353,12 +359,20 @@ export async function telegramDialog(subject:string,ticketId:string|null=null,fo
   const tickets=await listTickets(subject,'all',0,120);
   const focused=ticketId??(focusLatest?tickets[0]?.id??null:null);
   const [dialog,messages,orders,linked,selected]=await Promise.all([
-    db.prepare('SELECT subject,name,username,locale,updated_at,pending_since FROM market_telegram_dialogs WHERE subject=?').bind(subject).first<Dialog>(),
+    db.prepare(dialogContacts+' WHERE d.subject=?').bind(subject).first<Dialog>(),
     ticketMessages(subject,focused,0,120),
     db.prepare(`SELECT r.order_id,r.account_id,r.confirmed_at,r.batch_id FROM market_order_requests r
       WHERE r.telegram_subject=? ORDER BY r.created_at DESC LIMIT 30`).bind(subject).all(),
-    db.prepare(`SELECT a.user_id AS id FROM market_accounts a WHERE a.user_id=COALESCE(
-      (SELECT user_id FROM market_auth_links WHERE subject=?),?) LIMIT 1`).bind(subject,subject).first<{id:string}>(),
+    db.prepare(`SELECT COALESCE(
+      (SELECT a.user_id FROM market_accounts a WHERE a.user_id=COALESCE(
+        (SELECT user_id FROM market_auth_links WHERE subject=?),?)),
+      (SELECT r.account_id FROM market_order_requests r JOIN market_accounts a ON a.user_id=r.account_id
+       WHERE r.telegram_subject=? AND r.confirmed_at IS NOT NULL AND r.account_id NOT LIKE 'tg:%'
+         AND r.contact_proof_at=COALESCE(json_extract(a.state,'$.launchContact.savedAt'),0)
+         AND NOT EXISTS (SELECT 1 FROM market_auth_links WHERE subject=r.telegram_subject)
+         AND NOT EXISTS (SELECT 1 FROM market_auth_links WHERE user_id=r.account_id AND subject LIKE 'tg:%')
+       ORDER BY r.confirmed_at DESC,r.id DESC LIMIT 1)
+    ) AS id`).bind(subject,subject,subject).first<{id:string|null}>(),
     focused?(tickets.find(ticket=>ticket.id===focused)??getTicket(focused,subject)):null,
   ]);
   return dialog && (!focused || selected&&selected.status!=='draft')
