@@ -1,8 +1,8 @@
-import { supportedLocale, type Locale } from '../market/i18n.ts';
+import { defaultLocale, supportedLocale, type Locale } from '../market/i18n.ts';
 
-// Language versions of public pages (1 November 2026). `/path` is the x-default, rendered in the visitor's language
-// (Uzbek for crawlers without a preference); `/path?lang=xx` is the self-canonical version in one language, rendered
-// on the server (middleware.ts). `oz` (Uzbek in Cyrillic) is internal: outside it is `uz-Cyrl`.
+// The base URL is the canonical Uzbek Latin page and the x-default fallback. Crawlers without a saved
+// preference or a language header see Uzbek there. Explicit locale URLs still select the visitor's language.
+// The internal code `oz` is published as `uz-Cyrl`.
 
 export const siteOrigin = 'https://atlasmarket.uz';
 export const siteName = 'Atlas Market';
@@ -35,9 +35,9 @@ export function localizedPath(path: string, locale: Locale): string {
   return `${base}${base.includes('?') ? '&' : '?'}lang=${locale}${hash}`;
 }
 
-/** Absolute URL of a path, or of its `?lang=xx` version. */
+/** Absolute canonical URL of a public language version. */
 export function absoluteUrl(path: string, locale?: Locale | null): string {
-  return siteOrigin + (locale ? localizedPath(path, locale) : path);
+  return siteOrigin + canonicalPath(path, locale ?? null);
 }
 
 /**
@@ -47,15 +47,15 @@ export function absoluteUrl(path: string, locale?: Locale | null): string {
 export function languageAlternates(path: string, languages: LanguageSet = 'all'): Record<string, string> {
   if (languages === 'ru') return { ru: localizedPath(path, 'ru'), 'x-default': localizedPath(path, 'ru') };
   const out: Record<string, string> = {};
-  for (const locale of seoLocales) out[hreflangCode[locale]] = localizedPath(path, locale);
+  for (const locale of seoLocales) out[hreflangCode[locale]] = canonicalPath(path, locale);
   out['x-default'] = path;
   return out;
 }
 
-/** Canonical path of a page opened with `?lang=` (or without it): self-canonical, except a Russian-only page. */
+/** The default locale shares the base URL. Russian-only documents have one canonical Russian address. */
 export function canonicalPath(path: string, requested: Locale | null, languages: LanguageSet = 'all'): string {
   if (languages === 'ru') return localizedPath(path, 'ru');
-  return requested ? localizedPath(path, requested) : path;
+  return requested && requested !== defaultLocale ? localizedPath(path, requested) : path;
 }
 
 /** Public pages whose internal links keep the page language (`?lang=`), see `withLang`. */

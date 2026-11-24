@@ -11,6 +11,7 @@ import { launchCopy } from "@/lib/market/launch-copy";
 import { telegramHelpUrl } from "@/lib/market/telegram-commerce";
 import { signInPath } from "@/lib/market/access";
 import { catalogOrderVariants, type MerchantFind } from "@/lib/market/catalog";
+import { singleCatalogColorLabel } from "@/lib/market/catalog-facets";
 import { catalogLinkSeed, catalogLinkPrice, catalogLinkWeight } from "@/lib/market/link-order-context";
 import { loadCatalogProduct } from "@/lib/market/catalog-product-client";
 import {
@@ -1262,7 +1263,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // "men"/"women" leave the shown title and join the brand line as a label (owner, 2 November 2026).
   const departmentText = (() => { const text = departmentLabel({ name, brand, facets: seed?.facets }, lang === "ru" || lang === "en" ? lang : "uz"); return lang === "oz" ? uzText(lang, text) : text; })();
   // Recased for display ("ADIDAS CRAZY LITE" → "Crazy Lite"); the stored name and the order keep the store's text.
-  const shownName = productTitle(name, brand);
+  const color = mode === "catalog" ? singleCatalogColorLabel(product?.facets, lang) : undefined;
+  const shownName = productTitle(name, brand, { color });
   const brandLine = [brandShown && brandShown !== storeName ? brandShown : "", storeName, departmentText].filter(Boolean).join(" · ");
   // The store plate before the brand line, as on the catalog card; the verified mark only for the brand's own store.
   const officialMark = sourceHost ? officialListing({ store: sourceHost, brand, sourceUrl: source || undefined, sourceVariants: variants.map((variant) => ({ ...variant, sellerId: variant.sellerId })) as Product["sourceVariants"] }, hostBrand) : undefined;

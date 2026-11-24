@@ -16,9 +16,11 @@ test('?lang versions: alternates, canonical and the Russian-only legal pages', (
   assert.equal(localizedPath('/?q=nike#faq', 'ru'), '/?q=nike&lang=ru#faq');
   assert.equal(absoluteUrl('/stores', 'en'), 'https://atlasmarket.uz/stores?lang=en');
   assert.equal(absoluteUrl('/stores'), 'https://atlasmarket.uz/stores');
-  assert.deepEqual(languageAlternates('/app'), { uz: '/app?lang=uz', 'uz-Cyrl': '/app?lang=oz', ru: '/app?lang=ru', en: '/app?lang=en', 'x-default': '/app' });
+  assert.equal(absoluteUrl('/stores', 'uz'), 'https://atlasmarket.uz/stores');
+  assert.deepEqual(languageAlternates('/app'), { uz: '/app', 'uz-Cyrl': '/app?lang=oz', ru: '/app?lang=ru', en: '/app?lang=en', 'x-default': '/app' });
   assert.deepEqual(languageAlternates('/terms', 'ru'), { ru: '/terms?lang=ru', 'x-default': '/terms?lang=ru' });
   assert.equal(canonicalPath('/support', null), '/support');
+  assert.equal(canonicalPath('/catalog?page=2', 'uz'), '/catalog?page=2');
   assert.equal(canonicalPath('/support', 'oz'), '/support?lang=oz');
   assert.equal(canonicalPath('/privacy', 'en', pageLanguageSet('/privacy')), '/privacy?lang=ru');
   assert.equal(pageLanguageSet('/customs'), 'all');
@@ -102,20 +104,27 @@ test('/customs: the dated WebPage repeats the date the page shows in every langu
 test('sitemap: one URL per language version, lastmod only where known, no changefreq or priority', () => {
   const xml = buildSitemap(publicPageEntries({ '/customs': customsPageCheckedOn }));
   const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.equal(locs.length, 8 * 5 + 3, 'eight pages in five forms (with /delivery), three Russian-only documents once');
+  assert.equal(locs.length, 8 * 4 + 3, 'eight localized pages and three Russian-only documents');
+  assert.doesNotMatch(xml, /\?lang=uz/);
+  assert.match(xml, /hreflang="uz" href="https:\/\/atlasmarket\.uz\/customs"/);
   assert.equal(new Set(locs).size, locs.length);
   assert.ok(locs.includes('https://atlasmarket.uz/legal?lang=ru'));
   assert.ok(!locs.includes('https://atlasmarket.uz/legal'));
   assert.doesNotMatch(xml, /changefreq|priority/);
-  assert.equal((xml.match(/<lastmod>2026-09-11<\/lastmod>/g) ?? []).length, 5, 'the customs page and its versions');
-  assert.equal((xml.match(/<lastmod>/g) ?? []).length, 5);
+  assert.equal((xml.match(/<lastmod>2026-09-11<\/lastmod>/g) ?? []).length, 4, 'the customs page and its versions');
+  assert.equal((xml.match(/<lastmod>/g) ?? []).length, 4);
   assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9" xmlns:xhtml="http:\/\/www.w3.org\/1999\/xhtml">/);
 });
 
 test('sitemap: products and stores get their pages, the newest date and escaped URLs', () => {
   const entries = productEntries([{ id: 'find-1', addedAt: Date.UTC(2026, 9, 1), sourceCheckedAt: Date.UTC(2026, 9, 30), confirmedAt: Date.UTC(2026, 9, 5) }, { id: 'a&b' }]);
   assert.deepEqual(entries[0], { path: '/catalog/p/find-1', lastmod: Date.UTC(2026, 9, 30) });
-  assert.deepEqual(entryUrls(entries[0]).slice(0, 2), ['https://atlasmarket.uz/catalog/p/find-1', 'https://atlasmarket.uz/catalog/p/find-1?lang=uz']);
+  assert.deepEqual(entryUrls(entries[0]), [
+    'https://atlasmarket.uz/catalog/p/find-1',
+    'https://atlasmarket.uz/catalog/p/find-1?lang=oz',
+    'https://atlasmarket.uz/catalog/p/find-1?lang=ru',
+    'https://atlasmarket.uz/catalog/p/find-1?lang=en',
+  ]);
   const xml = buildSitemap([...entries, ...storeEntries([{ slug: 'nike', lastmod: '2026-10-31' }])]);
   assert.match(xml, /<loc>https:\/\/atlasmarket.uz\/catalog\/p\/find-1\?lang=ru<\/loc>[\s\S]*?<lastmod>2026-10-30<\/lastmod>/);
   assert.match(xml, /\/catalog\/p\/a%26b/);

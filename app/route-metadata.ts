@@ -115,11 +115,11 @@ const productText: Record<Locale, (title: string, sum?: string) => string> = /*@
 });
 
 /** A catalog product page (/catalog/p/[id]): its own title, description and photo, with the shared canonical/hreflang rules. */
-export function productMetadata(product: { id: string; name: string; brand?: string; image?: string }, sum: string | undefined, lang: string | undefined, fallback: Locale = 'uz'): Metadata {
+export function productMetadata(product: { id: string; name: string; brand?: string; image?: string; color?: string }, sum: string | undefined, lang: string | undefined, fallback: Locale = 'uz'): Metadata {
   const brand = product.brand?.trim();
   // The name as the page heading shows it: no department word, the brand once, recased ("adidas women ADIDAS CRAZY
   // LITE AOP TANK Top" → "adidas Crazy Lite AOP Tank Top").
-  const name = productTitle(product.name, brand);
+  const name = productTitle(product.name, brand, { color: product.color });
   const title = brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name;
   return pageMetadata({
     path: '/catalog/p/' + encodeURIComponent(product.id),

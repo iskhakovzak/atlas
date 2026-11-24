@@ -1,10 +1,8 @@
-import { absoluteUrl, hreflangCode, languageAlternates, pageLanguageSet, publicPaths, seoLocales, siteOrigin, type LanguageSet } from './locales.ts';
+import { hreflangCode, languageAlternates, pageLanguageSet, publicPaths, seoLocales, siteOrigin, type LanguageSet } from './locales.ts';
 import { productPath, storePath } from './routes.ts';
 
-// /sitemap.xml, built on request (app/sitemap.xml/route.ts) instead of a hand-written file (1 November 2026). Every
-// listed page appears as its x-default address and its `?lang=` versions, each with the full set of xhtml:link
-// alternates; a Russian-only page appears once, as `?lang=ru`. No changefreq or priority (Google ignores both);
-// lastmod only where a real date is known.
+// List each canonical URL once with its full set of alternate links. Uzbek Latin and x-default share the base
+// URL. A Russian-only document has one URL. Add lastmod when the date of a content change is known.
 
 export type SitemapEntry = {
   /** Path without `?lang`. */
@@ -25,11 +23,11 @@ function isoDate(value: SitemapEntry['lastmod']): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString().slice(0, 10);
 }
 
-/** The addresses one entry contributes: `/path` and its four versions, or the single Russian version. */
+/** The distinct canonical language URLs in this entry's alternate links. */
 export function entryUrls(entry: SitemapEntry): string[] {
   const languages = entry.languages ?? pageLanguageSet(entry.path);
-  if (languages === 'ru') return [absoluteUrl(entry.path, 'ru')];
-  return [absoluteUrl(entry.path), ...seoLocales.map((locale) => absoluteUrl(entry.path, locale))];
+  const paths = new Set(Object.values(languageAlternates(entry.path, languages)));
+  return Array.from(paths, (path) => siteOrigin + path);
 }
 
 /** The `<urlset>` document for these entries. */

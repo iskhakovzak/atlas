@@ -6,6 +6,8 @@ import { productPath } from '../lib/market/catalog-links.ts';
 import { productLd } from '../lib/seo/structured-data.ts';
 import { productMetadata } from '../app/route-metadata.ts';
 import { productDetailCopy } from '../lib/market/product-detail-copy.ts';
+import { singleCatalogColorLabel } from '../lib/market/catalog-facets.ts';
+import { productTitle } from '../lib/market/product-name.ts';
 
 // Redesign stage 5 (1 November 2026): one product page for the catalog sheet, /catalog/p/[id] and /order-by-link.
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -42,12 +44,31 @@ test('the product page address, its metadata and its JSON-LD', () => {
   assert.equal(ld.offers.price, 649196);
   assert.equal(ld.offers.availability, undefined, 'stock is never promised');
   assert.equal(ld.aggregateRating, undefined);
-  assert.equal(productLd({ id: 'x', name: 'X', images: [] }, 'uz').offers, undefined);
+  const alias = productLd({ id: 'x', name: 'X', images: [] }, 'uz');
+  assert.equal(alias.offers, undefined);
+  assert.equal(alias.url, 'https://atlasmarket.uz/catalog/p/x');
   // Without a requested language the address is the canonical one, without ?lang; a photo is listed once.
   const plain = productLd({ id: 'find-1', name: 'Matte Lip Kit', images: ['https://cdn.example/a.jpg', 'https://cdn.example/a.jpg', 'https://cdn.example/b.jpg'], totalSoum: 1 });
   assert.equal(plain['@id'], 'https://atlasmarket.uz/catalog/p/find-1');
   assert.equal(plain.offers.url, 'https://atlasmarket.uz/catalog/p/find-1');
   assert.deepEqual(plain.image, ['https://cdn.example/a.jpg', 'https://cdn.example/b.jpg']);
+});
+
+test('single-color catalog listings have distinct visible and search titles', () => {
+  const variant = { id: 'find-red', name: 'adidas men Mexico DNA T-Shirt', brand: 'adidas' };
+  const red = { v: 1, colors: ['red'] };
+  const white = { v: 1, colors: ['white'] };
+  assert.deepEqual(['ru', 'uz', 'oz', 'en'].map((locale) => singleCatalogColorLabel(red, locale)), ['Красный', 'Qizil', 'Қизил', 'Red']);
+  assert.equal(singleCatalogColorLabel(undefined, 'en'), undefined);
+  assert.equal(singleCatalogColorLabel({ v: 1, colors: ['red', 'white'] }, 'en'), undefined);
+  const redLabel = singleCatalogColorLabel(red, 'en');
+  const whiteLabel = singleCatalogColorLabel(white, 'en');
+  assert.match(productTitle(variant.name, variant.brand, { color: redLabel }), / · Red$/);
+  assert.equal(productTitle('Red shoes', undefined, { color: redLabel }), 'Red shoes');
+  assert.match(productMetadata({ ...variant, color: redLabel }, undefined, 'en').title, / · Red$/);
+  assert.match(productMetadata({ ...variant, id: 'find-white', color: whiteLabel }, undefined, 'en').title, / · White$/);
+  assert.equal(productLd({ ...variant, color: redLabel, images: [] }, 'en').color, 'Red');
+  assert.equal(productLd({ ...variant, images: [] }, 'en').color, undefined);
 });
 
 test('the product page copy exists in every language, Uzbek "dan" after the sum', () => {

@@ -30,11 +30,6 @@ const organizationText: Record<Locale, string> = /*@__PURE__*/withCyrillic({
 });
 const homeName: Record<Locale, string> = /*@__PURE__*/withCyrillic({ uz: 'Bosh sahifa', ru: 'Главная', en: 'Home' });
 
-/** `/path` → `https://atlasmarket.uz/path?lang=xx`, the self-canonical language version of a public page. */
-export function localizedUrl(path: string, locale: Locale): string {
-  return `${siteOrigin}${path}?lang=${locale}`;
-}
-
 /** Organization and WebSite for every page; contacts and legal details appear only once the operator has published them. */
 export function siteGraph(locale: Locale, contacts: Contacts, legal?: Legal) {
   const sameAs = [
@@ -244,9 +239,9 @@ export function faqPage(items: readonly { q: string; a: string }[]) {
  * sum to Tashkent in soum. No availability, ratings or reviews: the store's stock is checked before buying, never promised.
  * The address matches the page's canonical: with `?lang=` only when the page was asked in that language.
  */
-export function productLd(product: { id: string; name: string; brand?: string; description?: string; images: string[]; category?: string; totalSoum?: number }, locale?: Locale) {
+export function productLd(product: { id: string; name: string; brand?: string; description?: string; images: string[]; category?: string; color?: string; totalSoum?: number }, locale?: Locale) {
   const path = '/catalog/p/' + encodeURIComponent(product.id);
-  const url = locale ? localizedUrl(path, locale) : siteOrigin + path;
+  const url = absoluteUrl(path, locale);
   const images = [...new Set(product.images)].slice(0, 6);
   return {
     '@context': 'https://schema.org',
@@ -257,6 +252,7 @@ export function productLd(product: { id: string; name: string; brand?: string; d
     ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
     ...(product.description ? { description: product.description.slice(0, 5000) } : {}),
     ...(product.category ? { category: product.category } : {}),
+    ...(product.color ? { color: product.color } : {}),
     ...(images.length ? { image: images } : {}),
     ...(product.totalSoum ? { offers: { '@type': 'Offer', url, price: product.totalSoum, priceCurrency: 'UZS', seller: { '@type': 'Organization', '@id': organizationId, name: siteName, url: `${siteOrigin}/` } } } : {}),
   };
