@@ -1,4 +1,4 @@
-import {isEbayStoreHost} from './stores.ts';
+import {isEbayStoreHost, isSupportedStoreHost} from './stores.ts';
 
 /**
  * Query keys that only say where a click came from (ads, mail, social, store search). They never pick a product,
@@ -85,10 +85,43 @@ export function sameMerchantRedirect(source: URL, target: URL) {
   return !locale(source) || !locale(target) || locale(source) === locale(target);
 }
 
-/** Known Adidas landing pages. Other formats may still resolve to a product. */
+// Approved stores can prefix a route with a region or a region and language (for example /us/en).
+const storefrontLocale = /^\/(?:[a-z]{2}[-_][a-z]{2}|ae|at|au|be|br|ca|ch|cn|cz|de|dk|en|es|eu|fi|fr|gb|hk|in|it|jp|kr|mx|nl|no|pl|pt|qa|ro|sa|se|sg|tr|uk|us)(?:\/(?:[a-z]{2}[-_][a-z]{2}|ar|de|en|es|fr|it|ja|ko|nl|pl|pt|tr|zh))?(?=\/|$)/;
+const homepageParam = /^(?:country|lang|language|locale|region|intl|tag|campid|mkcid|mkevt|gclsrc|cm_mmc\d*)$/i;
+
+// These are storefront routes, independent of the product formats used for catalog discovery below.
+const nonProductRoutes = new Map<string, RegExp>([
+  ['adidas.com', /^\/go\/scan(?:\/|$)/],
+  ['nike.com', /^\/w(?:\/|$)/],
+  ['walmart.com', /^\/browse(?:\/|$)/],
+  ['target.com', /^\/(?:c(?:\/|$)|s$)/],
+  ['zara.com', /-l\d+\.html$/],
+  ['hm.com', /^\/index\.html$/],
+  ['gap.com', /^\/browse\/(?:category|search)\.do$/],
+  ['bestbuy.com', /^\/site\/searchpage\.jsp$/],
+]);
+
+/** Recognize landing pages from their own routes. Product selectors in the query may make a root URL a product link. */
 export function isKnownNonProductImportUrl(url: URL) {
-  if (url.hostname.replace(/^(?:www2?|shop)\./, '') !== 'adidas.com') return false;
-  return /^(?:\/[a-z]{2}(?:[-_][a-z]{2})?(?:\/[a-z]{2})?)?(?:\/?$|\/search\/?$|\/go\/scan(?:\/|$))/i.test(url.pathname);
+  const host = url.hostname.replace(/^(?:www2?|shop)\./, '');
+  const supported = isSupportedStoreHost(url.hostname) && host !== 'ebay.us';
+  const pathname = url.pathname.toLowerCase().replace(/\/+$/, '');
+  const path = supported ? pathname.replace(storefrontLocale, '') : pathname;
+  if (!path) return [...url.searchParams.keys()].every(key => trackingParam.test(key) || homepageParam.test(key));
+  if (!supported) return false;
+
+  if (/^\/(?:search(?:-results(?:\.html)?)?|collections(?:\/[^/]+)?)$/.test(path)) return true;
+  if (isEbayStoreHost(host)) return /^\/(?:sch|str|b|deals)(?:\/|$)/.test(path);
+  if (host.startsWith('amazon.')) return /^\/(?:s|b|stores|gp\/search)(?:\/|$)|^\/gp\/browse\.html$/.test(path);
+  const family = host.endsWith('.gap.com') ? 'gap.com' : host;
+  return nonProductRoutes.get(family)?.test(path) ?? false;
+}
+
+export class ProductPageRequiredError extends Error {
+  constructor() {
+    super('Для импорта нужна прямая ссылка на карточку товара.');
+    this.name = 'ProductPageRequiredError';
+  }
 }
 
 /** Product discovery for operator collections; do not enqueue category pages. */

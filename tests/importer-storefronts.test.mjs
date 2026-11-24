@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {extractProduct} from '../lib/importer/extract.ts';
 import {fetchProduct, fetchCollectionLinks, allowedUrl, ManualEntryFallbackError} from '../lib/importer/fetch.ts';
 import {isMerchantChallengePage} from '../lib/importer/challenge.ts';
-import {isMerchantProductUrl, sameMerchantRedirect, sourceProductIds} from '../lib/importer/source-identity.ts';
+import {isKnownNonProductImportUrl, isMerchantProductUrl, sameMerchantRedirect, sourceProductIds} from '../lib/importer/source-identity.ts';
 import {linkImportStorefronts, isSupportedStoreHost} from '../lib/importer/stores.ts';
 import {applyMerchantProfile, merchantProfileForUrl} from '../lib/importer/merchant-profiles.ts';
 import {publicJsonStates} from '../lib/importer/public-state.ts';
@@ -159,6 +159,7 @@ test('all requested 33 storefronts have an exact approved host and importer prof
   for (const store of linkImportStorefronts) {
     assert.equal(allowedUrl(store.url).href,new URL(store.url).href,store.name);
     assert.ok(merchantProfileForUrl(store.url),store.name);
+    assert.ok(isKnownNonProductImportUrl(new URL(store.url)),store.name + ' storefront requires a product link');
   }
   for (const host of ['carters.com','www.carters.com','usa.tommy.com','www.ralphlauren.com','www.thenorthface.com','us.puma.com','www2.hm.com']) assert.equal(isSupportedStoreHost(host),true,host);
   for (const host of ['evil.carters.com','ca.tommy.com','us.puma.com.evil.example','www.usa.tommy.com','thenorthface.com.evil.example']) assert.equal(isSupportedStoreHost(host),false,host);

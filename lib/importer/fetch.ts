@@ -9,7 +9,7 @@ import {extractVictoriasSecret, victoriasSecretRequest} from './victoriassecret.
 import {fillUltaVariantPrices, isUltaExtraction} from './ulta.ts';
 import {isEbayStoreHost,isManualEntryStoreHost,isSupportedStoreHost,supportedStoreCount} from './stores.ts';
 import {applyMerchantProfile} from './merchant-profiles.ts';
-import {isMerchantProductUrl, sameMerchantRedirect} from './source-identity.ts';
+import {isKnownNonProductImportUrl, isMerchantProductUrl, ProductPageRequiredError, sameMerchantRedirect} from './source-identity.ts';
 import {isMerchantChallengePage} from './challenge.ts';
 import {EbayBrowseApiError, EbayListingUnavailableError, EbayManualReviewError, fetchEbayProduct, type EbayBrowseConfig} from './ebay.ts';
 import {BrightDataApiError, BrightDataPendingError, brightDataCollectionRunning, brightDataStoreNames, brightDataTarget, fetchBrightDataProduct, type BrightDataRuntime} from './brightdata.ts';
@@ -153,6 +153,7 @@ type PublicRequestOptions = {
   clientHints?: boolean;
   /** Fixed same-merchant origins that may be used during a safe redirect. */
   allowedOrigins?: string[];
+  productPage?: boolean;
 };
 export type MerchantFetch = ((input: string | URL, init?: RequestInit) => Promise<Response>) & {
   ebayBrowseConfig?: () => EbayBrowseConfig;
@@ -336,7 +337,7 @@ async function readAmazonWithSession(url: URL, signal: AbortSignal, fetcher: Mer
   return {text: html, url};
 }
 
-async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFetch = fetch) {
+async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFetch = fetch, {productPage = false} = {}) {
   const reused = await readAmazonWithSession(start, signal, fetcher).catch(error => {
     amazonSession = undefined;
     if (error instanceof ManualEntryFallbackError && error.reason === 'blocked') throw error;
@@ -355,6 +356,7 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
       try { url = allowedUrl(new URL(location, url).href); }
       catch { throw new ManualEntryFallbackError('Amazon изменил адрес страницы. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect'); }
       if (!isAmazonUsUrl(url)) throw new ManualEntryFallbackError('Amazon изменил регион. Заполните данные вручную; другой региональный адрес не открывался.',undefined,'redirect');
+      if (productPage && isKnownNonProductImportUrl(url)) throw new ProductPageRequiredError();
       continue;
     }
     if (response.status === 404 || response.status === 410) {
@@ -465,6 +467,7 @@ async function readPublic(start: URL, signal: AbortSignal, format: 'html' | 'jso
       if (format === 'html' && /^\/(?:blocked|captcha|challenge)\b/i.test(url.pathname)) throw withDiagnostic(new ManualEntryFallbackError(undefined, undefined, 'blocked'), responseDiagnostic(response, {vendor: 'redirect-wall'}));
       if (format === 'html' && !sameMerchantRedirect(start, url)) throw new ManualEntryFallbackError('Магазин изменил витрину или регион. Проверьте ссылку и заполните данные вручную; другой адрес не открывался.', undefined, 'redirect');
       if (format === 'json' && url.origin !== start.origin && !options.allowedOrigins?.includes(url.origin)) throw new ManualEntryFallbackError('Магазин изменил регион API. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect');
+      if (options.productPage && isKnownNonProductImportUrl(url)) throw new ProductPageRequiredError();
       continue;
     }
     const direct = directEgress(response);
@@ -672,7 +675,9 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
         if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
       }
     }
-    const page: {text: string; url: URL; direct?: boolean; diagnostic?: ImportDiagnostic} = isAmazonUsUrl(url) ? await readAmazonUs(url, controller.signal, fetcher) : await readPublic(url, controller.signal, 'html', {}, fetcher);
+    const page: {text: string; url: URL; direct?: boolean; diagnostic?: ImportDiagnostic} = isAmazonUsUrl(url)
+      ? await readAmazonUs(url, controller.signal, fetcher, {productPage: true})
+      : await readPublic(url, controller.signal, 'html', {productPage: true}, fetcher);
     if (/\/products\//.test(url.pathname) && !/\/products\//.test(page.url.pathname)) throw Error('Магазин убрал карточку товара. Укажите другую ссылку.');
     const challenge = detectBotChallenge(page.text);
     if (challenge) throw withDiagnostic(botChallengeError(challenge), {...page.diagnostic, vendor: challenge});
@@ -682,7 +687,7 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
     try {
       extracted = applyMerchantProfile(extractProduct(page.text, page.url.href), page.url.href);
     } catch (error) {
-      if (error instanceof ManualEntryFallbackError || error instanceof Error && error.name === 'AbortError') throw error;
+      if (error instanceof ProductPageRequiredError || error instanceof ManualEntryFallbackError || error instanceof Error && error.name === 'AbortError') throw error;
       const isEbay=/^ebay\./i.test(page.url.hostname);
       throw new ManualEntryFallbackError(isEbay
         ? 'eBay не предоставил данные объявления в доступном формате. Проверьте и подтвердите цену и вариант вручную.'
@@ -743,6 +748,7 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
     }
     return finalizeExtraction(withEgressWarning(extracted, page.direct),page.url.href);
   } catch(error) {
+    if (error instanceof ProductPageRequiredError) throw error;
     // eBay blocks or reshapes public listing responses often. Keep those links
     // in the manual-confirmation flow instead of stranding the customer on a
     // hard import error. A confirmed 404/410 is still definitive and must not

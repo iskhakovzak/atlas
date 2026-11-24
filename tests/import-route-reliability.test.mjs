@@ -350,3 +350,100 @@ test('a direct Adidas product link imports live for guests and signed-in custome
   assert.equal(merchant.mock.callCount(), 4, 'both requests reach Adidas');
   await h.settle();
 });
+
+test('store homepages, searches and category URLs ask for a direct product link', async t => {
+  const h = routeHarness(), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const merchant = t.mock.method(globalThis, 'fetch', async () => new Response('No product found', {status: 404}));
+  const urls = [
+    'https://www.nike.com/?utm_source=fixture', 'https://www.nike.com/w/mens-shoes-nik1zy7ok',
+    'https://www.amazon.co.uk/s?k=shoes', 'https://www.ebay.com/sch/i.html?_nkw=shoes',
+    'https://www.walmart.com/browse/clothing', 'https://www.target.com/s?searchTerm=shoes',
+    'https://www.zara.com/us/en/woman-shoes-l1251.html', 'https://www2.hm.com/en_us/index.html',
+    'https://shop.simon.com/collections/all', 'https://www.bestbuy.com/', 'https://example.com/',
+  ];
+
+  for (const [index, url] of urls.entries()) {
+    const result = await h.call(POST, {
+      method: 'POST', url: '/api/import', body: {url}, headers: {'cf-connecting-ip': '203.0.113.' + (10 + index)},
+    });
+    assert.equal(result.status, 422, url);
+    const data = await result.json();
+    assert.equal(data.errorKind, 'product-page-required', url);
+    assert.equal(data.manualEntryAvailable, false, url);
+    assert.equal(data.sourceUrl, new URL(url).origin + new URL(url).pathname, url);
+  }
+  assert.equal(merchant.mock.callCount(), 0);
+  await h.settle();
+});
+
+test('a short link or a same-store redirect to a collection asks for a direct product link', async t => {
+  const h = routeHarness(), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const short = 'https://a.co/d/fixture';
+  const moved = 'https://www.nike.com/t/fixture-shoes/FX9911';
+  const locations = new Map([
+    [short, 'https://www.amazon.com/s?k=fixture'],
+    [moved, 'https://www.nike.com/w/mens-shoes-nik1zy7ok'],
+  ]);
+  const merchant = t.mock.method(globalThis, 'fetch', async input => {
+    const location = locations.get(String(input));
+    return location ? new Response(null, {status: 302, headers: {location}}) : new Response('Unexpected request', {status: 404});
+  });
+
+  for (const url of locations.keys()) {
+    const result = await shopperImport(h, POST, {url});
+    assert.equal((await result.json()).errorKind, 'product-page-required', url);
+  }
+  assert.deepEqual(merchant.mock.calls.map(call => String(call.arguments[0])), [short, moved]);
+  await h.settle();
+});
+
+test('a declared collection cannot import one of its other items', async t => {
+  const h = routeHarness(), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const url = 'https://www.hoka.com/seasonal-picks?group=fixture';
+  const collection = {
+    '@type': 'CollectionPage',
+    url,
+    mainEntity: {'@type': 'ItemList', itemListElement: [
+      {'@type': 'Product', '@id': '#featured', name: 'Other shoe', offers: {'@type': 'Offer', price: 90, priceCurrency: 'USD'}},
+    ]},
+  };
+  t.mock.method(globalThis, 'fetch', async input => {
+    assert.equal(String(input), url);
+    return new Response('<script type="application/ld+json">' + JSON.stringify(collection) + '</script>', {
+      headers: {'Content-Type': 'text/html'},
+    });
+  });
+  const result = await shopperImport(h, POST, {url});
+  assert.equal(result.status, 422);
+  const data = await result.json();
+  assert.equal(data.errorKind, 'product-page-required');
+  assert.equal(data.manualEntryAvailable, false);
+  assert.equal(data.sourceUrl, 'https://www.hoka.com/seasonal-picks');
+  assert.equal(h.db.sqlite.prepare('SELECT count(*) AS count FROM market_import_cache').get().count, 0);
+  await h.settle();
+});
+
+test('a product selected through the query and an unlisted product URL keep their import paths', async t => {
+  const h = routeHarness(), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const url = 'https://www.hoka.com/?productId=314159';
+  const product = {'@type': 'Product', name: 'Fixture shoe', url, offers: {'@type': 'Offer', price: 42, priceCurrency: 'USD'}};
+  const merchant = t.mock.method(globalThis, 'fetch', async input => {
+    assert.equal(String(input), url);
+    return new Response('<script type="application/ld+json">' + JSON.stringify(product) + '</script>', {
+      headers: {'Content-Type': 'text/html'},
+    });
+  });
+  const imported = await shopperImport(h, POST, {url});
+  assert.equal(imported.status, 200);
+  assert.equal((await imported.json()).price, 42);
+
+  const manual = await shopperImport(h, POST, {url: 'https://example.com/product/fixture'});
+  assert.equal(manual.status, 422);
+  assert.equal((await manual.json()).manualEntryAvailable, true);
+  assert.equal(merchant.mock.callCount(), 1);
+  await h.settle();
+});

@@ -55,9 +55,9 @@ export function apiErrorMessage(status:number,locale:Locale):string{
 
 export function importProductPageRequired(locale:Locale):string{
   return pickLocale({
-    ru:"Ссылка ведёт на страницу магазина без карточки товара. Откройте карточку товара, скопируйте её адрес и вставьте его сюда.",
-    uz:"Havola do‘konning umumiy sahifasiga olib boradi. Kerakli tovar sahifasini oching, havolasini nusxalab, shu yerga qo‘ying.",
-    en:"This link leads to a general store page. Open the product page, copy its URL and paste it here.",
+    ru:"Нужна ссылка на конкретный товар. Откройте карточку товара в магазине, скопируйте ссылку и вставьте её сюда.",
+    uz:"Muayyan tovar havolasi kerak. Do‘konda tovar sahifasini oching, havolasini nusxalab, shu yerga qo‘ying.",
+    en:"A link to a specific product is needed. Open the product page, copy its link and paste it here.",
   }, locale);
 }
 

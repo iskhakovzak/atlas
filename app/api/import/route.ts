@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { describeImportDiagnostic, fetchProduct, isAmazonUsUrl, ManualEntryFallbackError, UnsupportedStoreError, validateManualSourceUrl } from '@/lib/importer/fetch';
 import { isBrowserStoreHost, isManualEntryStoreHost, isSupportedStoreHost } from '@/lib/importer/stores';
 import { merchantRequest } from '@/lib/importer/worker-fetch';
-import { canonicalProductUrl, isKnownNonProductImportUrl } from '@/lib/importer/source-identity';
+import { canonicalProductUrl, isKnownNonProductImportUrl, ProductPageRequiredError } from '@/lib/importer/source-identity';
 import { isConfirmedEbaySoldOut } from '@/lib/importer/ebay';
 import { desktopStoreUrl, expandShortLink, isShortLink } from '@/lib/importer/short-links';
 import { createImportFlights, freshRetryGapMs } from '@/lib/importer/import-flight';
@@ -60,6 +60,15 @@ export async function POST(request: Request) {
     const warm = Boolean(payload.data.warm);
 
     const failed = (error: unknown) => {
+      if (error instanceof ProductPageRequiredError) {
+        const page = new URL(sourceUrl);
+        return json({
+          sourceUrl: page.origin + page.pathname,
+          error: importProductPageRequired(locale),
+          errorKind: 'product-page-required',
+          manualEntryAvailable: false,
+        }, 422);
+      }
       // Walmart through Bright Data: the collection is still running. The client asks again after retryAfterMs;
       // the same snapshot is polled, never collected (and paid for) twice.
       if (error instanceof ManualEntryFallbackError && error.reason === 'pending') {
@@ -161,19 +170,11 @@ export async function POST(request: Request) {
     const page = new URL(sourceUrl);
     const host = page.hostname;
     if (isKnownNonProductImportUrl(page)) {
-      // QR and search links may carry location or tracking query parameters.
-      const landingUrl = page.origin + page.pathname;
-      if (!warm) monitorImport(request, user, {
-        host, url: landingUrl, kind: 'link', reason: 'product-page-required',
-        detail: 'Для импорта нужна прямая ссылка на карточку товара.',
-      });
+      const error = new ProductPageRequiredError();
+      const sorted = warm ? undefined : classifyImportError(error);
+      if (sorted) monitorImport(request, user, {host, url: sourceUrl, ...sorted});
       timings.lookup = performance.now() - started;
-      return timed(json({
-        sourceUrl: landingUrl,
-        error: importProductPageRequired(locale),
-        errorKind: 'product-page-required',
-        manualEntryAvailable: false,
-      }, 422));
+      return timed(failed(error));
     }
     const liveLocationRequired = isAmazonUsUrl(page);
 

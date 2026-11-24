@@ -9,7 +9,7 @@ import { priorityMerchantProfiles } from './merchant-profiles.ts';
 import { isEbayStoreHost } from './stores.ts';
 import { inferNikeFootwearSizeSystem } from '../market/nike-size-chart.ts';
 import { publicJsonStates } from './public-state.ts';
-import { sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
+import { ProductPageRequiredError, sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
 import { enrichMerchantOptions } from './merchant-options.ts';
 import { extractShopifyHtml } from './shopify.ts';
 import { safeVariantSourceUrl } from './variant-normalization.ts';
@@ -1600,6 +1600,15 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   const matchesNode = (node: Record<string, unknown>) =>
     sameListing(node.url) || sameListing(node['@id']) || offerUrls(node).some(sameListing);
   const hasListingUrl = (node: Record<string, unknown>) => Boolean(node.url || node['@id'] || offerUrls(node).some(Boolean));
+  // An ItemList can give its recommendations fragment IDs on the current page. Only a product or offer URL
+  // that identifies this page can override its explicit SearchResultsPage or CollectionPage declaration.
+  const declaresCollection = nodes.some(node => [node['@type']].flat().some(type =>
+    typeof type === 'string' && /(?:^|\/)(?:CollectionPage|SearchResultsPage)$/.test(type)) && sameListing(node.url));
+  if (declaresCollection && !/^product(?:\.|$)/i.test(meta['og:type'] ?? '') && !productNodes.some(node =>
+    [node.url, ...offerUrls(node)].some(value => typeof value === 'string' && !value.trimStart().startsWith('#') && sameListing(value)))) {
+    throw new ProductPageRequiredError();
+  }
+
   // Recommendation products can precede the actual product in JSON-LD. Keep a
   // matched parent group so its full option matrix survives the selection.
   const groupNode = productNodes.find(n => Array.isArray(n.hasVariant) && n.hasVariant.length > 0 && (matchesNode(n) || n.hasVariant.some((child: Record<string, unknown>) => child && matchesNode(child))))

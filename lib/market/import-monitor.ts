@@ -1,5 +1,6 @@
 import {telegramPublicProfile} from '../auth/telegram-contact.ts';
 import {operatorCustomerPath} from './operator-links.ts';
+import {ProductPageRequiredError} from '../importer/source-identity.ts';
 
 // Import monitor (owner, 30.10.2026): every live import that fails, and every link to a store Atlas does not
 // read, is told to the owner's Telegram at once, with the customer's name and contact so the owner can call back.
@@ -70,6 +71,7 @@ const linkProblem = /не найдена|убрал карточку|Прове�
  * failures and give undefined. `diagnostic` is describeImportDiagnostic's line (HTTP status, protection, attempts).
  */
 export function classifyImportError(error: unknown, diagnostic = ''): Pick<ImportEvent, 'kind' | 'reason' | 'detail'> | undefined {
+  if (error instanceof ProductPageRequiredError) return {kind: 'link', reason: 'product-page-required', detail: error.message};
   const value = error as {name?: string; message?: string; reason?: string} | undefined;
   const message = String(value?.message ?? error ?? '').slice(0, 300);
   if (value?.name === 'ManualEntryFallbackError') {
@@ -155,6 +157,11 @@ async function markUp(db: MonitorDb, host: string) {
 export async function recordImport(deps: MonitorDeps, event: ImportEvent) {
   const {db, send, now} = deps;
   try {
+    if (event.reason === 'product-page-required') {
+      // Search and QR URLs can contain user-entered or location parameters.
+      const page = new URL(event.url);
+      event = {...event, url: page.origin + page.pathname};
+    }
     if (event.replay) {
       if (!event.quiet && event.kind !== 'ok') await send(eventMessage(event));
       return;
