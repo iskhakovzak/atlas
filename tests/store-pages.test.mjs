@@ -52,7 +52,7 @@ test('store and delivery descriptions fit search snippets in every language', ()
     const meta = storeMetadata({ slug: 'saksfifthavenue', name: 'Saks Fifth Avenue', domain: 'saksfifthavenue.com' }, (locale) => ({ days: '5–9', products: storesCopy[locale].products(12) }), true, lang);
     assert.ok(meta.description.length <= 200, `${lang}: ${meta.description.length}`);
     const delivery = publicMetadata('delivery', lang);
-    assert.equal(delivery.alternates.canonical, '/delivery?lang=' + lang);
+    assert.equal(delivery.alternates.canonical, lang === 'uz' ? '/delivery' : '/delivery?lang=' + lang);
   }
 });
 

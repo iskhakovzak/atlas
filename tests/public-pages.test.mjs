@@ -8,7 +8,7 @@ import { buildSitemap, publicPageEntries } from '../lib/seo/sitemap.ts';
 // The pages the app stores require: privacy policy, terms, support, app landing and deletion instructions.
 const pages = ['/privacy', '/terms', '/support', '/app', '/delete-account'];
 
-test('sitemap lists every store-required page with its ?lang versions (uz, uz-Cyrl, ru, en) and an x-default', () => {
+test('sitemap lists each store-required page at its canonical language URLs', () => {
   const xml = buildSitemap(publicPageEntries());
   for (const path of pages) {
     if (path === '/privacy' || path === '/terms') {
@@ -18,7 +18,9 @@ test('sitemap lists every store-required page with its ?lang versions (uz, uz-Cy
       continue;
     }
     assert.match(xml, new RegExp(`<loc>https://atlasmarket.uz${path}</loc>`), path);
-    for (const [lang, hreflang] of [['uz', 'uz'], ['oz', 'uz-Cyrl'], ['ru', 'ru'], ['en', 'en']]) {
+    assert.match(xml, new RegExp(`hreflang="uz" href="https://atlasmarket.uz${path}"`));
+    assert.doesNotMatch(xml, new RegExp(`<loc>https://atlasmarket.uz${path}\\?lang=uz</loc>`), path);
+    for (const [lang, hreflang] of [['oz', 'uz-Cyrl'], ['ru', 'ru'], ['en', 'en']]) {
       assert.match(xml, new RegExp(`<loc>https://atlasmarket.uz${path}\\?lang=${lang}</loc>`), `${path} ${lang}`);
       assert.match(xml, new RegExp(`hreflang="${hreflang}" href="https://atlasmarket.uz${path}\\?lang=${lang}"`));
     }
