@@ -100,7 +100,7 @@ import {
 import {uzText} from '@/lib/market/uz-cyrl';
 import { optionDisplay } from '@/lib/market/variant-display';
 import { axisLabel, axisOptionState, axisValue, displayProcessorName, hideClosedFrom, pickAxis, picksOf, resolveVariant, variantAxes, withOptionAxes, type AxisPicks } from '@/lib/market/variant-axes';
-import {isUzbek,type Locale} from '@/lib/market/i18n';
+import {importProductPageRequired,isUzbek,type Locale} from '@/lib/market/i18n';
 import {requestImport} from "@/lib/market/import-client";
 import {productDetailCopy} from "@/lib/market/product-detail-copy";
 import {DetailSection, SumBreakdown, SumHero, TrustRow} from "./product-detail";
@@ -895,8 +895,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         manualStore?: boolean;
         /** The owner was told about this attempt (lib/market/import-monitor.ts); the form says so. */
         monitored?: boolean;
-        /** The link points at a missing product: the store's words are shown instead of the general note. */
-        errorKind?: 'link';
+        /** A missing listing or a known landing page that needs a different URL. */
+        errorKind?: 'link' | 'product-page-required';
         /** The store could not answer: the customer fills the form in and orders by hand, as for a store Atlas never reads. */
         orderByHand?: boolean;
         fetchedAt?: number;
@@ -904,6 +904,15 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         cached?: boolean;
       } = await response.json();
       if (seq !== loadSeq.current) return;
+      if (!response.ok && data.errorKind === 'product-page-required') {
+        setSource("");
+        setSourceCheckStatus("idle");
+        setNote("");
+        setLinkError(importProductPageRequired(lang));
+        setShowSourceForm(true);
+        reapply.current = null;
+        return;
+      }
       if (!response.ok && data.manualEntryAvailable) {
         const media = data.errorKind === 'link' ? undefined : snapshot.media;
         const partialImages=dedupeSafeImages([data.image,...(data.images??[])].filter(Boolean) as string[],link);

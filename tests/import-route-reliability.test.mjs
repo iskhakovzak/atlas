@@ -245,3 +245,108 @@ test('simultaneous imports share the store answer for an unavailable eBay listin
     {ok: false, error: unavailable},
   ]);
 });
+
+test('Adidas QR links give product-page guidance to guests and signed-in customers', async t => {
+  const h = routeHarness({
+    ATLAS_IMPORT_MONITOR: 'on',
+    ATLAS_MONITOR_TELEGRAM: '112200',
+    TELEGRAM_BOT_TOKEN: 'test-token',
+    TELEGRAM_BOT_USERNAME: 'atlas_test_bot',
+  }), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const sourceUrl = 'https://www.adidas.com/us/go/scan/default';
+  const url = sourceUrl + '?productId=FX9911&campaign=fixture&lat=0&lon=0';
+  const cookie = h.signIn({userId: 'email:adidas-shopper@example.com', email: 'adidas-shopper@example.com'});
+  const merchantRequests = [], alerts = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const requestUrl = new URL(input instanceof Request ? input.url : String(input));
+    if (requestUrl.hostname === 'api.telegram.org') {
+      assert.equal(requestUrl.pathname, '/bottest-token/sendMessage');
+      alerts.push(JSON.parse(init.body).text);
+      return Response.json({ok: true, result: {message_id: 1}});
+    }
+    merchantRequests.push(requestUrl.pathname);
+    return new Response('No product found', {status: 404});
+  });
+
+  assert.equal((await shopperImport(h, POST, {url, cacheOnly: true})).status, 204);
+  const warm = await shopperImport(h, POST, {url, warm: true});
+  assert.equal(warm.status, 422);
+  assert.equal((await warm.json()).errorKind, 'product-page-required');
+  await h.settle();
+  assert.deepEqual(alerts, []);
+
+  for (const [language, session, expected] of [
+    ['ru', undefined, /Откройте карточку товара/],
+    ['en', cookie, /Open the product page/],
+  ]) {
+    const result = await h.call(POST, {
+      method: 'POST', url: '/api/import', cookie: session, headers: {'accept-language': language}, body: {url},
+    });
+    assert.equal(result.status, 422);
+    const data = await result.json();
+    assert.equal(data.errorKind, 'product-page-required');
+    assert.equal(data.manualEntryAvailable, false);
+    assert.equal(data.sourceUrl, sourceUrl);
+    assert.match(data.error, expected);
+  }
+  await h.settle();
+
+  assert.deepEqual(merchantRequests, []);
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[0], /Покупатель: не вошёл в аккаунт/);
+  assert.match(alerts[1], /Открыть карточку клиента/);
+  for (const alert of alerts) {
+    assert.match(alert, /Ссылка не на товар/);
+    assert.match(alert, /Покупателю показана подсказка/);
+    assert.doesNotMatch(alert, /ручная форма|campaign=|lat=|lon=/);
+  }
+  const outcomes = h.db.sqlite.prepare('SELECT kind,reason,url FROM market_import_outcomes').all();
+  assert.equal(outcomes.length, 2);
+  for (const outcome of outcomes) {
+    assert.equal(outcome.kind, 'link');
+    assert.equal(outcome.reason, 'product-page-required');
+    assert.equal(outcome.url, sourceUrl);
+  }
+});
+
+test('Adidas storefront and search links ask the shopper for a direct product link', async t => {
+  const h = routeHarness(), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const merchant = t.mock.method(globalThis, 'fetch', async () => new Response('No product found', {status: 404}));
+
+  for (const url of ['https://adidas.com/', 'https://www.adidas.com/us', 'https://www.adidas.com/us/search?q=fixture']) {
+    const result = await shopperImport(h, POST, {url});
+    assert.equal(result.status, 422);
+    assert.equal((await result.json()).errorKind, 'product-page-required');
+  }
+  assert.equal(merchant.mock.callCount(), 0);
+  await h.settle();
+});
+
+test('a direct Adidas product link imports live for guests and signed-in customers', async t => {
+  const h = routeHarness(), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const cookie = h.signIn({userId: 'email:adidas-shopper@example.com', email: 'adidas-shopper@example.com'});
+  const merchant = t.mock.method(globalThis, 'fetch', async input => {
+    const endpoint = new URL(String(input));
+    assert.equal(endpoint.hostname, 'www.adidas.com');
+    if (endpoint.pathname === '/api/search/product/FX9911') {
+      return Response.json({id: 'FX9911', name: 'Fixture Adidas Shoes', category: 'Shoes', price: 65, color: 'Black', image: {src: 'https://assets.adidas.com/fixture.jpg'}});
+    }
+    assert.equal(endpoint.pathname, '/api/plp/content-engine');
+    return Response.json({raw: {itemList: {items: [{productId: 'FX9911', price: 65, orderable: 1, availableSizes: ['5', '7']}]}}});
+  });
+  const url = 'https://www.adidas.com/us/fixture-shoes/FX9911.html';
+  for (const session of [undefined, cookie]) {
+    const result = await h.call(POST, {method: 'POST', url: '/api/import', cookie: session, body: {url, fresh: true}});
+    assert.equal(result.status, 200);
+    const product = await result.json();
+    assert.equal(product.cached, false);
+    assert.equal(product.title, 'Fixture Adidas Shoes');
+    assert.equal(product.price, 65);
+    assert.deepEqual(product.variants.map(variant => variant.size), ['5', '7']);
+  }
+  assert.equal(merchant.mock.callCount(), 4, 'both requests reach Adidas');
+  await h.settle();
+});

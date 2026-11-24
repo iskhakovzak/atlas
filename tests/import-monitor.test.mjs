@@ -166,7 +166,7 @@ test('the cron worker signs its own path; the site accepts it and refuses it for
   await assert.rejects(runMonitor({ATLAS_SITE_URL: 'https://atlasmarket.uz'}, fetcher), /secret_missing/);
 });
 
-test('wiring: the import route reports live attempts, skips the warm-up, and always opens the manual form', () => {
+test('wiring: the import route reports live attempts, skips warm-up notices and offers the manual form on merchant errors', () => {
   const route = readFileSync(new URL('../app/api/import/route.ts', import.meta.url), 'utf8');
   assert.match(route, /manualEntryAvailable: true, orderByHand: canManuallyEnter, monitored/);
   assert.match(route, /async \(\{outcome, checkedAt\}\) => \{[\s\S]*?kind: 'ok', quiet: warm/);

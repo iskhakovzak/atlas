@@ -53,6 +53,14 @@ export function apiErrorMessage(status:number,locale:Locale):string{
   return apiErrors[locale][status]??apiErrors[locale][503];
 }
 
+export function importProductPageRequired(locale:Locale):string{
+  return pickLocale({
+    ru:"Ссылка ведёт на страницу магазина без карточки товара. Откройте карточку товара, скопируйте её адрес и вставьте его сюда.",
+    uz:"Havola do‘konning umumiy sahifasiga olib boradi. Kerakli tovar sahifasini oching, havolasini nusxalab, shu yerga qo‘ying.",
+    en:"This link leads to a general store page. Open the product page, copy its URL and paste it here.",
+  }, locale);
+}
+
 export function importManualEntryMessage(locale:Locale):string{
   return pickLocale({
     ru:"Магазин пока не подтвердил все данные. Повторите загрузку позже — для добавления нужны проверенные цена и наличие варианта.",

@@ -128,7 +128,10 @@ export function eventMessage(event: ImportEvent, firstToday = false) {
       customer, link, 'Можно предложить выкуп вручную. Покупателю открылась ручная форма.'].join('\n');
   }
   const title = event.kind === 'link' ? `ℹ️ Ссылка не на товар — <b>${store}</b>` : `⚠️ Импорт не удался — <b>${store}</b>`;
-  return [title, customer, `Что случилось: ${escapeHtml(event.detail ?? '')}`, link, 'Покупателю открылась ручная форма.'].join('\n');
+  const guidance = event.reason === 'product-page-required'
+    ? 'Покупателю показана подсказка открыть карточку товара и скопировать ссылку.'
+    : 'Покупателю открылась ручная форма.';
+  return [title, customer, `Что случилось: ${escapeHtml(event.detail ?? '')}`, link, guidance].join('\n');
 }
 
 async function setting(db: MonitorDb, key: string) {

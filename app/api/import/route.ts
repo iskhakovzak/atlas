@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { describeImportDiagnostic, fetchProduct, isAmazonUsUrl, ManualEntryFallbackError, UnsupportedStoreError, validateManualSourceUrl } from '@/lib/importer/fetch';
 import { isBrowserStoreHost, isManualEntryStoreHost, isSupportedStoreHost } from '@/lib/importer/stores';
 import { merchantRequest } from '@/lib/importer/worker-fetch';
-import { canonicalProductUrl } from '@/lib/importer/source-identity';
+import { canonicalProductUrl, isKnownNonProductImportUrl } from '@/lib/importer/source-identity';
 import { isConfirmedEbaySoldOut } from '@/lib/importer/ebay';
 import { desktopStoreUrl, expandShortLink, isShortLink } from '@/lib/importer/short-links';
 import { createImportFlights, freshRetryGapMs } from '@/lib/importer/import-flight';
@@ -11,7 +11,7 @@ import { dedupeSafeImages } from '@/lib/importer/extract';
 import { database, deferBackground, sameOrigin, json, failure, HttpError, requestJson } from '@/lib/market/server';
 import { currentUser } from '@/lib/auth/server';
 import { importRateBuckets } from '@/lib/market/import-preview';
-import { apiErrorMessage, importManualEntryMessage, importManualStoreMessage, importPendingMessage, requestLocale, serverError } from '@/lib/market/i18n';
+import { apiErrorMessage, importManualEntryMessage, importManualStoreMessage, importPendingMessage, importProductPageRequired, requestLocale, serverError } from '@/lib/market/i18n';
 import { translateDomainError } from '@/lib/market/domain-errors';
 import { classifyImportError } from '@/lib/market/import-monitor';
 import { importMonitorLive, monitorImport } from '@/lib/market/import-monitor-server';
@@ -80,9 +80,8 @@ export async function POST(request: Request) {
         : unsupported ? serverError(locale, unsupported.code, { count: unsupported.supportedStoreCount })
         : locale === 'ru' ? (error as Error).message : translateDomainError((error as Error).message, locale) ?? apiErrorMessage(422, locale);
       const partial = error instanceof ManualEntryFallbackError ? error.partial : undefined;
-      // Every failure opens the form (owner, 30.10.2026), never a bare error. When the store could not answer, the
-      // customer may fill it in and order by hand (orderByHand: the cart accepts the confirmation only then); a link to
-      // a missing product says so instead (errorKind 'link').
+      // When the store could not answer, the customer may fill it in and order by hand (orderByHand).
+      // An errorKind of 'link' shows the store's message for a missing product.
       const kind = classifyImportError(error)?.kind;
       return json({ ...partial, sourceUrl, error: message, ...(unsupported ? { errorCode: unsupported.code } : {}), manualEntryAvailable: true, orderByHand: canManuallyEnter, monitored, ...(kind === 'link' ? { errorKind: 'link' } : {}) }, 422);
     };
@@ -93,8 +92,9 @@ export async function POST(request: Request) {
     // and the stored import. Automatic opens can reuse a just-completed warm check. An explicit retry needs a new
     // answer. Amazon US prices depend on the delivery location and are never cached.
     const known = async (cacheOnly = false) => {
-      const host = new URL(sourceUrl).hostname;
-      if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host)) return undefined;
+      const page = new URL(sourceUrl);
+      const host = page.hostname;
+      if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host) || isKnownNonProductImportUrl(page)) return undefined;
       const wall = cacheOnly ? undefined : flights.recentFailure(sourceUrl, fresh ? freshRetryGapMs : undefined);
       if (wall) {
         const sorted = warm ? undefined : classifyImportError(wall);
@@ -158,8 +158,24 @@ export async function POST(request: Request) {
         if (answer) { timings.lookup = performance.now() - started; return timed(answer); }
       }
     }
-    const host = new URL(sourceUrl).hostname;
-    const liveLocationRequired = isAmazonUsUrl(new URL(sourceUrl));
+    const page = new URL(sourceUrl);
+    const host = page.hostname;
+    if (isKnownNonProductImportUrl(page)) {
+      // QR and search links may carry location or tracking query parameters.
+      const landingUrl = page.origin + page.pathname;
+      if (!warm) monitorImport(request, user, {
+        host, url: landingUrl, kind: 'link', reason: 'product-page-required',
+        detail: 'Для импорта нужна прямая ссылка на карточку товара.',
+      });
+      timings.lookup = performance.now() - started;
+      return timed(json({
+        sourceUrl: landingUrl,
+        error: importProductPageRequired(locale),
+        errorKind: 'product-page-required',
+        manualEntryAvailable: false,
+      }, 422));
+    }
+    const liveLocationRequired = isAmazonUsUrl(page);
 
     // A site outside the store list, or a store Atlas cannot read, is not asked: the page opens the form for the
     // customer's own entry right away, with the confirmation checkbox, and the line can be ordered.

@@ -85,6 +85,12 @@ export function sameMerchantRedirect(source: URL, target: URL) {
   return !locale(source) || !locale(target) || locale(source) === locale(target);
 }
 
+/** Known Adidas landing pages. Other formats may still resolve to a product. */
+export function isKnownNonProductImportUrl(url: URL) {
+  if (url.hostname.replace(/^(?:www2?|shop)\./, '') !== 'adidas.com') return false;
+  return /^(?:\/[a-z]{2}(?:[-_][a-z]{2})?(?:\/[a-z]{2})?)?(?:\/?$|\/search\/?$|\/go\/scan(?:\/|$))/i.test(url.pathname);
+}
+
 /** Product discovery for operator collections; do not enqueue category pages. */
 export function isMerchantProductUrl(url: URL) {
   const host = url.hostname.replace(/^www2?\./, '').replace(/^shop\./, ''), path = url.pathname;
