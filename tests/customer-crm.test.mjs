@@ -122,7 +122,7 @@ test('Telegram support finds current verified usernames and keeps guest IDs usab
 
 
 test('a signed-in import notice opens the canonical Atlas customer and an anonymous notice has no customer link',async t=>{
-  const h=routeHarness({ATLAS_IMPORT_MONITOR:'on',TELEGRAM_BOT_TOKEN:'fake',ATLAS_MONITOR_TELEGRAM:'112200'});
+  const h=routeHarness({ATLAS_IMPORT_MONITOR:'on',TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_BOT_USERNAME:'atlas_test_bot',ATLAS_MONITOR_TELEGRAM:'112200'});
   const sent=[];
   t.mock.method(globalThis,'fetch',async (url,init)=>{
     assert.equal(new URL(String(url)).hostname,'api.telegram.org');
