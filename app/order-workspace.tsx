@@ -162,6 +162,27 @@ const opsStepCopy = /*@__PURE__*/withCyrillic({
   uz: { steps: { problem: "Sizning qadamingiz: muammoni hal qilish", storeShipping: "Sizning qadamingiz: do‘kon yetkazishi", buyout: "Sizning qadamingiz: xarid", receive: "Sizning qadamingiz: omborga qabul", inspect: "Sizning qadamingiz: omborda ko‘rik", service: "Sizning qadamingiz: ombor xizmati", weigh: "Sizning qadamingiz: tortish", tracking: "Sizning qadamingiz: trek-raqam", ship: "Sizning qadamingiz: Toshkentga jo‘natish", toCustoms: "Sizning qadamingiz: «Bojxonada» deb belgilash", toTashkent: "Sizning qadamingiz: «Toshkentda» deb belgilash", customs: "Sizning qadamingiz: bojni tasdiqlash", deliver: "Sizning qadamingiz: yetkazishni tasdiqlash", decision: "Mijoz javobini kutmoqda", payment: "Mijoz to‘lovini kutmoqda" } as Record<OperatorStepKey, string>, together: (id: string) => `${id} bilan birga tortiladi`, days: (n: number) => `${n} kun`, idle: (n: number) => `Buyurtmadagi oxirgi voqea — ${n} kun oldin`, buyoutTitle: "Xarid uchun", store: "Do‘kon", variant: "Variant", price: "Rasmiylashtirishdagi do‘kon narxi", each: "1 dona uchun", sku: "Artikul" },
   en: { steps: { problem: "Your step: resolve the issue", storeShipping: "Your step: store shipping", buyout: "Your step: buyout", receive: "Your step: receive at warehouse", inspect: "Your step: warehouse check", service: "Your step: warehouse service", weigh: "Your step: weigh", tracking: "Your step: tracking number", ship: "Your step: ship to Tashkent", toCustoms: "Your step: mark “Customs”", toTashkent: "Your step: mark “In Tashkent”", customs: "Your step: confirm duty", deliver: "Your step: confirm delivery", decision: "Waiting for customer reply", payment: "Waiting for customer payment" } as Record<OperatorStepKey, string>, together: (id: string) => `Weighed with ${id}`, days: (n: number) => `${n} d`, idle: (n: number) => `Last order event ${n} d ago`, buyoutTitle: "For buyout", store: "Store", variant: "Variant", price: "Store price at checkout", each: "per item", sku: "SKU" },
 });
+const operatorOrderCopy = /*@__PURE__*/withCyrillic({
+  ru: {
+    addTracking: "Добавить трек-номер", editTracking: "Изменить трек-номер", saveTracking: "Сохранить трек-номер", trackingSaved: "Трек-номер сохранён",
+    trackingHint: "Перевозчик и номер появятся в посылке покупателя.", carrier: "Перевозчик", warehouse: "Код склада",
+    search: "Номер заказа, трек, товар, имя, телефон или email", tools: "Команда, приёмка и заметки",
+    manualPayment: "Покупатель подтверждает заявку в Telegram. После сверки оплаты отметьте её в Atlas.",
+  },
+  uz: {
+    addTracking: "Trek raqamini qo‘shish", editTracking: "Trek raqamini o‘zgartirish", saveTracking: "Trek raqamini saqlash", trackingSaved: "Trek raqami saqlandi",
+    trackingHint: "Tashuvchi va raqam xaridorning jo‘natmasida ko‘rinadi.", carrier: "Tashuvchi", warehouse: "Ombor kodi",
+    search: "Buyurtma, trek, tovar, ism, telefon yoki email", tools: "Jamoa, qabul va eslatmalar",
+    manualPayment: "Xaridor arizani Telegramda tasdiqlaydi. To‘lovni tekshirgach, uni Atlasda qayd eting.",
+  },
+  en: {
+    addTracking: "Add tracking number", editTracking: "Edit tracking number", saveTracking: "Save tracking number", trackingSaved: "Tracking number saved",
+    trackingHint: "The carrier and number appear in the customer’s parcel.", carrier: "Carrier", warehouse: "Warehouse code",
+    search: "Order, tracking, item, name, phone or email", tools: "Team, receiving and notes",
+    manualPayment: "The customer confirms the request in Telegram. Verify payment, then record it in Atlas.",
+  },
+});
+
 /** The store's own price in its currency (lib/market/store-price.ts). */
 const storePriceText = formatStorePrice;
 const storeHost = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
@@ -353,6 +374,51 @@ function OrderIssueCasePanel({ order, notifications, run, locale }: {
   </section>;
 }
 
+function OperatorTrackingEditor({ order, locale, run, onClose }: {
+  order: Order;
+  locale: Locale;
+  run: (action: Action) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const c = operatorOrderCopy[locale], ow = customerOrderCopy[locale];
+  const [carrier, setCarrier] = useState(order.parcel?.carrier ?? "");
+  const [trackingNumber, setTrackingNumber] = useState(order.parcel?.trackingNumber ?? "");
+  const [warehouseCode, setWarehouseCode] = useState(order.parcel?.warehouseCode ?? "");
+  const [saving, setSaving] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (await run({ type: "parcel-set", id: order.id, carrier, trackingNumber, warehouseCode })) {
+        toast.success(c.trackingSaved);
+        onClose();
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Modal open onClose={() => { if (!saving) onClose(); }} title={order.parcel ? c.editTracking : c.addTracking}
+      description={order.id + " · " + c.trackingHint} locale={locale}>
+      <form onSubmit={(event) => void save(event)}>
+        <div className="field"><label htmlFor="ops-carrier">{c.carrier}</label>
+          <input id="ops-carrier" required minLength={2} maxLength={80} value={carrier} onChange={(event) => setCarrier(event.target.value)} />
+        </div>
+        <div className="field"><label htmlFor="ops-tracking-number">{ow.tracking}</label>
+          <input id="ops-tracking-number" required minLength={3} maxLength={100} value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} />
+        </div>
+        <div className="field"><label htmlFor="ops-warehouse-code">{c.warehouse}</label>
+          <input id="ops-warehouse-code" maxLength={80} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
+        </div>
+        <button className="btn primary full" disabled={saving || carrier.trim().length < 2 || trackingNumber.trim().length < 3}>
+          {saving ? ow.saving : c.saveTracking}<Check size={16} aria-hidden="true" />
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
 function OperatorOrderTools({
   order,
   notifications,
@@ -371,9 +437,6 @@ function OperatorOrderTools({
   // Soum sums in the screen language ("сум" / "so‘m" / "UZS"), as on the customer pages.
   const money = (amount: number) => formatSum(amount, locale);
   const [priority, setPriority] = useState<"Обычный" | "Высокий" | "Срочный">(order.assignment?.priority ?? "Обычный");
-  const [carrier, setCarrier] = useState(order.parcel?.carrier ?? "Atlas Cargo");
-  const [tracking, setTracking] = useState(order.parcel?.trackingNumber ?? "");
-  const [warehouseCode, setWarehouseCode] = useState(order.parcel?.warehouseCode ?? "WH-TAS-01");
   const [condition, setCondition] = useState<"ok" | "damaged" | "mismatch">(order.warehouseInspection?.condition ?? "ok");
   const [received, setReceived] = useState(String(order.warehouseInspection?.quantityReceived ?? order.quantity));
   const [warehouseNotes, setWarehouseNotes] = useState(order.warehouseInspection?.notes ?? "");
@@ -407,7 +470,7 @@ function OperatorOrderTools({
   </details>;
   return (
     <details className="ops-tools">
-      <summary><UserCheck size={18} /> Команда, трекинг и заметки</summary>
+      <summary><UserCheck size={18} /> {operatorOrderCopy[locale].tools}</summary>
       <OrderIssueCasePanel order={order} notifications={notifications} run={run} locale={locale} />
       {(order.warehouseServiceRequests ?? []).some((request) => ["requested", "approved"].includes(request.status)) && <section className="warehouse-service-ops">
         <h3>Услуги склада</h3>
@@ -443,16 +506,6 @@ function OperatorOrderTools({
             <div className="field"><label htmlFor={`priority-${order.id}`}>Приоритет</label><select id={`priority-${order.id}`} value={priority} onChange={(event) => setPriority(event.target.value as typeof priority)}>{["Обычный", "Высокий", "Срочный"].map((value) => <option key={value}>{value}</option>)}</select></div>
           </div>
           <button className="btn secondary" disabled={busy}>Сохранить назначение</button>
-        </form>
-        <form onSubmit={(event) => { event.preventDefault(); void save({ type: "parcel-set", id: order.id, carrier, trackingNumber: tracking, warehouseCode }, "Трек-номер сохранён"); }}>
-          <h3>Посылка</h3>
-          <div className="field"><label htmlFor={`carrier-${order.id}`}>Перевозчик</label><input id={`carrier-${order.id}`} required minLength={2} maxLength={80} value={carrier} onChange={(event) => setCarrier(event.target.value)} /></div>
-          <div className="two-fields">
-            <div className="field"><label htmlFor={`tracking-${order.id}`}>Трек-номер</label><input id={`tracking-${order.id}`} required minLength={3} maxLength={100} placeholder="ATLAS-TRK-001" value={tracking} onChange={(event) => setTracking(event.target.value)} /></div>
-            <div className="field"><label htmlFor={`warehouse-${order.id}`}>Код склада</label><input id={`warehouse-${order.id}`} maxLength={80} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></div>
-          </div>
-          <button className="btn secondary" disabled={busy || order.status < 1}>Сохранить трекинг</button>
-          {order.status < 1 && <p className="micro">Станет доступно после подтверждения выкупа.</p>}
         </form>
         <form onSubmit={(event) => { event.preventDefault(); void save({ type: "warehouse-inspect", id: order.id, condition, quantityReceived: Number(received), notes: warehouseNotes, services, packageGroup }, "Приёмка на складе сохранена"); }}>
           <h3>Приёмка на складе</h3>
@@ -1253,6 +1306,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const [tab, setTab] = useState("active"),
     [query, setQuery] = useState(""),
     [warehouse, setWarehouse] = useState<string | null>(null),
+    [trackingOrderId, setTrackingOrderId] = useState<string | null>(null),
     [weighWithout, setWeighWithout] = useState(false),
     [storeShippingOrder, setStoreShippingOrder] = useState<string | null>(null),
     [customsOrder, setCustomsOrder] = useState<string | null>(null),
@@ -1386,6 +1440,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const refundStatusLabel=pickLocale({ru:"Отметка возврата в Atlas",uz:"Atlasdagi qaytarish belgisi",en:"Refund marker in Atlas"}, locale);
   const refundQueueCopy=pickLocale({ru:"Здесь отменённые заказы и заказы с отметкой о возврате. Сумма ниже — проводки Atlas, зачисленные во внутренний баланс покупателя по этому заказу; перевод на карту, в банк или кошелёк не выполняется.",uz:"Bu yerda bekor qilingan buyurtmalar va qaytarish belgisi bor buyurtmalar ko‘rsatiladi. Quyidagi summa — shu buyurtma bo‘yicha xaridorning Atlas ichki balansiga yozilgan hisob; karta, bank yoki hamyonga pul o‘tkazilmaydi.",en:"This queue includes cancelled orders and orders marked refunded. The amount shown is Atlas ledger entries credited to the customer’s internal balance for this order; no card, bank, or wallet transfer is made."}, locale);
   const receiving = orders.find((o) => o.id === warehouse);
+  const trackingOrder = orders.find((o) => o.id === trackingOrderId && !o.cancelled);
+  const canSetTracking = hasPermission(user, "operations.act");
+  const operatorCopy = operatorOrderCopy[locale];
   const confirmingCustoms = orders.find((o) => o.id === customsOrder && canConfirmCustomsDuty(o));
   const confirmingStoreShipping = orders.find(
     (o) => o.id === storeShippingOrder,
@@ -1514,6 +1571,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
       toast.error(locale === "ru" ? "Нет связи с сервером. Обновите очередь перед повтором." : isUzbek(locale) ? uzText(locale, "Server bilan aloqa yo‘q. Qayta urinishdan oldin navbatni yangilang.") : "The server is unreachable. Refresh the queue before retrying.");
       await refreshOperations();
       return false;
+    }
+  }
+  async function recordOrderPayment(order: Order) {
+    if (!order.batchId || busy) return;
+    const pending = orderAccount.get(order.id)?.state.orders.filter(
+      (line) => line.batchId === order.batchId && !line.cancelled && line.payment?.status === "pending",
+    ) ?? [];
+    const amount = pending.reduce((total, line) => total + (line.payment?.amount ?? 0), 0);
+    if (!pending.length || !window.confirm(ow.recordPayment + " · " + money(amount) + "?")) return;
+    setBusy(true);
+    try {
+      if (await runOrderAction({ type: "manual-payment-record", id: order.id, batchId: order.batchId, amount })) {
+        toast.success(ow.statusUpdated);
+      }
+    } finally {
+      setBusy(false);
     }
   }
   async function loadPhoto(o: Order) {
@@ -1670,7 +1743,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
             <Search size={18} aria-hidden="true" />
             <input
               aria-label={ow.search}
-              placeholder={operations ? (locale === "ru" ? "Номер, товар, имя, телефон или email" : isUzbek(locale) ? uzText(locale, "Raqam, tovar, ism, telefon yoki email") : "Order, item, name, phone or email") : oc.search}
+              placeholder={operatorCopy.search}
               value={query}
               onChange={(e) => { clearOrderLink(); setQuery(e.target.value); }}
             />
@@ -1734,7 +1807,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
           <details className="surface order-card compact-order" key={o.id} id={o.id} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;if(open&&operations)revealActionOf.current=o.id;setExpanded(ids=>open?[...new Set([...ids,o.id])]:ids.filter(id=>id!==o.id))}}>
             <summary className="compact-order-summary">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
-               <span className="compact-order-name"><small>{o.id}{operations ? ` · ${orderAccount.get(o.id)?.name ?? ''}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>{operations && (() => {
+               <span className="compact-order-name"><small>{o.id}{operations ? ` · ${orderAccount.get(o.id)?.name ?? ''}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>
+                 {o.parcel && <small className="ops-row-tracking">{ow.tracking} · {o.parcel.trackingNumber}</small>}
+                 {operations && (() => {
                  const step = opsStep(o), idle = orderIdleDays(o, queueNow);
                  // The badge already says "Ожидает оплаты": no second line for it.
                  if (!step || step.key === "payment") return null;
@@ -1772,7 +1847,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
               </span>
             </div>
             {/* The next move first: the operator's action with its blocking reasons, right under the order head. */}
-            {operations && !o.cancelled && (o.status < 5 || canConfirmCustomsDuty(o)) && <div className="ops-action-bar">
+            {operations && !o.cancelled && (o.status < 5 || canConfirmCustomsDuty(o) || (canSetTracking && !o.parcel)) && <div className="ops-action-bar">
               {o.status === 0 && o.payment?.status !== "pending" && (
                 <div className="ops-buyout">
                   <b>{sc.buyoutTitle}</b>
@@ -1808,12 +1883,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
                   <ArrowRight size={16} />
                 </button>
               )}
+              {o.status === 0 && o.manualCheckout && o.batchId && o.payment?.status === "pending" && hasPermission(user, "finance.write") && (
+                <button type="button" className="btn secondary" disabled={busy} onClick={() => void recordOrderPayment(o)}>{ow.recordPayment}</button>
+              )}
+              {o.status >= 1 && canSetTracking && !o.parcel && (
+                <button type="button" className={"btn " + (o.status === 3 ? "primary" : "secondary")} onClick={() => setTrackingOrderId(o.id)}>
+                  {operatorCopy.addTracking}<Truck size={16} aria-hidden="true" />
+                </button>
+              )}
               {operations && o.status === 2 && !o.cancelled && weighLead(o).id !== o.id && (
                 <p className="micro">{weighWords[locale].together(weighLead(o).id)}</p>
               )}
               {operations &&
                 !o.cancelled &&
                 o.status < 5 &&
+                !(o.status === 0 && o.manualCheckout && o.payment?.status === "pending") &&
+                !(o.status === 3 && !o.parcel) &&
                 // A store parcel is weighed once, from its first order.
                 !(o.status === 2 && weighLead(o).id !== o.id) &&
                 !(
@@ -1823,7 +1908,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 ) && (
                 <button
                   className="btn primary"
-                  disabled={isExtra(o) || pendingChange(o) || (o.status === 2 && !o.warehouseInspection) || (o.status === 0 && o.payment?.status === "pending") || (o.status === 3 && !o.parcel) || dutyBeforeDelivery(o)}
+                  disabled={isExtra(o) || pendingChange(o) || (o.status === 2 && !o.warehouseInspection) || (o.status === 0 && o.payment?.status === "pending") || dutyBeforeDelivery(o)}
                   onClick={async () => {
                     if (o.status === 2) {
                       setWarehouse(o.id);
@@ -1875,13 +1960,25 @@ export function OrdersView({ operations }: { operations: boolean }) {
               )}
               {operations && o.status === 2 && !o.warehouseInspection && <p className="micro">{ow.saveReceivingFirst}</p>}
               {operations && !o.cancelled && o.status === 0 && o.payment?.status === "pending" && (
-                <p className="micro">{ow.payFirst}</p>
+                <p className="micro">{o.manualCheckout ? operatorCopy.manualPayment : ow.payFirst}</p>
               )}
               {operations && o.status === 3 && !o.parcel && (
                 <p className="micro">{ow.trackingFirst}</p>
               )}
               {operations && dutyBeforeDelivery(o) && <p className="micro">{transitWords[locale].customsFirst}</p>}
             </div>}
+            {o.parcel && (
+              <div className="settlement-box parcel-box">
+                <Truck size={22} aria-hidden="true" />
+                <div>
+                  <h3>{o.parcel.carrier}</h3>
+                  <p className="order-id-copy"><span className="ops-tracking-number">{ow.tracking} · {o.parcel.trackingNumber}</span><CopyText text={o.parcel.trackingNumber} locale={locale} what="tracking" /></p>
+                  {o.parcel.warehouseCode && <p>{operatorCopy.warehouse} · {o.parcel.warehouseCode}</p>}
+                  <strong>{o.parcel.events.at(-1)?.status ?? ow.parcelRegistered}</strong>
+                </div>
+                {canSetTracking && !o.cancelled && <button type="button" className="btn secondary" onClick={() => setTrackingOrderId(o.id)}>{operatorCopy.editTracking}</button>}
+              </div>
+            )}
             {operations&&<OperatorOrderContacts order={o} account={orderAccount.get(o.id)} locale={locale}/>}
             <div className="order-product">
               <div className="order-photo">
@@ -1947,14 +2044,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
                    <strong>{o.manualCheckout ? launchCopy[locale].payment : o.payment.status === "pending" ? ow.noCharge : ow.providerPassed}</strong>
                    {!operations&&managerChecks(o)&&<div className="payment-reserve-hint"><Clock3 size={16}/><div><b>{ow.managerChecking}</b><p>{storeReserveText([o], locale, pricing)}</p><small>{locale==='ru'?'Резерв — часть предварительного расчёта, это не отметка об оплате.':isUzbek(locale)?uzText(locale, 'Zaxira dastlabki hisobning bir qismi, bu to‘lov qaydi emas.'):'This reserve is part of the preliminary total, not a payment status.'}</small></div></div>}
                 </div>
-                {operations&&o.manualCheckout&&o.batchId&&!o.cancelled&&o.payment.status==='pending'&&hasPermission(user,'finance.write')&&<button type="button" className="btn secondary" disabled={busy} onClick={async()=>{
-                  if(!o.batchId||busy)return;
-                  const lines=orderAccount.get(o.id)?.state.orders.filter(order=>order.batchId===o.batchId&&!order.cancelled&&order.payment?.status==='pending')??[];
-                  const amount=lines.reduce((sum,order)=>sum+(order.payment?.amount??0),0);
-                  if(!lines.length||!window.confirm(ow.recordPayment+' · '+money(amount)+'?'))return;
-                  setBusy(true);
-                  try{if(await runOrderAction({type:'manual-payment-record',id:o.id,batchId:o.batchId,amount}))toast.success(ow.statusUpdated)}finally{setBusy(false)}
-                }}>{ow.recordPayment}</button>}
                 {!operations && !o.manualCheckout && !o.cancelled && o.payment.status === "pending" && (
                   <button className="btn primary" onClick={() => setConfirmation({ id: o.id, cancel: false, amount: o.payment!.amount, payment: true })}>
                      {ow.recordPayment} <ArrowRight size={16} />
@@ -1972,12 +2061,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
             {o.note && <div className="settlement-box"><MessageSquareText size={22} /><div><h3>{calcCopy[locale].blocks.comment}</h3><p>{o.note}</p></div></div>}
             {o.customs && <div className="settlement-box"><Scale size={22} /><div><h3>{calcCopy[locale].customs.title} · {o.customs.month}</h3><p>{calcCopy[locale].customs.limitShort}: ${o.customs.allowanceUsd} · {calcCopy[locale].customs.atlasShort}: ${o.customs.atlasUsedUsd}{o.customs.outsideUnknown ? ` · ${calcCopy[locale].customs.outsideUnknown}` : o.customs.outsideUsedUsd !== undefined ? ` · ${calcCopy[locale].customs.outsideShort}: $${o.customs.outsideUsedUsd}` : ""}</p><p>{calcCopy[locale].customs.dutiable}: <b>${o.customs.dutiableUsd}</b> · {calcCopy[locale].customs.estimate} ≈ ${o.customs.estimateUsd}{o.customs.helpRequested ? ` · ${calcCopy[locale].customs.help}: $${o.customs.helpFeeUsd ?? 0}` : ""}</p></div></div>}
             {o.quote.storeShippingHold !== undefined && o.quote.storeShippingHold > 0 && !o.storeShippingSettlement && <div className="settlement-box"><Wallet size={22} /><div><h3>{calcCopy[locale].hold}</h3><p>{money(o.quote.storeShippingHold)} — {calcCopy[locale].holdNote}</p></div></div>}
-            {o.parcel && (
-              <div className="settlement-box parcel-box">
-                <Truck size={22} />
-                 <div><h3>{o.parcel.carrier}</h3><p>{ow.tracking}: {o.parcel.trackingNumber}{o.parcel.warehouseCode ? ` · ${locale === "ru" ? "склад" : isUzbek(locale) ? uzText(locale, "ombor") : "warehouse"} ${o.parcel.warehouseCode}` : ""}</p><strong>{o.parcel.events.at(-1)?.status ?? ow.parcelRegistered}</strong></div>
-              </div>
-            )}
             {o.warehouseInspection && (
               <div className={"settlement-box warehouse-box " + (o.warehouseInspection.condition === "ok" ? "" : "attention")}>
                  <Package size={22}/><div><h3>{o.warehouseInspection.condition === "ok" ? ow.warehouseDone : ow.warehouseProblem}</h3><p>{ow.received}: {o.warehouseInspection.quantityReceived} {locale === "ru" ? "шт." : isUzbek(locale) ? uzText(locale, "dona") : "pcs"}{o.warehouseInspection.packageGroup ? ` · ${locale === "ru" ? "группа" : isUzbek(locale) ? uzText(locale, "guruh") : "group"} ${o.warehouseInspection.packageGroup}` : ""}</p><strong>{o.warehouseInspection.services.length ? `${locale === "ru" ? "Отметки приёмки" : isUzbek(locale) ? uzText(locale, "Qabul belgilari") : "Intake tags"}: ${o.warehouseInspection.services.map((tag) => ({ photo: locale === "ru" ? "Фото" : isUzbek(locale) ? uzText(locale, "Foto") : "Photo requested at intake", repack: locale === "ru" ? "Переупаковка" : isUzbek(locale) ? uzText(locale, "Qayta qadoqlash") : "Repacking noted", consolidate: locale === "ru" ? "Объединение" : isUzbek(locale) ? uzText(locale, "Birlashtirish") : "Consolidation noted", split: locale === "ru" ? "Разделение" : isUzbek(locale) ? uzText(locale, "Bo‘lish") : "Split shipment noted", fragile: locale === "ru" ? "Хрупкий груз" : isUzbek(locale) ? uzText(locale, "Mo‘rt yuk") : "Fragile handling noted" }[tag])).join(", ")}` : ow.noOperations}</strong>{o.warehouseInspection.services.length > 0 && <small className="micro">{locale === "ru" ? "Это отметки осмотра, не подтверждение выполненной или платной услуги." : isUzbek(locale) ? uzText(locale, "Bu ko‘rik belgilari, bajarilgan yoki pullik xizmat tasdig‘i emas.") : "These are inspection notes, not proof of a completed or paid service."}</small>}{o.warehouseInspection.notes && <p>{o.warehouseInspection.notes}</p>}</div>
@@ -2145,6 +2228,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
       {operations && viewReady && opsCursor && <button type="button" className="btn secondary full" disabled={opsRefreshing} onClick={() => void loadMoreOperations()}>
         {locale === "ru" ? `Показать ещё · ${opsPage.length} из ${opsTotal}` : isUzbek(locale) ? uzText(locale, `Yana ko‘rsatish · ${opsPage.length} / ${opsTotal}`) : `Show more · ${opsPage.length} of ${opsTotal}`}
       </button>}
+      {operations && canSetTracking && trackingOrder && (
+        <OperatorTrackingEditor key={trackingOrder.id} order={trackingOrder} locale={locale} run={runOrderAction} onClose={() => setTrackingOrderId(null)} />
+      )}
       <Modal
         open={!!confirmingCustoms}
         onClose={() => { if (!busy) setCustomsOrder(null); }}

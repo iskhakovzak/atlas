@@ -30,6 +30,7 @@ function seed() {
   const [a, b] = anna.orders.map((order) => order.id);
   for (const id of [a, b]) { anna = confirmDemoPayment(anna, id, 1100); anna = advanceOrder(anna, id, 0, 1200); anna = advanceOrder(anna, id, 1, 1300); }
   anna = inspectWarehouseOrder(anna, a, {condition: 'damaged', quantityReceived: 1, notes: 'Порван', services: [], packageGroup: ''}, 1400);
+  anna = setParcel(anna, a, 'Fixture carrier', 'TRACK-FIXTURE-052', '', 1450);
   anna = {...anna, communication: {...anna.communication, phone: '+998 91 555 44 33'}};
   accounts.push({id: 'email:anna@x.uz', name: 'Анна', state: anna, revision: 7});
 
@@ -109,13 +110,15 @@ test('a page carries trimmed accounts: listed orders and their parcel, related e
   assert.deepEqual(parseState(JSON.stringify(sent.state)), sent.state);
 });
 
-test('search runs on the server: item, recipient, phone digits, order number; one order by link whatever its tab', async () => {
+test('search runs on the server: item, recipient, phone digits, order and tracking numbers; one order by link whatever its tab', async () => {
   const {db, accounts} = seed();
   const bob = accounts[1];
   const backpack = bob.state.orders.find((order) => order.product.name === 'Синий рюкзак');
   assert.deepEqual((await operatorQueue(db, {tab: 'refunds', q: 'рюкзак'})).orderIds, [backpack.id]);
   assert.deepEqual((await operatorQueue(db, {tab: 'active', q: 'рюкзак'})).orderIds, []);
   assert.equal((await operatorQueue(db, {tab: 'active', q: '7776655'})).total, 6);
+  const a = accounts[0].state.orders.find((order) => order.parcel?.trackingNumber === 'TRACK-FIXTURE-052');
+  assert.deepEqual((await operatorQueue(db, {tab: 'active', q: 'track-fixture-052'})).orderIds, [a.id]);
   assert.equal((await operatorQueue(db, {tab: 'active', q: 'Самарканд'})).total, (await operatorQueue(db, {tab: 'active'})).total);
   const byLink = await operatorQueue(db, {tab: 'active', order: backpack.id});
   assert.deepEqual(byLink.orderIds, [backpack.id]);

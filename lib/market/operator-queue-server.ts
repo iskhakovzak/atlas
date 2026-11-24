@@ -9,13 +9,14 @@ import {operatorQueueMaxPageSize,operatorQueuePageSize,parseQueueCursor,queueCur
 export type QueueStatement={bind(...values:unknown[]):QueueStatement;all<T=Record<string,unknown>>():Promise<{results:T[]}>};
 export type QueueDb={prepare(sql:string):QueueStatement};
 
-type SummaryRow={account_id:string;id:string;created_at:number;status:number;cancelled:number|null;issue_status:string|null;settlement_extra:number|null;extra_approved:number|null;store_extra:number|null;store_extra_approved:number|null;customs_extra:number|null;customs_extra_approved:number|null;change_pending:number;extra_pending:number;claim_pending:number;inspection:string|null;payment_status:string|null;product_name:string|null;brand:string|null;variant:string|null;recipient:string|null;recipient_phone:string|null;city:string|null};
+type SummaryRow={account_id:string;id:string;created_at:number;status:number;cancelled:number|null;issue_status:string|null;settlement_extra:number|null;extra_approved:number|null;store_extra:number|null;store_extra_approved:number|null;customs_extra:number|null;customs_extra_approved:number|null;change_pending:number;extra_pending:number;claim_pending:number;inspection:string|null;payment_status:string|null;product_name:string|null;brand:string|null;variant:string|null;recipient:string|null;recipient_phone:string|null;city:string|null;tracking_number:string|null};
 const field=(path:string,as:string)=>`json_extract(o.value,'${path}') AS ${as}`;
 const summarySql=`SELECT a.user_id AS account_id,${[
  field('$.id','id'),field('$.createdAt','created_at'),field('$.status','status'),field('$.cancelled','cancelled'),field('$.issueCase.status','issue_status'),
  field('$.settlement.extra','settlement_extra'),field('$.extraApproved','extra_approved'),field('$.storeShippingSettlement.extra','store_extra'),field('$.storeShippingExtraApproved','store_extra_approved'),
  field('$.customsSettlement.extra','customs_extra'),field('$.customsExtraApproved','customs_extra_approved'),field('$.warehouseInspection.condition','inspection'),field('$.payment.status','payment_status'),
  field('$.product.name','product_name'),field('$.product.brand','brand'),field('$.variant','variant'),field('$.delivery.recipient','recipient'),field('$.delivery.phone','recipient_phone'),field('$.delivery.city','city'),
+ field('$.parcel.trackingNumber','tracking_number'),
 ].join(',')},EXISTS(SELECT 1 FROM json_each(o.value,'$.changeRequests') c WHERE json_extract(c.value,'$.status')='pending') AS change_pending,EXISTS(SELECT 1 FROM json_each(o.value,'$.extraCharges') x WHERE json_extract(x.value,'$.status')='pending') AS extra_pending,EXISTS(SELECT 1 FROM json_each(o.value,'$.claims') k WHERE json_extract(k.value,'$.status')='submitted') AS claim_pending FROM market_accounts a, json_each(a.state,'$.orders') o`;
 
 export type QueueSummary={accountId:string;id:string;createdAt:number;order:Order;credit:number;search:Parameters<typeof queueMatches>[0]};
@@ -47,7 +48,7 @@ export async function queueSummaries(db:QueueDb):Promise<QueueSummary[]>{
   } as unknown as Order;
   const owner=owners.get(row.account_id);
   return {accountId:row.account_id,id:row.id,createdAt:order.createdAt,order,credit:credit.get(`${row.account_id}\n${row.id}`)??0,
-   search:{id:row.id,productName:row.product_name??undefined,brand:row.brand??undefined,variant:row.variant??undefined,accountName:owner?.name,accountId:row.account_id,profilePhone:owner?.phone??undefined,recipient:row.recipient??undefined,recipientPhone:row.recipient_phone??undefined,city:row.city??undefined}};
+   search:{id:row.id,productName:row.product_name??undefined,brand:row.brand??undefined,variant:row.variant??undefined,accountName:owner?.name,accountId:row.account_id,profilePhone:owner?.phone??undefined,recipient:row.recipient??undefined,recipientPhone:row.recipient_phone??undefined,city:row.city??undefined,...(row.tracking_number?{trackingNumber:row.tracking_number}:{})}};
  });
 }
 

@@ -4,7 +4,7 @@ import {useEffect,useMemo,useState} from "react";
 import Link from "@/components/site-link";
 import {Download,MessageCircle,Search,UserRound} from "lucide-react";
 import { toast } from "@/lib/market/toast";
-import {localizedStatuses,type Locale} from "@/lib/market/i18n";
+import {localizedParcelStages,localizedStatuses,type Locale} from "@/lib/market/i18n";
 import {customerRow,searchCustomers,type CustomerRow} from "@/lib/market/admin-dashboard";
 import {useMarket} from "@/lib/market/store";
 import {intlLocale,pickLocale,withCyrillic} from "@/lib/market/uz-cyrl";
@@ -16,7 +16,7 @@ import {customerStatusLabelsFor,dateOnly,dateTime,downloadCsv,getOperations,mone
 import {CustomerAnalyticsOverview,CustomerProductLinks,CustomerSiteEngagement,type CustomerEngagement} from "./admin-customer-engagement";
 
 type ProductLine={id:string;name:string;brand:string;variant:string;quantity:number;sourceUrl?:string|null;catalogUrl?:string|null};
-type CardOrder=ProductLine&{status:number;cancelled:boolean;payable:number;createdAt:number;payment:string|null;operatorConfirmedAt?:number|null};
+type CardOrder=ProductLine&{status:number;parcelStage?:number;cancelled:boolean;payable:number;createdAt:number;payment:string|null;operatorConfirmedAt?:number|null};
 type Card={
  customer:CustomerRow;revision:number;canDelete:boolean;language:string;
  telegramUsername?:string;
@@ -152,13 +152,13 @@ function CustomerTelegram({card,locale}:{card:Card;locale:Locale}){
 }
 
 function CustomerOrders({orders,locale,exactTime}:{orders:CardOrder[];locale:Locale;exactTime:Intl.DateTimeFormat}){
- const t=pickLocale(customersCopy,locale),connection=connectionCopy[locale],stages=localizedStatuses(locale);
+ const t=pickLocale(customersCopy,locale),connection=connectionCopy[locale],stages=localizedParcelStages(locale),statuses=localizedStatuses(locale);
  if(!orders.length)return <p className="micro">{t.noOrders}</p>;
  return <ul className="admin-plain-list admin-customer-orders">
   {orders.map(order=><li key={order.id} className={order.cancelled?'muted':undefined}>
    <div className="admin-customer-order-heading">
     <Link href={'/operations#'+encodeURIComponent(order.id)}>{order.id}</Link>
-    <span>{order.cancelled?t.cancelled:stages[order.status]}</span>
+    <span>{order.cancelled?t.cancelled:(order.parcelStage!==undefined?stages[order.parcelStage]:statuses[order.status])}</span>
    </div>
    <b>{[order.brand,order.name].filter(Boolean).join(' · ')}</b>
    <span>{[order.variant,'×'+order.quantity].filter(Boolean).join(' · ')}</span>

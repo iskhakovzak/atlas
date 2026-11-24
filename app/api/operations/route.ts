@@ -9,7 +9,7 @@ import { canPerformAction, customerStatusAllowed, hasPermission, hasStaffAccess,
 import { addCustomerNote, auditExport, auditFacets, auditPage, customerNotes, dashboardFor, disableStaffMember, investorSnapshot, saveAdminSettings, staffLastSignIns, systemStatus } from "@/lib/market/admin-server";
 import { investorCsv, investorPeriods, investorReport } from "@/lib/market/investor-metrics";
 import { adminSettingsSchema, auditCsv, customerRow, customersCsv, dayEnd, dayStart, staffDeactivationError } from "@/lib/market/admin-dashboard";
-import { orderPayable } from "@/lib/market/domain";
+import { orderPayable, parcelStageOf } from "@/lib/market/domain";
 import {
   accessFor,
   assertPermission,
@@ -141,7 +141,7 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
       sourceUrl:crmMerchantItemUrl(item.product,item.variant),catalogUrl:crmCatalogItemUrl(item.product.id,lookup),
     });
     const orders=account.state.orders.map(order=>({
-      id:order.id,status:order.status,cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,
+      id:order.id,status:order.status,parcelStage:parcelStageOf(order),cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,
       name:order.product.name,brand:order.product.brand,variant:order.variant,quantity:order.quantity,
       payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express',...links(order),
       ...(order.manualCheckout&&order.batchId&&approvals.has(order.batchId)?{operatorConfirmedAt:approvals.get(order.batchId)??null}:{}),
