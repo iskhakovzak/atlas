@@ -1,4 +1,4 @@
-import {loginPath} from '../auth/return-to.ts';
+import {loginPath,safeReturnTo} from '../auth/return-to.ts';
 export type SessionStatus = 'loading' | 'guest' | 'authenticated' | 'error';
 // The cart and /cart/checkout are open to guests (redesign stage 6): the cart lives in the browser, sign-in is inside the checkout.
 // The parcel-first profile (stage 7): documents, settings and parcel pages stay member-only.
@@ -181,6 +181,10 @@ export function viewAccess(view: string, status: SessionStatus, access: AccessLi
   if (!adminViews.has(view)) return 'allow';
   const required = adminViewPermissions[view];
   return (required ? hasPermission(access, required) : hasStaffAccess(access)) ? 'allow' : 'forbidden';
+}
+export function isStaffSignInTarget(returnTo: string) {
+  const pathname = new URL(safeReturnTo(returnTo), 'https://atlas.local').pathname;
+  return adminViews.has(pathname.slice(1).replace(/\/$/, ''));
 }
 export function signInPath(returnTo = '/') {
   return loginPath(returnTo);

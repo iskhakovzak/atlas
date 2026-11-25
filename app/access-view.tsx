@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useLayoutEffect,useRef,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {LockKeyhole,ShieldCheck} from 'lucide-react';
 import Link from '@/components/site-link';
 import {useMarket} from '@/lib/market/store';
@@ -13,11 +13,29 @@ const copy=/*@__PURE__*/withCyrillic({
  uz:{loading:'Kirish tekshirilmoqda…',back:'Bosh sahifaga',denied:'Bu bo‘lim Atlas xodimlari uchun',deniedHint:'Siz xaridlar, buyurtmalar va shaxsiy hujjatlarni boshqarishingiz mumkin.',roleDenied:'Sizning rolingizda bu bo‘limga ruxsat yo‘q',roleDeniedHint:'Bo‘limlarga ruxsatni administrator «Jamoa» bo‘limida belgilaydi. Bo‘lim ish uchun kerak bo‘lsa, rolni kengaytirishni so‘rang.',retry:'Qayta urinish',error:'Kabinet ochilmadi',session:'Atlasga kirish'},
  en:{loading:'Checking your session…',back:'Go to the home page',denied:'This area is for Atlas staff',deniedHint:'Your account provides access to purchases, orders and your personal documents.',roleDenied:'Your role does not include this section',roleDeniedHint:'An administrator sets section access in the Team tab. Ask to extend your role if you need it for work.',retry:'Try again',error:'Could not open your account',session:'Sign in to Atlas'},
 });
+const staffCopy=/*@__PURE__*/withCyrillic({
+ ru:{account:'Сменить аккаунт',switching:'Выходим…',error:'Не удалось сменить аккаунт. Попробуйте ещё раз.',hint:'Войдите с рабочей почтой, которой выдан доступ к управлению Atlas.'},
+ uz:{account:'Hisobni almashtirish',switching:'Chiqilmoqda…',error:'Hisobni almashtirib bo‘lmadi. Qayta urinib ko‘ring.',hint:'Atlas boshqaruviga ruxsat berilgan ish pochtangiz bilan kiring.'},
+ en:{account:'Switch account',switching:'Signing out…',error:'Could not switch accounts. Try again.',hint:'Sign in with the work email that has access to Atlas management.'},
+});
 export function AccessView({view,children}:{view:string;children:ReactNode}){
  const {status,user,state,error,refresh,sessionHint}=useMarket(),c=copy[state.communication.language];
- const access=viewAccess(view,status,{operator:!!user?.operator,permissions:user?.permissions});
- // A staff member whose role lacks this section sees a role message, not "administrators only".
- const roleDenied=access==='forbidden'&&hasStaffAccess({operator:!!user?.operator,permissions:user?.permissions});
+ const access=viewAccess(view,status,user);
+ const staff=hasStaffAccess(user),work=staffCopy[state.communication.language];
+ const [switching,setSwitching]=useState(false),[switchError,setSwitchError]=useState(false);
+ // A staff member whose role lacks this section sees the permission they need.
+ const roleDenied=access==='forbidden'&&staff;
+ async function switchAccount(){
+  if(switching)return;
+  setSwitching(true);setSwitchError(false);
+  try{
+   const response=await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'});
+   if(!response.ok)throw Error('Sign-out failed');
+   window.location.replace(signInPath(window.location.pathname+window.location.search+window.location.hash));
+  }catch{
+   setSwitching(false);setSwitchError(true);
+  }
+ }
  // When the page arrives after the account loads, its blocks rise in once (#main.access-arrived, app/motion.css).
  const before=useRef(access);
  useLayoutEffect(()=>{
@@ -33,7 +51,9 @@ export function AccessView({view,children}:{view:string;children:ReactNode}){
  const toSignIn=access==='signin'||(access==='loading'&&!sessionHint);
  useEffect(()=>{if(toSignIn)window.location.replace(signInPath(window.location.pathname+window.location.search+window.location.hash))},[toSignIn]);
  if(access==='allow'){
-  if(user?.phoneRequired&&!state.launchContact?.phone&&(memberViews.has(view)||adminViews.has(view)||view==='checkout'))return <LaunchContactForm required/>;
+  // A verified staff member can use the queue and reach it from the profile. The phone is a checkout contact.
+  const customerContactPage=view==='checkout'||(memberViews.has(view)&&!(view==='account'&&staff));
+  if(user?.phoneRequired&&!state.launchContact?.phone&&customerContactPage)return <LaunchContactForm required/>;
   return children;
 }
  // Page-shaped placeholders instead of a "checking your session" card; they only show if the answer takes a moment.
@@ -42,8 +62,13 @@ export function AccessView({view,children}:{view:string;children:ReactNode}){
  return <section className="surface access-card" data-access={access}>
   <span className="access-icon">{access==='forbidden'?<ShieldCheck/>:<LockKeyhole/>}</span>
   <span className="eyebrow">{c.session}</span><h1>{access==='error'?c.error:roleDenied?c.roleDenied:c.denied}</h1>
-  <p>{access==='error'?error:roleDenied?c.roleDeniedHint:c.deniedHint}</p>
-  <div className="access-actions">{access==='error'&&<button type="button" className="btn primary" onClick={()=>void refresh()}>{c.retry}</button>}<Link className="btn secondary" href="/">{c.back}</Link></div>
+  <p>{access==='error'?error:roleDenied?c.roleDeniedHint:adminViews.has(view)?work.hint:c.deniedHint}</p>
+  {switchError&&<p role="alert">{work.error}</p>}
+  <div className="access-actions">
+   {access==='error'&&<button type="button" className="btn primary" onClick={()=>void refresh()}>{c.retry}</button>}
+   {access==='forbidden'&&adminViews.has(view)&&<button type="button" className="btn primary" disabled={switching} onClick={()=>void switchAccount()}>{switching?work.switching:work.account}</button>}
+   <Link className="btn secondary" href="/">{c.back}</Link>
+  </div>
  </section>;
 }
 
