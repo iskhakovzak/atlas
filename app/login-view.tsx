@@ -3,7 +3,8 @@ import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} fro
 import {markSignedIn} from '@/lib/market/action-session';
 import {ArrowLeft,ArrowRight,ChevronRight,Loader2,Mail,MapPin,MessageCircle,Package,Send,ShieldCheck,Smartphone} from 'lucide-react';
 import {useMarket} from '@/lib/market/store';
-import {safeReturnTo} from '@/lib/auth/return-to';
+import {loginPath,safeReturnTo} from '@/lib/auth/return-to';
+import SiteLink from '@/components/site-link';
 import {isStaffSignInTarget} from '@/lib/market/access';
 import {telegramUserFromHash,telegramUserFromMessage,telegramWidgetOrigin,telegramWidgetScript,type TelegramWidgetUser} from '@/lib/auth/telegram-widget';
 import {appleSignInNative,isNative,nativePlatform,openExternal} from '@/lib/native/bridge';
@@ -106,9 +107,9 @@ export function AppleButton({methods,returnTo,label,link=false,className='btn ap
 }
 
 const staffSignInCopy=/*@__PURE__*/withCyrillic({
- ru:{title:'Вход в управление Atlas',intro:'Войдите с рабочей почтой, которой выдан доступ. При входе через Google выберите этот адрес.'},
- uz:{title:'Atlas boshqaruviga kirish',intro:'Ruxsat berilgan ish pochtangiz bilan kiring. Google orqali kirishda shu manzilni tanlang.'},
- en:{title:'Sign in to Atlas management',intro:'Use the work email that has access. Select that address when signing in with Google.'},
+ ru:{title:'Вход в управление Atlas',intro:'Войдите с рабочей почтой, которой выдан доступ. При входе через Google выберите этот адрес.',customerEntry:'Вход для покупателей'},
+ uz:{title:'Atlas boshqaruviga kirish',intro:'Ruxsat berilgan ish pochtangiz bilan kiring. Google orqali kirishda shu manzilni tanlang.',customerEntry:'Xaridorlar uchun kirish'},
+ en:{title:'Sign in to Atlas management',intro:'Use the work email that has access. Select that address when signing in with Google.',customerEntry:'Customer sign-in'},
 });
 export function LoginView(){
  const {status,state,pricing}=useMarket();
@@ -172,6 +173,7 @@ export function LoginView(){
    <button type="button" className="text-button login-back" onClick={()=>{setTab(null);setError(null)}}><ArrowLeft size={16} aria-hidden="true"/>{w.back}</button>
    <OtpLogin key={tab} channel={tab} c={c} dev={!!methods.devCodes} onDone={done} onError={showError}/>
   </div>}
+  {staff&&<SiteLink href={loginPath('/account')} className="text-button login-back">{work.customerEntry}<ArrowRight size={16} aria-hidden="true"/></SiteLink>}
   <small className="login-legal">{c.legal.before}<a href="/terms">{c.legal.terms}</a>{c.legal.and}<a href="/privacy">{c.legal.privacy}</a>{c.legal.after}</small>
  </section>
   <aside className="surface login-benefits" aria-labelledby="login-benefits-title">

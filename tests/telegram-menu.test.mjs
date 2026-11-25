@@ -226,9 +226,12 @@ test('first Start selects a language, Settings changes it, and personal Telegram
   assert.equal(pref(stranger),undefined);
 });
 
-test('the new language chooser does not interrupt sign-in or previously requested order notifications',async t=>{
+test('first sign-in through Telegram registers an account and keeps order notification prompts working',async t=>{
   const f=await fixture(t);
   const login=await f.h.route('app/api/auth/telegram/bot/route.ts');
+  const buyerId='tg:'+buyer;
+  const findBuyer=()=>f.h.db.sqlite.prepare('SELECT user_id FROM market_accounts WHERE user_id=?').get(buyerId);
+  assert.equal(findBuyer(),undefined);
   const next=await f.h.call(login.POST,{method:'POST',body:{step:'start'}});
   assert.equal(next.status,200);
   const {token:code}=await next.json();
@@ -239,6 +242,10 @@ test('the new language chooser does not interrupt sign-in or previously requeste
   const signedIn=await f.h.call(login.POST,{method:'POST',cookie:browserCookie,body:{step:'check',token:code}});
   assert.equal(signedIn.status,200);
   assert.equal((await signedIn.json()).status,'done');
+  assert.equal(findBuyer()?.user_id,buyerId);
+  const operations=await f.h.route('app/api/operations/route.ts');
+  const session=signedIn.headers.get('set-cookie').split(';')[0];
+  assert.equal((await f.h.call(operations.GET,{cookie:session,url:'/api/operations?customers=list'})).status,403);
 
   const account=blank();
   account.communication={...account.communication,telegramEnabled:false,telegramPendingAt:Date.now()};
