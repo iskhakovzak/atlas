@@ -193,7 +193,7 @@ test('first Start selects a language, Settings changes it, and personal Telegram
   assert.equal(pref(buyer),undefined);
   await f.tap(buyer,'ab:lang:en:home');
   assert.match(f.last(buyer).body.text,/Choose an option/);
-  assert.ok(f.last(buyer).body.reply_markup.inline_keyboard.flat().some(item=>item.url==='https://atlasmarket.uz/order-by-link'));
+  assert.ok(f.last(buyer).body.reply_markup.inline_keyboard.flat().some(item=>item.url==='https://atlasmarket.uz/login?return_to=%2Forder-by-link'));
   assert.equal(pref(buyer).language,'en');
   assert.equal(pref(buyer).menu_language,null);
   fail=false;

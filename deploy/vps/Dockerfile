@@ -10,6 +10,8 @@ ENV NODE_ENV=production ATLAS_DATA_DIR=/atlas-data ATLAS_ENV_FILE=/run/atlas/env
 ENV ATLAS_AMAZON_US_VPS_DIRECT=1
 # Oh Polly US uses the public Shopify product and currency endpoints from Contabo.
 ENV ATLAS_OH_POLLY_US_VPS_DIRECT=1
+# Target US product pages and their public product service use Contabo US egress.
+ENV ATLAS_TARGET_US_VPS_DIRECT=1
 USER node
 EXPOSE 3000
 CMD ["node","node_modules/vinext/dist/cli.js","start","--port","3000","--hostname","0.0.0.0"]

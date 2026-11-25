@@ -447,3 +447,99 @@ test('a product selected through the query and an unlisted product URL keep thei
   assert.equal(merchant.mock.callCount(), 1);
   await h.settle();
 });
+
+test('an authenticated shopper gets their own notice when a guest warm-up shares a blocked import', async t => {
+  const h = routeHarness({
+    ATLAS_IMPORT_MONITOR: 'on',
+    ATLAS_MONITOR_TELEGRAM: '112200',
+    TELEGRAM_BOT_TOKEN: 'test-token',
+    TELEGRAM_BOT_USERNAME: 'atlas_test_bot',
+  }), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const subject = 'tg:12345678';
+  const cookie = h.signIn({userId: subject, displayName: 'Fixture buyer'});
+  h.db.sqlite.prepare('INSERT INTO market_telegram_contacts (subject,name,username,updated_at) VALUES (?,?,?,?)')
+    .run(subject, 'Fixture buyer', 'fixture_buyer', Date.now());
+  const url = 'https://www.hoka.com/products/blocked-shared-attempt';
+  const alerts = [];
+  let requested, release;
+  let merchantCalls = 0;
+  const started = new Promise(resolve => { requested = resolve; });
+  const delayed = new Promise(resolve => { release = resolve; });
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    if (new URL(String(input)).hostname === 'api.telegram.org') {
+      alerts.push(JSON.parse(init.body).text);
+      return Response.json({ok: true});
+    }
+    assert.equal(String(input), url);
+    merchantCalls++;
+    requested();
+    await delayed;
+    return new Response('Access denied', {status: 403});
+  });
+
+  let shopperRated;
+  const rated = new Promise(resolve => { shopperRated = resolve; });
+  const prepare = h.db.prepare;
+  h.db.prepare = sql => {
+    const statement = prepare(sql);
+    if (!sql.startsWith('INSERT INTO market_rate_limits')) return statement;
+    return {...statement, bind: (...args) => {
+      const bound = statement.bind(...args);
+      return {...bound, first: async () => {
+        const row = await bound.first();
+        if (String(args[0]).startsWith(subject + ':import:')) shopperRated();
+        return row;
+      }};
+    }};
+  };
+
+  const warm = shopperImport(h, POST, {url, warm: true});
+  await started;
+  const shopper = h.call(POST, {method: 'POST', url: '/api/import', cookie, body: {url}});
+  await rated;
+  await new Promise(resolve => setImmediate(resolve));
+  release();
+  assert.deepEqual((await Promise.all([warm, shopper])).map(response => response.status), [422, 422]);
+  await h.settle();
+
+  assert.equal(merchantCalls, 1);
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /Покупатель: Fixture buyer/);
+  assert.ok(alerts[0].includes('tab=customers&amp;customer=tg%3A12345678'));
+  assert.ok(alerts[0].includes('https://t.me/fixture_buyer'));
+  assert.equal(h.db.sqlite.prepare('SELECT count(*) AS count FROM market_import_outcomes').get().count, 1);
+});
+
+test('the US VPS reads Target prices directly before asking a configured proxy', async t => {
+  const h = routeHarness({
+    ATLAS_TARGET_US_VPS_DIRECT: '1',
+    ATLAS_TASHKENT_PROXY_URL: 'https://gateway.example.com/v1/fetch',
+    ATLAS_TASHKENT_PROXY_SECRET: 'fixture-secret'.padEnd(32, 'x'),
+  }), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(String(input));
+    calls.push(url.hostname);
+    assert.equal(url.hostname, 'redsky.target.com');
+    assert.equal(url.searchParams.get('tcin'), '79616438');
+    return Response.json({data: {product: {
+      tcin: '79616438',
+      item: {
+        product_description: {title: 'Fixture mug'},
+        enrichment: {image_info: {primary_image: {url: 'https://target.scene7.com/mug.jpg'}}},
+      },
+      price: {current_retail: 8},
+    }}});
+  });
+
+  const url = 'https://www.target.com/p/fixture-mug/-/A-79616438';
+  const response = await shopperImport(h, POST, {url, fresh: true});
+  assert.equal(response.status, 200);
+  const product = await response.json();
+  assert.equal(product.price, 8);
+  assert.equal(product.currency, 'USD');
+  assert.deepEqual(calls, ['redsky.target.com']);
+  await h.settle();
+});

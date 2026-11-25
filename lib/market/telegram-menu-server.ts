@@ -59,7 +59,7 @@ export function mainMenuScreen(lang:MenuLanguage,staff:boolean):Screen {
     [button(t.orders,'orders'),button(t.tickets,'tickets')],
     [button(t.ask,'new'),button(t.faq,'faq')],
     ...(staff?[[button(t.staffHome,'staff')]]:[]),
-    [web(t.orderByLink,'/order-by-link')],
+    [web(t.orderByLink,'/login?return_to=%2Forder-by-link')],
     [button(t.settings,'settings'),web(t.site,'/')],
   ]};
 }

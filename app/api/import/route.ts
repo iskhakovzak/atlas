@@ -95,6 +95,12 @@ export async function POST(request: Request) {
       return json({ ...partial, sourceUrl, error: message, ...(unsupported ? { errorCode: unsupported.code } : {}), manualEntryAvailable: true, orderByHand: canManuallyEnter, monitored, ...(kind === 'link' ? { errorKind: 'link' } : {}) }, 422);
     };
 
+    const reportFailure = (error: unknown, url: string, options: {replay?: boolean} = {}) => {
+      const diagnostic = error instanceof ManualEntryFallbackError ? describeImportDiagnostic(error.diagnostic) : '';
+      const event = classifyImportError(error, diagnostic);
+      if (event) monitorImport(request, user, {host: new URL(url).hostname, url, ...event, quiet: warm, ...options});
+    };
+
     // Answers that ask no store, so they are given before the rate limit: a wall or an incomplete page from the last
     // 90 s — with fresh (the link opened to order, or "Retry automatic import") only from the last 15 s, so a one-off
     // wall does not answer the customer's retry, yet the store gets at most one live attempt per 15 s for the link —
@@ -106,8 +112,7 @@ export async function POST(request: Request) {
       if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host) || isKnownNonProductImportUrl(page)) return undefined;
       const wall = cacheOnly ? undefined : flights.recentFailure(sourceUrl, fresh ? freshRetryGapMs : undefined);
       if (wall) {
-        const sorted = warm ? undefined : classifyImportError(wall);
-        if (sorted) monitorImport(request, user, { host, url: sourceUrl, ...sorted, replay: true });
+        if (!warm) reportFailure(wall, sourceUrl, {replay: true});
         return failed(wall);
       }
       const recentOnly = !cacheOnly && fresh;
@@ -171,8 +176,7 @@ export async function POST(request: Request) {
     const host = page.hostname;
     if (isKnownNonProductImportUrl(page)) {
       const error = new ProductPageRequiredError();
-      const sorted = warm ? undefined : classifyImportError(error);
-      if (sorted) monitorImport(request, user, {host, url: sourceUrl, ...sorted});
+      if (!warm) reportFailure(error, sourceUrl);
       timings.lookup = performance.now() - started;
       return timed(failed(error));
     }
@@ -199,14 +203,12 @@ export async function POST(request: Request) {
     const url = sourceUrl;
     timings.lookup = performance.now() - started;
     const merchantStarted = performance.now();
-    const { outcome, checkedAt: fetchedAt } = await flights.run(url, async () => {
+    const { outcome, checkedAt: fetchedAt, leader } = await flights.run(url, async () => {
       try { return await fetchProduct(url, merchantRequest); }
       finally { timings.merchant = performance.now() - merchantStarted; }
     }, async ({outcome, checkedAt}) => {
       if (!outcome.ok) {
-        const diagnostic = outcome.error instanceof ManualEntryFallbackError ? describeImportDiagnostic(outcome.error.diagnostic) : '';
-        const sorted = classifyImportError(outcome.error, diagnostic);
-        if (sorted) monitorImport(request, user, { host, url, ...sorted, quiet: warm });
+        reportFailure(outcome.error, url);
         if (isConfirmedEbaySoldOut(outcome.error)) {
           const error = outcome.error;
           deferBackground(import('@/lib/market/catalog-refresh').then(({ refreshCatalogFromLiveImport }) => refreshCatalogFromLiveImport(url, { error }, checkedAt)), 'Catalog live stock update failed');
@@ -237,7 +239,11 @@ export async function POST(request: Request) {
       deferBackground(import('@/lib/market/catalog-refresh').then(({ refreshCatalogFromLiveImport }) => refreshCatalogFromLiveImport(url, { data }, checkedAt)), 'Catalog live refresh failed');
     });
     timings.merchant ??= performance.now() - merchantStarted;
-    if (!outcome.ok) return timed(failed(outcome.error));
+    if (!outcome.ok) {
+      // The shared merchant attempt is counted once. A foreground follower still gets its own customer notice.
+      if (!leader && !warm) reportFailure(outcome.error, url, {replay: true});
+      return timed(failed(outcome.error));
+    }
     return timed(json({ ...outcome.data, fetchedAt, expiresAt: fetchedAt + importCacheMs, cached: false }));
   } catch (error) {
     return timed(await failure(error, request));
