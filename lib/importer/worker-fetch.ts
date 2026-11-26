@@ -39,6 +39,9 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
   const localOhPolly=routing.ATLAS_OH_POLLY_US_VPS_DIRECT==='1'&&target.hostname==='us.ohpolly.com';
   // Target's page and public product endpoint answer from the US VPS.
   const localTarget=routing.ATLAS_TARGET_US_VPS_DIRECT==='1'&&['target.com','www.target.com',targetApiHost].includes(target.hostname);
+  // Chanel US product pages deny server HTTP requests and answer the configured browser gateway.
+  const chanelUsProduct=['chanel.com','www.chanel.com'].includes(target.hostname)
+    && /^\/us\/(?:makeup|fragrance|skincare)\/p\/\d{6}(?:\/|$)/i.test(target.pathname);
   // These product pages answer the desktop gateway. A brief outage must not skip it for five minutes
   // or leave the request waiting for the older US proxy, which did not return the requested product pages.
   const preferTashkent=Boolean(tashkent)&&prefersTashkentGateway(target);
@@ -47,11 +50,15 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
     const routes:MerchantRoute[]=[];
     if(localOhPolly||localTarget)routes.push({name:'us-vps',fetch});
     // Stores only the gateway's own Chrome reads, and slow pages like Amazon, get time for it (1-10 s); the rest keep 3 s.
-    if(tashkent)routes.push({name:'tashkent',fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret}),attemptMs:target=>needsLongGatewayTurn(target.hostname)?9_000:undefined});
+    if(tashkent)routes.push({
+      name:'tashkent',
+      fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret,engine:chanelUsProduct?'browser':'auto'}),
+      attemptMs:target=>chanelUsProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
+    });
     if(localAmazon)routes.push({name:'us-vps',fetch});
     else if(endpoint&&!localOhPolly&&!localTarget&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
     if(residential)routes.push({name:'residential',fetch:createMerchantProxyFetch({endpoint:residential,secret:residentialSecret})});
-    const routed=withMerchantRoutes(routes,undefined,preferTashkent?undefined:routeMemory);
+    const routed=withMerchantRoutes(routes,undefined,preferTashkent||chanelUsProduct?undefined:routeMemory);
     return (preferTashkent?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
   }
   if(!endpoint&&!secret)return fetch(input,init);

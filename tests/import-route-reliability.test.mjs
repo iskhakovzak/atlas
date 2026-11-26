@@ -543,3 +543,43 @@ test('the US VPS reads Target prices directly before asking a configured proxy',
   assert.deepEqual(calls, ['redsky.target.com']);
   await h.settle();
 });
+
+test('a Chanel US product uses the configured browser gateway on its first attempt', async t => {
+  const gateway = 'https://gateway.example.com/v1/fetch';
+  const h = routeHarness({
+    ATLAS_TASHKENT_PROXY_URL: gateway,
+    ATLAS_TASHKENT_PROXY_SECRET: 'fixture-secret'.padEnd(32, 'x'),
+    ATLAS_IMPORT_PROXY_URL: 'https://egress.example.com/v1/fetch',
+    ATLAS_IMPORT_PROXY_SECRET: 'fixture-secret'.padEnd(32, 'x'),
+  }), {POST} = await h.route(importPath);
+  t.after(() => h.db.sqlite.close());
+
+  const url = 'https://www.chanel.com/us/makeup/p/132210/fixture-powder/';
+  const data = {
+    '@context': 'https://schema.org', '@type': 'Product', url, sku: '132210',
+    name: 'Fixture powder', image: 'https://www.chanel.com/images/fixture.jpg',
+    offers: {'@type': 'Offer', price: '61', priceCurrency: 'USD', availability: 'https://schema.org/InStock'},
+  };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    calls.push(String(input));
+    const request = JSON.parse(init.body);
+    assert.equal(request.url, url);
+    assert.equal(request.engine, 'browser');
+    assert.equal(request.deadlineMs, 8_700);
+    const html = '<script type="application/ld+json">' + JSON.stringify(data) + '</script>';
+    return Response.json({
+      version: 1, status: 200, headers: {contentType: 'text/html'}, engine: 'browser',
+      body: Buffer.from(html).toString('base64'),
+    });
+  });
+
+  const response = await shopperImport(h, POST, {url, fresh: true});
+  assert.equal(response.status, 200);
+  const product = await response.json();
+  assert.equal(product.title, 'Fixture powder');
+  assert.equal(product.price, 61);
+  assert.equal(product.currency, 'USD');
+  assert.deepEqual(calls, [gateway]);
+  await h.settle();
+});
