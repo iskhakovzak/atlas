@@ -47,6 +47,14 @@ import { useGuestCart, useGuestMerging } from "./use-guest-cart";
 const emptyDelivery: DeliveryProfile = { recipient: "", phone: "", region: "Ташкент", city: "Ташкент", address: "", postalCode: "", comment: "" };
 type Field = "savedPostal" | "recipient" | "phone" | "address" | "postal";
 const fieldIds: Record<Field, string> = { savedPostal: "co-saved-postal", recipient: "co-recipient", phone: "co-phone", address: "co-address", postal: "co-postal" };
+
+function showPlacedCheckout(key: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("placed", key);
+  const historyState = { ...window.history.state };
+  delete historyState.atlasCheckoutAttempt;
+  window.history.replaceState(historyState, "", url);
+}
 /** Store refusals that repriced or marked the cart: the page shows what changed instead of an error. */
 const repricedCodes = new Set(["err_35", "err_36", "err_37", "err_38"]);
 const promoCodes = new Set(["err_87", "err_88", "err_89", "err_90", "err_91", "err_96"]);
@@ -242,6 +250,8 @@ export function CheckoutView() {
       const signature = cartSignature(state.cart);
       if (checkoutKey.current?.signature !== signature) checkoutKey.current = { signature, key: crypto.randomUUID() };
       const key = checkoutKey.current.key;
+      // Keep only the idempotency key on this history entry. A reload can use it to find a saved request.
+      window.history.replaceState({ ...window.history.state, atlasCheckoutAttempt: key }, "");
       const sentDelivery = manual && onlyServedCity ? { ...delivery, region: onlyServedCity, city: onlyServedCity } : delivery;
       const ok = await act({
         type: "checkout", key, signature, useBalance, expectedCredit: credit, consentVersion: customsVersion,
@@ -268,7 +278,7 @@ export function CheckoutView() {
         return;
       }
       checkoutKey.current = null;
-      window.history.replaceState(window.history.state, "", "/cart/checkout?placed=" + encodeURIComponent(key));
+      showPlacedCheckout(key);
       flushSync(() => {setOpenTelegramFor(key);setPlaced(key)});
       window.scrollTo({ top: 0, behavior: "instant" });
     } finally { placing.current = false; setPaying(false); }
@@ -276,18 +286,19 @@ export function CheckoutView() {
   async function recheck() {
     if ((await runCheck()) === "done") toast.message(t.checkout.check.rechecked);
   }
-  // The answer to «Оплатить» was lost (the connection dropped after the server placed the orders): the account read
-  // again carries orders with this checkout key, so the page goes on to «Заказ принят» instead of an empty cart.
+  // A lost response or a refresh can leave the browser without an acknowledgement. Only a matching order in
+  // the authenticated account confirms that the request was saved.
   useEffect(() => {
-    const tried = checkoutKey.current?.key;
-    if (placed || !tried || placing.current || !state.orders.some((order) => order.batchId === tried)) return;
+    if (!ready || placed || placing.current) return;
+    const tried = checkoutKey.current?.key ?? window.history.state?.atlasCheckoutAttempt;
+    if (typeof tried !== "string" || !state.orders.some((order) => order.batchId === tried)) return;
     checkoutKey.current = null;
     queueMicrotask(() => {
       setPlaced(tried);
-      window.history.replaceState(window.history.state, "", "/cart/checkout?placed=" + encodeURIComponent(tried));
+      showPlacedCheckout(tried);
       window.scrollTo({ top: 0, behavior: "instant" });
     });
-  }, [state.orders, placed, paying]);
+  }, [state.orders, placed, paying, ready]);
   const placedOrders = placed ? state.orders.filter((order) => order.batchId === placed) : [];
 
   // Signed in on this page (a code, Telegram): focus moves to the next step, Получатель, instead of falling to the page.
@@ -515,7 +526,7 @@ function PlacedView({ orders, loading, guest, auto, locale, onSignedIn }: { orde
   const first = orders[0];
   const manual=orders.some(order=>order.manualCheckout);
   const activeManual=orders.find(order=>order.manualCheckout&&!order.cancelled&&(order.payment?.status==='pending'||order.extraCharges?.some(charge=>charge.status==='pending')));
-  const title=manual?launch.saved:t.title;
+  const title=first?(manual?launch.saved:t.title):checkoutCopy[locale].checkout.title;
   const recipientId = first?.deliveryProfileId;
   const identities = state.identityProfiles ?? (state.identityProfile ? [state.identityProfile] : []);
   const passportReady = Boolean(first?.identity || (recipientId && identities.some((identity) => identity.recipientProfileId === recipientId)));
@@ -529,7 +540,7 @@ function PlacedView({ orders, loading, guest, auto, locale, onSignedIn }: { orde
   }, [title]);
   return <div className="co-page co-placed-page">
     <section className="co-placed" aria-labelledby="co-placed-title">
-      <svg className="co-placed-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" /><path d="M20 33.5l8 8 16-17" /></svg>
+      {first && <svg className="co-placed-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" /><path d="M20 33.5l8 8 16-17" /></svg>}
       <h1 id="co-placed-title" tabIndex={-1}>{title}</h1>
       {guest ? <div className="co-placed-signin"><p>{t.signin}</p><CheckoutSignIn locale={locale} onDone={onSignedIn} /></div>
         : loading ? <p className="co-hint"><Loader2 size={16} className="spin" aria-hidden="true" /></p> : !first ? <p>{launch.checkoutMissing}</p> : <>

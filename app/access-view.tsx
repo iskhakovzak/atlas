@@ -50,12 +50,21 @@ export function AccessView({view,children}:{view:string;children:ReactNode}){
  // Without a session cookie (sign-in is cookie-only) there is nothing to wait for, so it goes before /api/account answers.
  const toSignIn=access==='signin'||(access==='loading'&&!sessionHint);
  useEffect(()=>{if(toSignIn)window.location.replace(signInPath(window.location.pathname+window.location.search+window.location.hash))},[toSignIn]);
- if(access==='allow'){
-  // A verified staff member can use the queue and reach it from the profile. The phone is a checkout contact.
-  const customerContactPage=view==='checkout'||(memberViews.has(view)&&!(view==='account'&&staff));
-  if(user?.phoneRequired&&!state.launchContact?.phone&&customerContactPage)return <LaunchContactForm required/>;
-  return children;
-}
+ // A verified staff member can use the queue and reach it from the profile. The phone is a checkout contact.
+ const customerContactPage=view==='checkout'||(memberViews.has(view)&&!(view==='account'&&staff));
+ const contactRequired=access==='allow'&&Boolean(user?.phoneRequired&&!state.launchContact?.phone&&customerContactPage);
+ const previousContactGate=useRef(contactRequired);
+ useLayoutEffect(()=>{
+  const wasRequired=previousContactGate.current;
+  previousContactGate.current=contactRequired;
+  if(!wasRequired||contactRequired||access!=='allow')return;
+  const anchor=document.getElementById(window.location.hash.slice(1));
+  if(anchor){anchor.scrollIntoView({block:'start',behavior:'instant'});return}
+  document.getElementById('main')?.focus({preventScroll:true});
+  window.scrollTo({top:0,behavior:'instant'});
+ },[access,contactRequired]);
+ if(contactRequired)return <LaunchContactForm required/>;
+ if(access==='allow')return children;
  // Page-shaped placeholders instead of a "checking your session" card; they only show if the answer takes a moment.
  if(access==='loading'||access==='signin')return view==='account'?<AccountSkeleton label={c.loading}/>:<div className="access-loading"><LoadingCards label={c.loading} rows={view==='cart'?2:view==='orders'?3:4} shape={view==='cart'?'basket':view==='orders'?'order':'list'}/></div>;
  // Only a failed session check or a role without access gets a card; a guest has already been sent to sign-in.

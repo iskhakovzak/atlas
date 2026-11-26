@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, ArrowUpRight, ChevronDown, Clock3, Info, Link2 } from 'lucide-react';
 import Link from '@/components/site-link';
 import { PasteButton } from '@/components/paste-button';
@@ -75,16 +75,17 @@ function StoreLinkBox({ slug, domain, label }: { slug: string; domain: string; l
   const c = storesCopy[locale];
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
+  const field = useRef<HTMLInputElement>(null);
   const id = 'store-link-' + slug;
   function submit(event: FormEvent) {
     event.preventDefault();
-    try { goToLinkOrder(url); } catch { setError(c.invalidLink); }
+    try { goToLinkOrder(url); } catch { setError(c.invalidLink); field.current?.focus(); }
   }
   return <form className="store-link" onSubmit={submit} noValidate>
     <label htmlFor={id} className="store-link-label">{label}</label>
     <div className="store-link-row">
       <span className="store-link-field"><Link2 size={20} aria-hidden="true" />
-        <input id={id} type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" value={url} placeholder={c.linkFrom(domain)} aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} onChange={(event) => { setUrl(event.target.value); setError(''); }} />
+        <input ref={field} id={id} type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" value={url} placeholder={c.linkFrom(domain)} aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} onChange={(event) => { setUrl(event.target.value); setError(''); }} />
         <PasteButton targetId={id} locale={state.communication.language} onPaste={(text) => { setUrl(text); setError(''); }} />
       </span>
       <button type="submit" className="btn primary"><span className="store-link-go">{c.calculate}</span><ArrowRight size={18} aria-hidden="true" /></button>

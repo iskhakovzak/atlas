@@ -45,6 +45,7 @@ export function AccountView() {
   const lang = state.communication.language;
   const c = accountCopy[lang];
   const [editor, setEditor] = useState<SavedDeliveryProfile | "new" | null>(null);
+  const [showAllTickets, setShowAllTickets] = useState(false);
   const [ticketOpen, setTicketOpen] = useState(false);
   const [ticket, setTicket] = useState({ subject: "", text: "" });
   // The support form on its way ("new" or the ticket id): its button is locked and says "Sending…".
@@ -72,6 +73,7 @@ export function AccountView() {
   const parcels = buyerParcels(state.orders);
   const activeParcels = parcels.filter(parcelActive);
   const actions = profileActions(state);
+  const visibleTickets = showAllTickets ? state.supportTickets : state.supportTickets.slice(0, 3);
   const unread = state.notifications.filter(item => !item.read).length;
   const balance = balanceOf(state);
   const allowance = monthlyAllowance(state, pricing.fx);
@@ -152,13 +154,16 @@ export function AccountView() {
         <section className="cabinet-card" id="support" aria-labelledby="cabinet-support-title">
           <div className="cabinet-card-head"><div><h2 id="cabinet-support-title">{c.support.title}<InfoTip locale={lang}>{c.support.lead}</InfoTip></h2><p className="cabinet-lead tip-text">{c.support.lead}</p></div>
             {telegram && <a className="btn secondary" href={`https://t.me/${telegram}`} target="_blank" rel="noopener noreferrer">{c.support.telegram}<ArrowUpRight size={16} aria-hidden="true" /></a>}</div>
-          {state.supportTickets.length ? <ul className="cabinet-tickets">{state.supportTickets.slice(0, 3).map(item => <li key={item.id}>
+          {state.supportTickets.length ? <ul className="cabinet-tickets" id="cabinet-tickets">{visibleTickets.map(item => <li key={item.id}>
             <div className="cabinet-ticket-head"><b>{item.subject}</b><span className={"cabinet-status " + item.status}>{item.status === "open" ? c.support.waiting : item.status === "answered" ? c.support.answered : c.support.closed}</span></div>
             <details><summary>{c.support.history} · {c.support.messages(item.replies.length)}</summary>
               {item.replies.map(reply => <p className="ticket-reply" key={reply.id}><b>{reply.author === "support" ? c.support.team : c.support.you}</b><br />{reply.text}</p>)}
               {item.status !== "closed" && <form className="support-reply-form" onSubmit={async event => { event.preventDefault(); if (sending) return; const form = event.currentTarget; const input = form.elements.namedItem("reply") as HTMLInputElement; setSending(item.id); try { if (await act({ type: "support-reply", id: item.id, text: input.value })) input.value = ""; } finally { setSending(null); } }}><input name="reply" aria-label={c.support.replyPlaceholder} required minLength={3} maxLength={1000} placeholder={c.support.replyPlaceholder} /><button className="btn secondary" disabled={Boolean(sending)} aria-busy={sending === item.id}>{sending === item.id ? c.support.sending : c.support.reply}</button></form>}
             </details>
           </li>)}</ul> : null}
+          {state.supportTickets.length > 3 && <button type="button" className="btn secondary cabinet-history-toggle" aria-controls="cabinet-tickets" aria-expanded={showAllTickets} onClick={() => setShowAllTickets(!showAllTickets)}>
+            {showAllTickets ? c.support.showRecent : c.support.showAll(state.supportTickets.length)}
+          </button>}
           {ticketOpen ? <form className="cabinet-ticket-form" onSubmit={async event => { event.preventDefault(); if (sending) return; setSending("new"); try { if (await act({ type: "support-create", subject: ticket.subject, text: ticket.text })) { setTicket({ subject: "", text: "" }); setTicketOpen(false); toast.success(c.support.sent); } } finally { setSending(null); } }}>
             <label htmlFor="support-subject">{c.support.subject}</label><input id="support-subject" required minLength={3} maxLength={120} value={ticket.subject} onChange={event => setTicket({ ...ticket, subject: event.target.value })} />
             <label htmlFor="support-question">{c.support.question}</label><textarea id="support-question" required minLength={3} maxLength={1000} rows={4} value={ticket.text} onChange={event => setTicket({ ...ticket, text: event.target.value })} />

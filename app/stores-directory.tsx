@@ -74,6 +74,7 @@ export function StoresDirectory() {
   const [expanded, setExpanded] = useState<StoreFocus[]>([]);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   // The address is written only after it has been read: the mount render must not wipe a deep link first.
   const hydrated = useRef(false);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
@@ -174,7 +175,7 @@ export function StoresDirectory() {
       <div className="stores-hero-main">
         <h1>{c.title(storeBrands.length)}</h1>
         <p className="stores-intro">{c.intro}</p>
-        <label className="stores-search"><Search size={20} aria-hidden="true" /><span className="sr-only">{c.search}</span><input type="search" aria-label={c.search} value={query} maxLength={80} placeholder={c.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" className="icon-btn" aria-label={c.clear} onClick={() => setQuery('')}><X size={18} /></button>}</label>
+        <label className="stores-search"><Search size={20} aria-hidden="true" /><span className="sr-only">{c.search}</span><input ref={searchField} type="search" aria-label={c.search} value={query} maxLength={80} placeholder={c.search} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" className="icon-btn" aria-label={c.clear} onClick={() => { setQuery(''); searchField.current?.focus(); }}><X size={18} /></button>}</label>
         {query.trim() && <a className="stores-search-results" href="#stores-browse-title">{c.directory} · {c.count(list.length)}<ArrowRight size={16} aria-hidden="true" /></a>}
         <StoresLinkForm c={c} field={field} />
         <details className="stores-howto">
@@ -323,7 +324,7 @@ function StoresLinkForm({ c, field }: { c: Copy; field: RefObject<HTMLInputEleme
   const [error, setError] = useState('');
   function go(value: string) {
     try { goToLinkOrder(value); }
-    catch { setError(c.invalidLink); }
+    catch { setError(c.invalidLink); field.current?.focus(); }
   }
   function submit(event: FormEvent) { event.preventDefault(); go(url); }
   return <form className="stores-link" onSubmit={submit} noValidate>

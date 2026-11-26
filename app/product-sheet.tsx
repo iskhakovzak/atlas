@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {BadgeCheck,RotateCw} from 'lucide-react';
 import {X} from 'lucide-react';
 import {Sheet,SheetContent,SheetTitle,SheetDescription,SheetClose} from '@/components/ui/sheet';
@@ -38,6 +38,7 @@ export function ProductSheet({product,variant,onClose}:{product:Product|null;var
   const swipe=useSwipeClose(onClose);
   const {state}=useMarket();
   const productId=product?.id;
+  const opener=useRef<HTMLElement|null>(null);
   useEffect(()=>{if(productId)recordShoppingProduct(productId)},[productId]);
   const t=productDetailCopy[state.communication.language as Locale];
   // The product stays on the sheet while it slides away (×, swipe, Escape or Back all close it the same way): without
@@ -50,7 +51,18 @@ export function ProductSheet({product,variant,onClose}:{product:Product|null;var
   const {full,failed,retry}=useFullCatalogProduct(view as MerchantFind|null);
   return <Sheet open={!!product} onOpenChange={open=>{if(!open)onClose()}}>
     {/* Focus goes to the sheet itself, not the "×": a ring on the close button was the first thing seen on every open. */}
-    <SheetContent side={side} showCloseButton={false} className={'product-sheet pd-sheet product-sheet-'+side} onOpenAutoFocus={event=>{event.preventDefault();(event.currentTarget as HTMLElement|null)?.focus({preventScroll:true})}}>
+    <SheetContent side={side} showCloseButton={false} className={'product-sheet pd-sheet product-sheet-'+side} onOpenAutoFocus={event=>{
+        event.preventDefault();
+        const active=document.activeElement;
+        opener.current=active instanceof HTMLElement && active!==document.body ? active : null;
+        (event.currentTarget as HTMLElement|null)?.focus({preventScroll:true});
+      }} onCloseAutoFocus={event=>{
+        if(opener.current?.isConnected){
+          event.preventDefault();
+          opener.current.focus({preventScroll:true});
+        }
+        opener.current=null;
+      }}>
       {side==='bottom'&&<span className="sheet-handle" aria-hidden="true" {...swipe}/>}
       {view&&<>
         <SheetTitle className="sr-only">{view.name}</SheetTitle>

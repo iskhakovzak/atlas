@@ -202,3 +202,9 @@
 .pf-segmented button.selected { background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); font-weight: var(--fw-semibold); }
 :root .pf-theme-row { margin-top: var(--space-3); border-bottom: 0; padding-bottom: 0; }
 :root .pf-notices-lead { margin: var(--space-3) 0 var(--space-2); }
+
+.pf-hub .cabinet-history-toggle { margin: 0 0 var(--space-3); }
+.pf-hub .cabinet-tickets { grid-template-columns: minmax(0, 1fr); }
+.pf-hub .cabinet-ticket-head > b,
+.pf-hub .ticket-reply { overflow-wrap: anywhere; }
+.pf-hub .ticket-reply { white-space: pre-wrap; }

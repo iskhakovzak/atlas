@@ -84,7 +84,10 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
   const priceRange=catalogPriceSpread(product);
   const from=locale==='ru'?'от ':locale==='en'?'from ':'';
   const storePriceText = needsPrice ? (hasRecordedPrice ? fmt(product.sourcePrice!, product.sourceCurrency!) : cc.checkPrice) : (priceRange?from:'')+fmt(item.usd ?? product.usd, 'USD')+(priceRange&&locale!=='ru'&&locale!=='en'?' dan':'');
-  const open = () => select(product);
+  const open = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    select(product);
+  };
   // The sheet asks for the full product (options, photos) when it opens; a press on the card starts that a moment earlier.
   const preload = () => preloadCatalogProduct(product);
   // "+" and "В корзину" open the product page (colour, size and the sum are chosen there, redesign stage 5): the sheet
@@ -93,7 +96,7 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
   const openFromLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    open();
+    open(event);
   };
   // The brand's own eBay store reads as such, not as "eBay" (owner, 30 October 2026); the eBay mark stays beside it.
   const official = officialStoreBrand({ ...product, store: item.store });

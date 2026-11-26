@@ -80,6 +80,7 @@ function useLinkSubmit(){
   if(!target){
    if(!showInvalid)return;
    const words=Boolean(raw)&&!looksLikeLink(raw);
+   field.current?.focus();
    setError(words?c.hero.notLink:c.hero.invalid);
    setHelp(words?{store:storeNamedIn(raw,storeBrands),search:catalogSearchFor(raw,catalogProducts,locale)}:null);
    return;
