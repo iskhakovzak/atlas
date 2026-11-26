@@ -1,3 +1,4 @@
+import {casioUkWatchModel} from './source-identity.ts';
 import {env} from 'cloudflare:workers';
 import {createMerchantProxyFetch} from './proxy-client.mjs';
 import {withDirectFallback} from './egress.ts';
@@ -44,7 +45,8 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
     && /^\/us\/(?:makeup|fragrance|skincare)\/p\/\d{6}(?:\/|$)/i.test(target.pathname);
   // These product pages answer the desktop gateway. A brief outage must not skip it for five minutes
   // or leave the request waiting for the older US proxy, which did not return the requested product pages.
-  const preferTashkent=Boolean(tashkent)&&prefersTashkentGateway(target);
+  const casioUkProduct=Boolean(casioUkWatchModel(target));
+  const preferTashkent=Boolean(tashkent)&&(prefersTashkentGateway(target)||casioUkProduct);
   if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon||localOhPolly||localTarget){
     if(Boolean(tashkent)!==Boolean(tashkentSecret)||Boolean(residential)!==Boolean(residentialSecret)||Boolean(endpoint)!==Boolean(secret))throw new Error('Importer route is not fully configured.');
     const routes:MerchantRoute[]=[];
@@ -52,8 +54,8 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
     // Stores only the gateway's own Chrome reads, and slow pages like Amazon, get time for it (1-10 s); the rest keep 3 s.
     if(tashkent)routes.push({
       name:'tashkent',
-      fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret,engine:chanelUsProduct?'browser':'auto'}),
-      attemptMs:target=>chanelUsProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
+      fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret,engine:chanelUsProduct||casioUkProduct?'browser':'auto'}),
+      attemptMs:target=>chanelUsProduct||casioUkProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
     });
     if(localAmazon)routes.push({name:'us-vps',fetch});
     else if(endpoint&&!localOhPolly&&!localTarget&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
