@@ -9,7 +9,7 @@ import { priorityMerchantProfiles } from './merchant-profiles.ts';
 import { isEbayStoreHost } from './stores.ts';
 import { inferNikeFootwearSizeSystem } from '../market/nike-size-chart.ts';
 import { publicJsonStates } from './public-state.ts';
-import { ProductPageRequiredError, sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
+import { casioUkWatchModel, ProductPageRequiredError, sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
 import { enrichMerchantOptions } from './merchant-options.ts';
 import { extractShopifyHtml } from './shopify.ts';
 import { safeVariantSourceUrl } from './variant-normalization.ts';
@@ -1580,7 +1580,9 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   // Sephora US and Spain put product JSON-LD in a script without the usual
   // type attribute. Accept only these exact storefront hosts and the exact
   // listing URL; recommendations must never supply another item's price.
-  const sourceHost = new URL(sourceUrl).hostname.toLowerCase().replace(/^www\./, '');
+  const source = new URL(sourceUrl);
+  const sourceHost = source.hostname.replace(/^www\./, '');
+  const casioWatch = casioUkWatchModel(source);
   if (sourceHost === 'sephora.com' || sourceHost === 'sephora.es') {
     for (const match of html.matchAll(/<script\b(?=[^>]*\bid\s*=\s*["']linkJSON["'])[^>]*>([\s\S]*?)<\/script>/gi)) {
       try {
@@ -1611,10 +1613,11 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
 
   // Recommendation products can precede the actual product in JSON-LD. Keep a
   // matched parent group so its full option matrix survives the selection.
+  // Casio watch links select a specific model; a product without a URL cannot identify it.
   const groupNode = productNodes.find(n => Array.isArray(n.hasVariant) && n.hasVariant.length > 0 && (matchesNode(n) || n.hasVariant.some((child: Record<string, unknown>) => child && matchesNode(child))))
     ?? productNodes.find(n => [n['@type']].flat().includes('Product') && matchesNode(n))
     ?? productNodes.find(matchesNode)
-    ?? productNodes.find(n => !hasListingUrl(n) && (!Array.isArray(n.hasVariant) || !n.hasVariant.some((child: Record<string, unknown>) => child && hasListingUrl(child))));
+    ?? (!casioWatch ? productNodes.find(n => !hasListingUrl(n) && (!Array.isArray(n.hasVariant) || !n.hasVariant.some((child: Record<string, unknown>) => child && hasListingUrl(child)))) : undefined);
   // Vans publishes the option matrix in ProductGroup and the base offer/gallery
   // in a separate exact-URL Product. Merge only that explicitly matching parent.
   const groupChildren = Array.isArray(groupNode?.hasVariant) ? groupNode.hasVariant : [];
@@ -1752,7 +1755,7 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   const brand = zara?.brand ?? (structuredBrand ? readableBrand(structuredBrand, sourceUrl, {siteName: meta["og:site_name"], shopHandle: shopifyShopHandle(html)}) : new URL(sourceUrl).hostname.replace(/^www\./, ""));
   // The page's own breadcrumbs name the department ("Coats & Jackets"); the title and the top-level
   // category ("Men's Fashion, Shoes & Accessories") are only a guess when the crumbs say nothing.
-  const category = breadcrumbCategory(nodes) ?? inferProductCategory(
+  const category = casioWatch ? 'Аксессуары' : breadcrumbCategory(nodes) ?? inferProductCategory(
     [title, clean(p?.category), clean(p?.description)].filter(Boolean).join(" "),
     brand,
   );

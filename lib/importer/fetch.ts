@@ -9,7 +9,7 @@ import {extractVictoriasSecret, victoriasSecretRequest} from './victoriassecret.
 import {fillUltaVariantPrices, isUltaExtraction} from './ulta.ts';
 import {isEbayStoreHost,isManualEntryStoreHost,isSupportedStoreHost,supportedStoreCount} from './stores.ts';
 import {applyMerchantProfile} from './merchant-profiles.ts';
-import {isKnownNonProductImportUrl, isMerchantProductUrl, ProductPageRequiredError, sameMerchantRedirect} from './source-identity.ts';
+import {casioUkWatchModel, isKnownNonProductImportUrl, isMerchantProductUrl, ProductPageRequiredError, sameMerchantRedirect} from './source-identity.ts';
 import {isMerchantChallengePage} from './challenge.ts';
 import {EbayBrowseApiError, EbayListingUnavailableError, EbayManualReviewError, fetchEbayProduct, type EbayBrowseConfig} from './ebay.ts';
 import {BrightDataApiError, BrightDataPendingError, brightDataCollectionRunning, brightDataStoreNames, brightDataTarget, fetchBrightDataProduct, type BrightDataRuntime} from './brightdata.ts';
@@ -749,6 +749,16 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
     return finalizeExtraction(withEgressWarning(extracted, page.direct),page.url.href);
   } catch(error) {
     if (error instanceof ProductPageRequiredError) throw error;
+    const casioModel = casioUkWatchModel(url);
+    if (casioModel && (error instanceof ManualEntryFallbackError && !error.partial || error instanceof Error && error.name === 'AbortError')) {
+      // The model comes from the product link. Price, stock and the photo still need the storefront.
+      const partial: Extracted = {
+        sourceUrl: url.href, title: 'CASIO ' + casioModel, brand: 'CASIO', country: 'Великобритания',
+        category: 'Аксессуары', warnings: [],
+      };
+      const fallback = error instanceof ManualEntryFallbackError ? error : undefined;
+      throw withDiagnostic(new ManualEntryFallbackError(fallback?.message, partial, fallback?.reason ?? 'timeout'), {...fallback?.diagnostic});
+    }
     // eBay blocks or reshapes public listing responses often. Keep those links
     // in the manual-confirmation flow instead of stranding the customer on a
     // hard import error. A confirmed 404/410 is still definitive and must not
