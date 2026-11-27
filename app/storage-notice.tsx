@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { Cookie } from "lucide-react";
 import Link from "@/components/site-link";
@@ -69,6 +70,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   const pathname = usePathname() ?? "";
   const [phase, setPhase] = useState<Phase>("hidden");
   const [settings, setSettings] = useState(false);
+  const [checkoutSlot, setCheckoutSlot] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState({ analytics: false, partners: false });
   const panelId = useId();
   const titleId = useId();
@@ -79,6 +81,17 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   const confirmAnalytics = status === "authenticated" && ready && choice?.analytics === true && !accountChoice?.analytics;
   const needed = known && (choice === null || missingKey.length > 0 || confirmAnalytics);
   const onLogin = pathname.startsWith("/login");
+
+  // In mobile checkout, keep the notice in flow so both the consent actions and the address remain reachable.
+  useEffect(() => {
+    if (pathname !== "/cart/checkout") return;
+    const mobile = window.matchMedia("(max-width: 760px)");
+    const place = () => setCheckoutSlot(mobile.matches ? document.getElementById("checkout-consent-slot") : null);
+    const frame = window.requestAnimationFrame(place);
+    mobile.addEventListener("change", place);
+    return () => { window.cancelAnimationFrame(frame); mobile.removeEventListener("change", place); };
+  }, [pathname, phase]);
+  const inlineSlot = pathname === "/cart/checkout" && checkoutSlot?.isConnected ? checkoutSlot : null;
 
   // Asked by itself: after the first paint and a short pause, so the card is never the page's largest paint.
   useEffect(() => {
@@ -95,7 +108,10 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
       setDraft({ analytics: choice?.analytics === true, partners: choice?.partners === true });
       setSettings(true);
       setPhase("shown");
-      window.requestAnimationFrame(() => card.current?.querySelector<HTMLElement>("[role=switch]:not(:disabled)")?.focus({ preventScroll: true }));
+      window.requestAnimationFrame(() => {
+        const element = card.current;
+        element?.querySelector<HTMLElement>("[role=switch]:not(:disabled)")?.focus({ preventScroll: !element.closest(".co-consent-slot") });
+      });
     };
     window.addEventListener(consentOpenEvent, open);
     return () => window.removeEventListener(consentOpenEvent, open);
@@ -107,7 +123,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   // heights; a bar that grew (a two-line button in Uzbek, a 360 px screen) would still reach under it. While the card is
   // up it is lifted, when needed, to 12 px above the highest of those bars as measured.
   useEffect(() => {
-    if (phase === "hidden") return;
+    if (phase === "hidden" || inlineSlot) return;
     const place = () => {
       const element = card.current;
       if (!element) return;
@@ -127,7 +143,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     const timer = window.setInterval(place, 400);
     window.addEventListener("resize", place);
     return () => { window.clearInterval(timer); window.removeEventListener("resize", place); };
-  }, [phase]);
+  }, [phase, inlineSlot]);
 
   if (phase === "hidden" || (onLogin && phase === "shown" && !settings)) return null;
   const c = copy[state.communication.language];
@@ -158,7 +174,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     </li>;
   };
 
-  return <aside ref={card} className="consent-card" data-phase={phase} data-settings={settings} role="region" aria-labelledby={titleId}>
+  const notice = <aside ref={card} className="consent-card" data-phase={phase} data-settings={settings} role="region" aria-labelledby={titleId}>
     <div className="consent-head">
       <span className="consent-icon" aria-hidden="true"><Cookie /></span>
       <div className="consent-copy">
@@ -178,4 +194,5 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     </div>
     <button type="button" className="consent-customise" aria-expanded={settings} aria-controls={panelId} onClick={() => setSettings((value) => !value)}>{settings ? c.collapse : c.customise}</button>
   </aside>;
+  return inlineSlot ? createPortal(notice, inlineSlot) : notice;
 }

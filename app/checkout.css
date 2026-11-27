@@ -19,6 +19,7 @@ main.site-main[data-view="checkout"]:has(.co-paybar) { padding-bottom: calc(120p
 /* The cart's grid (.basket-layout): the page's own left edge, a 380 px summary column. */
 .co-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-6); align-items: start; }
 .co-main { display: grid; gap: var(--space-4); min-width: 0; }
+.co-consent-slot:empty { display: none; }
 
 /* ---------- Numbered blocks ---------- */
 .co-block { display: grid; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-2); }

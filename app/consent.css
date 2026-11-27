@@ -80,6 +80,7 @@ html[data-theme="dark"] .consent-switch > span::after { background: #eef0eb; }
   body:has(main[data-view="link"] .lo-sticky) .consent-card { bottom: calc(var(--atlas-mobile-nav-clearance, 64px) + 84px); }
   body:not(:has(.mobile-nav)):has(.basket-sticky:not(.is-hidden)) .consent-card { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   body:has(.co-paybar) .consent-card { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .co-consent-slot > .consent-card { position: static; width: 100%; max-height: none; box-shadow: none; animation: none; }
   .consent-body { font-size: 13px; }
   /* The page ends above the card, so its last block is never left underneath. */
   body:has(.mobile-nav):has(.consent-card) .site-main { padding-bottom: calc(var(--atlas-mobile-nav-clearance, 64px) + 150px); }
