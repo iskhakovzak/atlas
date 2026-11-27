@@ -82,14 +82,11 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   const needed = known && (choice === null || missingKey.length > 0 || confirmAnalytics);
   const onLogin = pathname.startsWith("/login");
 
-  // In mobile checkout, keep the notice in flow so both the consent actions and the address remain reachable.
+  // Keep the notice in the checkout flow so it cannot cover sign-in buttons or address fields.
   useEffect(() => {
     if (pathname !== "/cart/checkout") return;
-    const mobile = window.matchMedia("(max-width: 760px)");
-    const place = () => setCheckoutSlot(mobile.matches ? document.getElementById("checkout-consent-slot") : null);
-    const frame = window.requestAnimationFrame(place);
-    mobile.addEventListener("change", place);
-    return () => { window.cancelAnimationFrame(frame); mobile.removeEventListener("change", place); };
+    const frame = window.requestAnimationFrame(() => setCheckoutSlot(document.getElementById("checkout-consent-slot")));
+    return () => window.cancelAnimationFrame(frame);
   }, [pathname, phase]);
   const inlineSlot = pathname === "/cart/checkout" && checkoutSlot?.isConnected ? checkoutSlot : null;
 
