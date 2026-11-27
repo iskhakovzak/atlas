@@ -70,7 +70,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   const pathname = usePathname() ?? "";
   const [phase, setPhase] = useState<Phase>("hidden");
   const [settings, setSettings] = useState(false);
-  const [checkoutSlot, setCheckoutSlot] = useState<HTMLElement | null>(null);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState({ analytics: false, partners: false });
   const panelId = useId();
   const titleId = useId();
@@ -82,13 +82,12 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   const needed = known && (choice === null || missingKey.length > 0 || confirmAnalytics);
   const onLogin = pathname.startsWith("/login");
 
-  // Keep the notice in the checkout flow so it cannot cover sign-in buttons or address fields.
+  // The order flow provides a slot so the notice cannot cover the controls the customer needs.
   useEffect(() => {
-    if (pathname !== "/cart/checkout") return;
-    const frame = window.requestAnimationFrame(() => setCheckoutSlot(document.getElementById("checkout-consent-slot")));
+    const frame = window.requestAnimationFrame(() => setNoticeSlot(document.querySelector<HTMLElement>("#main .inline-consent-slot")));
     return () => window.cancelAnimationFrame(frame);
   }, [pathname, phase]);
-  const inlineSlot = pathname === "/cart/checkout" && checkoutSlot?.isConnected ? checkoutSlot : null;
+  const inlineSlot = noticeSlot?.isConnected ? noticeSlot : null;
 
   // Asked by itself: after the first paint and a short pause, so the card is never the page's largest paint.
   useEffect(() => {
@@ -107,7 +106,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
       setPhase("shown");
       window.requestAnimationFrame(() => {
         const element = card.current;
-        element?.querySelector<HTMLElement>("[role=switch]:not(:disabled)")?.focus({ preventScroll: !element.closest(".co-consent-slot") });
+        element?.querySelector<HTMLElement>("[role=switch]:not(:disabled)")?.focus({ preventScroll: !element.closest(".inline-consent-slot") });
       });
     };
     window.addEventListener(consentOpenEvent, open);
@@ -171,7 +170,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     </li>;
   };
 
-  const notice = <aside ref={card} className="consent-card" data-phase={phase} data-settings={settings} role="region" aria-labelledby={titleId}>
+  const notice = <aside ref={card} className="consent-card" data-inline={inlineSlot ? true : undefined} data-phase={phase} data-settings={settings} role="region" aria-labelledby={titleId}>
     <div className="consent-head">
       <span className="consent-icon" aria-hidden="true"><Cookie /></span>
       <div className="consent-copy">

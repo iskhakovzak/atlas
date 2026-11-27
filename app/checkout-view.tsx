@@ -367,7 +367,7 @@ export function CheckoutView() {
     </header>
     <div className="co-layout">
       <div className="co-main">
-        <div id="checkout-consent-slot" className="co-consent-slot" />
+        <div id="checkout-consent-slot" className="co-consent-slot inline-consent-slot" />
         {/* 1 · Вход — only for a guest: a signed-in customer starts at the recipient (owner, 2 November 2026). */}
         {!signedIn && <Block index={1} id="co-signin-title" title={t.checkout.signin.title}>
           {loadingAccount ? <div className="login-skeleton" role="status"><span className="sr-only">{t.merge.moving}</span><i aria-hidden="true" /><b aria-hidden="true" /></div>
