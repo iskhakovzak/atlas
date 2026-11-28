@@ -916,6 +916,8 @@ html[data-theme="dark"] #shipping-rules p.micro a { color: var(--night-jade); }
 .basket-parcel { overflow: hidden; border: 1px solid var(--home-line); border-radius: var(--r-card); background: var(--home-surface); }
 /* Store-delivery reserve of this store order: how to drop it, or that it is not taken. */
 .basket-parcel-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 16px; border-top: 1px solid var(--home-line); background: color-mix(in srgb, var(--home-accent) 6%, transparent); color: var(--home-ink); font-size: 13px; line-height: var(--lh-body); }
+.basket-store-delivery { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; padding: 0 14px; color: var(--home-muted); font-size: 13px; }
+.basket-store-delivery strong { color: var(--home-ink); }
 .basket-parcel-note svg { flex-shrink: 0; margin-top: 1px; color: var(--home-accent); }
 
 .basket-item { display: grid; grid-template-columns: 76px minmax(0, 1fr); grid-template-areas: "photo info" "photo price" "controls controls" "services services"; gap: 6px 14px; padding: 16px; }

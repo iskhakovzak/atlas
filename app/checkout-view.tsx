@@ -474,7 +474,7 @@ export function CheckoutView() {
           {discount > 0 && promo && <div className="co-line-promo"><dt><span><Tag size={14} aria-hidden="true" />{t.checkout.sum.promo(promoCodeText(promo.code, locale))}</span><small>{t.checkout.sum.promoBase}</small></dt><dd>−<Money value={discount} locale={locale} /></dd></div>}
           <div><dt>{k.lines.delivery(kgText(shownWeight, locale), k.speeds[signedIn ? speed : "standard"])}</dt><dd><Money value={shownSums.shipping + shownSums.deliveryMargin} locale={locale} /></dd></div>
           {shownSums.reserve > 0 && <div><dt>{k.lines.intlReserve}</dt><dd><Money value={shownSums.reserve} locale={locale} /></dd></div>}
-          {shownSums.sourceShipping > 0 && <div><dt>{t.checkout.sum.storeShipping}</dt><dd><Money value={shownSums.sourceShipping} locale={locale} /></dd></div>}
+          {shownSums.sourceShipping > 0 && <div><dt>{k.lines.storeShipping}</dt><dd><Money value={shownSums.sourceShipping} locale={locale} /></dd></div>}
           {shownSums.insurance > 0 && <div><dt>{t.checkout.sum.guarantee}</dt><dd><Money value={shownSums.insurance} locale={locale} /></dd></div>}
           {shownSums.optionalServices > 0 && <div><dt>{k.lines.optional}</dt><dd><Money value={shownSums.optionalServices} locale={locale} /></dd></div>}
           {signedIn && (duty > 0

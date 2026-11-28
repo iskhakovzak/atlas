@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction } from '../lib/market/actions.ts';
-import { addToCart, blank, changeQuantity, checkoutCart, cartSignature, confirmStoreShipping, holdOf, orderBill, pricingSchema, products, storeOrderShippingUsd, tariff, totalOf, upgradePricing } from '../lib/market/domain.ts';
+import { addToCart, blank, changeQuantity, checkoutCart, cartSignature, confirmStoreShipping, holdOf, orderBill, pricingSchema, products, storeOrderShipping, storeOrderShippingUsd, tariff, totalOf, upgradePricing } from '../lib/market/domain.ts';
 import { customsVersion } from '../lib/market/world.ts';
 import { dealQuote } from '../lib/market/deals.ts';
 
@@ -15,6 +15,11 @@ const item = (id, usd, overrides = {}) => ({
 });
 const charged = (state) => state.cart.reduce((sum, entry) => sum + (entry.quote.sourceShipping ?? 0), 0);
 const place = state => checkoutCart(state, 'flat', cartSignature(state.cart), false, 2, customsVersion);
+
+test('the displayed amount until free delivery uses the same cents as the store charge', () => {
+  assert.deepEqual(storeOrderShipping(12 + 18 + 29 + 40.99), { remainingUsd: 0.01, chargeUsd: 7.99 });
+  assert.deepEqual(storeOrderShipping(4 * 25), { remainingUsd: 0, chargeUsd: 0 });
+});
 
 test('flat store delivery is 7.99 USD below 100 USD, including with older imported estimates', () => {
   for (const [usd, expected] of [[12, charge], [99.99, charge], [100, 0], [100.01, 0]]) {

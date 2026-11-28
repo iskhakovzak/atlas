@@ -4,10 +4,11 @@ import {Check,HandCoins,Scale,ShieldCheck,Star,Zap} from 'lucide-react';
 import {formatKg,formatPercent,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {allowanceAfterCartUsd,courierAllowanceUsd} from '@/lib/market/customs';
-import {customsDutySoum,deliveryPerKgUsdFor,orderBill,tariff,flatStoreShippingUsd,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
+import {customsDutySoum,deliveryPerKgUsdFor,orderBill,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
 import {daysRangeFor,deliverySpeedCopy,type DeliverySpeedOption} from '@/lib/market/delivery-speed';
 import {packagingKg} from '@/lib/market/world';
 import type {Locale} from '@/lib/market/i18n';
+import {withCyrillic} from '@/lib/market/uz-cyrl';
 import {SummaryLine} from './price-summary';
 import {CustomsHow} from './customs-how';
 import {InfoTip} from '@/components/info-tip';
@@ -16,6 +17,23 @@ type Sums=Pick<Quote,'merchandise'|'service'|'shipping'|'reserve'|'total'>&{buyo
 
 /** The guarantee's rate when every guaranteed line shares one (a parcel over the threshold takes the higher rate). */
 type GuaranteeRate={insuranceRate?:number};
+
+const storeDeliveryCopy = withCyrillic({
+ ru: { charge: 'До склада', free: 'Доставка до склада бесплатна', remaining: 'До бесплатной доставки осталось' },
+ uz: { charge: 'Omborgacha', free: 'Omborgacha yetkazish bepul', remaining: 'Bepul yetkazishgacha qoldi' },
+ en: { charge: 'To the warehouse', free: 'Free delivery to the warehouse', remaining: 'Until free delivery' },
+});
+
+export function StoreDeliveryNote({items, locale, pricing}:{items:CartItem[];locale:Locale;pricing:Pricing}){
+ const linked=items.filter(item=>item.product.sourceUrl);
+ if(!linked.length)return null;
+ const subtotal=linked.reduce((sum,item)=>sum+item.product.usd*item.quantity,0);
+ const {chargeUsd,remainingUsd}=storeOrderShipping(subtotal,pricing);
+ const c=storeDeliveryCopy[locale];
+ return <p className="basket-store-delivery" aria-live="polite" aria-atomic="true">
+  {chargeUsd>0 ? <><strong>{c.charge} — {formatUsd(chargeUsd,locale)}</strong><span>{c.remaining} {formatUsd(remainingUsd,locale)}</span></> : <strong>{c.free}</strong>}
+ </p>;
+}
 
 /** Sum of quote lines, for a cart or the link-order preview. */
 export function sumQuotes(quotes:(Partial<Sums>&Pick<Partial<Quote>,'serviceFees'>)[]):Required<Sums>&GuaranteeRate{

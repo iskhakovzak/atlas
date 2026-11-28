@@ -1392,9 +1392,12 @@ export const unknownStoreShippingUsd = 10;
 export function storeShippingEstimateUsd(estimatedUsd: number | undefined) {
   return estimatedUsd ?? unknownStoreShippingUsd;
 }
+export function storeOrderShipping(subtotalUsd: number, config: Pricing = tariff) {
+  const remainingUsd = Math.max(0, Math.round((config.storeShippingFreeFromUsd ?? defaultStoreShippingFreeFromUsd) * 100) - Math.round(subtotalUsd * 100)) / 100;
+  return { remainingUsd, chargeUsd: remainingUsd > 0 ? flatStoreShippingUsd : 0 };
+}
 export function storeOrderShippingUsd(subtotalUsd: number, config: Pricing = tariff) {
-  return Math.round(subtotalUsd * 100) < Math.round((config.storeShippingFreeFromUsd ?? defaultStoreShippingFreeFromUsd) * 100)
-    ? flatStoreShippingUsd : 0;
+  return storeOrderShipping(subtotalUsd, config).chargeUsd;
 }
 export function storeShippingUsd(product: Pick<Product, "sourceShippingUsd" | "sourceShippingEstimated">) {
   return product.sourceShippingEstimated ? 0 : product.sourceShippingUsd ?? 0;

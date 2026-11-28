@@ -12,7 +12,7 @@ import {launchCopy} from '@/lib/market/launch-copy';
 import { formatSum } from "@/lib/market/format";
 import type { Locale } from "@/lib/market/i18n";
 import { shownBrand } from "@/lib/importer/brand-name";
-import { CalcLines, sumQuotes } from "./calc-summary";
+import { StoreDeliveryNote, CalcLines, sumQuotes } from "./calc-summary";
 import { ProductImage } from "./market-ui";
 import { Money } from "./money";
 import { SafeDeleteButton } from "./safe-delete-button";
@@ -84,6 +84,7 @@ export function GuestCartView() {
         <GuestProblems lines={problems} locale={locale} onDismiss={(key) => guest.remove([key])} />
         {parcels.map((parcel) => <section className="basket-parcel" key={parcel.key} aria-label={parcel.title}>
           <h2 className="basket-parcel-title"><Store size={16} aria-hidden="true" /><span>{parcel.title}</span><small>{parcel.country}</small></h2>
+          <StoreDeliveryNote items={parcel.items} locale={locale} pricing={pricing} />
           {parcel.items.map((item) => {
             const name = [productTitle(item.product.name, item.product.brand), shownVariant(item.variant, item.product.sourceOptions)].filter(Boolean).join(" · ");
             return <article className="basket-item" key={item.id}>

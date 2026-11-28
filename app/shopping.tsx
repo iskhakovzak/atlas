@@ -18,7 +18,7 @@ import { formatKg, formatPercent, formatSum, formatUsd } from "@/lib/market/form
 import { cartCopy, countryLabel, itemCount, linkOrderCopy, parcelCount, type CartCopy } from "@/lib/market/customer-copy";
 import { cartCustomsEstimate } from "@/lib/market/allowance";
 import { calcCopy } from "@/lib/market/calc-copy";
-import { CalcLines, CustomsPanel, DeliverySpeedSwitch, customsDutyAmount, sumQuotes, usdText } from "./calc-summary";
+import { StoreDeliveryNote, CalcLines, CustomsPanel, DeliverySpeedSwitch, customsDutyAmount, sumQuotes, usdText } from "./calc-summary";
 import type { Locale } from "@/lib/market/i18n";
 import { LoadingCards, ProductImage } from "./market-ui";
 import { Money } from "./money";
@@ -626,6 +626,7 @@ export function CartView() {
           const room = parcelRoomKg(parcel.items.filter(ticked));
           return <section className="basket-parcel" key={parcel.key} aria-label={parcel.title}>
             <h2 className="basket-parcel-title">{parcels.length > 1 || parcel.items.length > 1 ? selectBox(parcel.items, s.selectStore(parcel.store)) : <Store size={16} aria-hidden="true" />}<span>{parcel.title}</span><small>{[parcel.country, speedDays(parcel.origin)].filter(Boolean).join(" · ")}</small></h2>
+            <StoreDeliveryNote items={parcel.items.filter(inCheckout)} locale={locale} pricing={pricing} />
             {productGroups(parcel.items).map(lines => lines.length === 1 ? renderItem(lines[0]) : renderGroup(lines))}
             {room !== undefined && <p className="basket-parcel-note basket-parcel-room">
               <Package size={16} aria-hidden="true" /><span>{c.item.parcelRoom(formatKg(room, locale), parcel.store)}{more && <> {more}</>}</span>
