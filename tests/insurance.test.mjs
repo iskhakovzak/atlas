@@ -78,7 +78,7 @@ test('the parcel action insures every size at once and the order carries the ins
  assert.ok(fees>0);
  const total=s.cart.reduce((sum,line)=>sum+line.quote.total,0);
  s=checkoutCart(s,'insured',cartSignature(s.cart),false,1500,customsVersion);
- assert.equal(s.orders.reduce((sum,order)=>sum+order.quote.total,0),total);
+ assert.equal(s.orders.reduce((sum,order)=>sum+order.quote.total,0),Math.round(total*1.12));
  const requests=s.orders.flatMap(order=>order.warehouseServiceRequests??[]).filter(request=>request.serviceId==='shipping-insurance');
  assert.equal(requests.length,1,'one insurance record for the parcel, not one per size');
  assert.equal(requests[0].status,'completed');assert.equal(requests[0].quotedAmount,fees);assert.equal(requests[0].pricingMode,'value-percent');

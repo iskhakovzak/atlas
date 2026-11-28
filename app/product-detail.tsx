@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
 import {CircleCheck,Info,ShieldCheck} from 'lucide-react';
-import {customsDutySoum,type CustomsEstimate,type DeliverySpeed,type Pricing} from '@/lib/market/domain';
+import {customsDutySoum,orderBill,type CustomsEstimate,type DeliverySpeed,type Pricing} from '@/lib/market/domain';
 import {formatPercent,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {productDetailCopy} from '@/lib/market/product-detail-copy';
@@ -40,6 +40,7 @@ export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:
  const t=productDetailCopy[locale],k=calcCopy[locale];
  const service=sums.service+sums.buyout+sums.conversion+sums.customsHelp;
  const delivery=sums.shipping+sums.deliveryMargin+sums.reserve;
+ const bill=orderBill(sums.total-sums.customsDuty,sums.customsDuty);
  const borderDuty=sums.customsDuty>0?0:customs?customsDutySoum(customs,pricing.fx):0;
  const limit=formatUsd(customs?.allowanceUsd??pricing.customsAllowanceUsd??courierAllowanceUsd,locale);
  const row=(key:string,label:ReactNode,value:ReactNode,className?:string)=><div key={key} className={className}><dt>{label}</dt><dd>{value}</dd></div>;
@@ -57,7 +58,8 @@ export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:
     :borderDuty>0
      ?row('duty',<>{t.duty} ≈<small>{t.dutyApart}</small></>,<span className="pd-apart">{formatSum(borderDuty,locale)}</span>,'pd-duty-apart')
      :row('duty',t.noDuty(limit),<span className="pd-zero">{formatSum(0,locale)}</span>,'pd-no-duty')}
-   {row('total',t.total,<Money value={sums.total} locale={locale}/>,'pd-total')}
+   {row('vat',k.vat,<Money value={bill.vat} locale={locale}/>)}
+   {row('total',t.total,<Money value={bill.total} locale={locale}/>,'pd-total')}
   </dl>
  </details>;
 }

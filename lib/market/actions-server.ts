@@ -71,8 +71,8 @@ export function editorialShippingFor(document: CatalogDocument | undefined, sour
 }
 
 /**
- * Owner's rule: unknown store delivery is free strictly above $50 from a store, else a hold of $10. The customer may
- * raise the hold of a link order, but never below $10, so a request cannot turn it into "free" below $50.
+ * A link order with unknown delivery can raise its estimate above the default reserve. The server applies
+ * the same minimum reserve when the customer fills in a lower value.
  * Catalog records are not passed here: their reserve is the operator's. Returns the same object when nothing changes.
  */
 export function withReserveFloor(product: Product, pricing: Pick<Pricing, 'rates'>): Product {
@@ -157,10 +157,9 @@ export async function prepareAction(state: State, action: Action, deps: PrepareD
         }
         else {
           verifiedSource ??= value;
-          const check = compareProductSnapshot(item.product, item.variant, value, deps.snapshotAt?.(value) ?? now, { editorialShipping: Boolean(editorial) });
+          const check = compareProductSnapshot(item.product, item.variant, value, deps.snapshotAt?.(value) ?? now, { fixedStoreShipping: true });
           if (check.status === 'blocked') throw new ActionError(400, check.code);
-          // The page showed an older price or another store delivery than the store states (or claims one it does not
-          // state): the customer reloads it and sees the new total before adding.
+          // The page showed an older price: the customer reloads it and sees the new total before adding.
           if (check.status === 'changed') {
             if (action.type !== 'cart-add' || !action.merge) throw new ActionError(409, 'err_34');
             mergedChange = check.change;
@@ -172,7 +171,7 @@ export async function prepareAction(state: State, action: Action, deps: PrepareD
         }
       }
       // Without a live store response (a blocked store, a link outside the allowlist) there is no store-stated delivery:
-      // a "known" amount in the request is not believed, the line gets Atlas's reserve (outside the total, free above $50).
+      // a "known" amount in the request is not believed, the source metadata remains unconfirmed. The customer pays the fixed tariff.
       if (!editorial && !item.product.sourceCheckedAt) item.product = withoutClaimedShipping(item.product);
       if (!editorial) item.product = withReserveFloor(item.product, deps.pricing);
     }
@@ -211,7 +210,7 @@ export async function prepareAction(state: State, action: Action, deps: PrepareD
       return { ...item, product };
     });
     // Only the lines ticked for this checkout are asked from the stores; the ones left for later wait for their turn.
-    const checked = await checkCartSources(checkoutLines(floored), deps.fetchProduct, currentPricing, now, deps.recentCheckMs, { editorial });
+    const checked = await checkCartSources(checkoutLines(floored), deps.fetchProduct, currentPricing, now, deps.recentCheckMs, { editorial, fixedStoreShipping: true });
     const fresh = new Map(checked.cart.map(item => [item.id, item]));
     state = { ...state, cart: floored.map(item => fresh.get(item.id) ?? item) };
     const lines = checkoutLines(state.cart);

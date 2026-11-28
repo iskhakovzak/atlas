@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder, cancelOrder, saveDeliveryProfile, updateOrderIssueCase, parseState, setParcel, receiveOrder, requestExtraCharge, readyToWeigh, parcelStageOf} from '../lib/market/domain.ts';
+import {products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder, cancelOrder, saveDeliveryProfile, updateOrderIssueCase, parseState, setParcel, receiveOrder, requestExtraCharge, readyToWeigh, parcelStageOf, tariff} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
 import {operatorQueue, operatorQueueCounts, queueSummaries} from '../lib/market/operator-queue-server.ts';
 import {orderCredit, operatorNextStep, orderIdleDays, parseQueueCursor, queueTabTotals, queueCursor, queueMatches, queueSearchFields, queueTabsOf, slimQueueAccount} from '../lib/market/operator-queue.ts';
@@ -205,6 +205,7 @@ test('operatorNextStep: the operator step is shown exactly where the order can m
   // A store charges its own shipping: confirming it comes before the buyout.
   let t = saveDeliveryProfile(blank(), profile('Бобур Алиев', '+998 93 000 11 22'), 'Дом');
   t = checkout(addToCart(t, storeItem('p2', {sourceShippingEstimated: true, sourceShippingUsd: 8}), 'US 9', 2000), 'p2', 2001);
+  t = { ...t, orders: t.orders.map(order => ({ ...order, quote: { ...order.quote, storeShippingFixed: undefined, storeShippingHold: 8 * tariff.fx } })) };
   t = confirmDemoPayment(t, t.orders[0].id, 2100);
   look(t, t.orders[0].id, {kind: 'yours', key: 'storeShipping'});
   // A cancelled order is done, unless an issue is still open.

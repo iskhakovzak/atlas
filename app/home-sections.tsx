@@ -9,7 +9,8 @@ import {PasteButton} from '@/components/paste-button';
 import {InfoTip} from '@/components/info-tip';
 import {useClipboardLink} from './use-clipboard-link';
 import {useMarket} from '@/lib/market/store';
-import {deliveryPerKgUsdFor,deliverySpeeds,price} from '@/lib/market/domain';
+import {calcCopy} from '@/lib/market/calc-copy';
+import {deliveryPerKgUsdFor,deliverySpeeds,orderBill,price,storeOrderShippingUsd} from '@/lib/market/domain';
 import {orderLinkIn} from '@/lib/market/clipboard-link';
 import {atlasServiceBreakdown} from '@/lib/market/quote-presentation';
 import {courierAllowanceUsd} from '@/lib/market/customs';
@@ -168,7 +169,8 @@ export function HomeHero(){
 function ExampleQuote(){
  const {pricing}=useMarket();
  const {locale,c}=useHomeCopy();
- const quote=price(exampleUsd,combinedShipmentWeight(exampleBoxedKg),1,0,pricing,exampleSpeed);
+ const quote=price(exampleUsd,combinedShipmentWeight(exampleBoxedKg),1,storeOrderShippingUsd(exampleUsd,pricing),pricing,exampleSpeed);
+ const bill=orderBill(quote.total);
  const parts=atlasServiceBreakdown(quote);
  const packed=combinedShipmentWeight(exampleBoxedKg);
  const fee=formatPercent(pricing.margin+pricing.buyoutFee+pricing.conversionFee,locale);
@@ -176,17 +178,19 @@ function ExampleQuote(){
  const allowance=pricing.customsAllowanceUsd??courierAllowanceUsd;
  const usd=formatUsd(exampleUsd,locale);
  // The whole bill in dollars at the same Atlas rate: the store's $69 next to what reaches Tashkent.
- const totalUsd=pricing.fx>0?formatUsd(Math.round(quote.total/pricing.fx),locale):null;
+ const totalUsd=pricing.fx>0?formatUsd(Math.round(bill.total/pricing.fx),locale):null;
  return <aside id="example" className="home-bill" aria-labelledby="example-title">
   <p className="home-bill-head"><span className="home-bill-mark" aria-hidden="true"><StoreMark brandKey="nike" height={14} maxWidth={28}/></span><span className="home-bill-product" aria-hidden="true"><b>{c.trust.trackingProduct}</b><small>nike.com · {usd}</small></span><b id="example-title" className="home-bill-tag">{c.example.title}<span className="sr-only">: {c.example.product(usd)}</span></b></p>
   <dl className="home-bill-lines">
    <div><dt>{c.example.item}<small>{c.example.itemNote(usd)}</small></dt><dd>{formatSum(quote.merchandise,locale)}</dd></div>
    <div><dt>{c.example.service}<small>{c.example.serviceNote(fee)}</small></dt><dd>{formatSum(parts.service,locale)}</dd></div>
    <div><dt>{c.example.delivery}<small>{c.example.deliveryNote(formatKg(packed,locale),formatUsd(deliveryPerKgUsdFor(pricing,undefined,exampleSpeed),locale))}</small></dt><dd>{formatSum(parts.international,locale)}</dd></div>
+   {quote.sourceShipping>0 && <div><dt>{calcCopy[locale].lines.storeShipping}</dt><dd>{formatSum(quote.sourceShipping,locale)}</dd></div>}
+   <div><dt>{calcCopy[locale].vat}</dt><dd>{formatSum(bill.vat,locale)}</dd></div>
    {/* A reserve on top of delivery only while the tariff sets one (none since 5 October 2026). */}
    {quote.reserve>0&&<div><dt><span>{c.example.reserve}<InfoTip locale={locale}>{c.example.reserveHelp}</InfoTip></span><small>{c.example.reserveNote(formatKg(packagingKg,locale))}</small></dt><dd>{formatSum(quote.reserve,locale)}</dd></div>}
   </dl>
-  <p className="home-bill-total"><span>{c.example.total}</span><strong><Money value={quote.total} locale={locale}/></strong></p>
+  <p className="home-bill-total"><span>{c.example.total}</span><strong><Money value={bill.total} locale={locale}/></strong></p>
   {(totalUsd||days)&&<p className="home-bill-note">{[totalUsd&&c.example.totalUsd(totalUsd),days&&c.example.days(days[0],days[1])].filter(Boolean).join(' · ')}</p>}
   <p className="home-bill-duty"><ShieldCheck size={16} aria-hidden="true"/><span><b>{c.example.dutyTitle(formatUsd(allowance,locale))}</b>{c.example.dutyUsed(usd,formatUsd(Math.max(0,allowance-exampleUsd),locale))}</span></p>
  </aside>;

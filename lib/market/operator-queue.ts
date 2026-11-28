@@ -1,7 +1,7 @@
 // The operator's order queue: which tab an order belongs to, how search matches it, and the trimmed account the
 // browser gets with each order. Shared by the server (GET /api/operations?queue=1) and app/order-workspace.tsx,
 // so both sides sort and filter orders the same way.
-import {blank,canConfirmCustomsDuty,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
+import {awaitsStoreShipping,blank,canConfirmCustomsDuty,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
 
 export const operatorQueueTabs=['active','attention','done','refunds'] as const;
 export type OperatorQueueTab=typeof operatorQueueTabs[number];
@@ -63,7 +63,7 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  if(issueOpen||claimOpen||(inspection&&inspection.condition!=='ok'&&!inspectionSettled))return {kind:'yours',key:'problem'};
  if(order.status===0){
   if(order.payment?.status==='pending')return {kind:'waiting',key:'payment'};
-  if(order.product.sourceShippingEstimated&&!order.storeShippingSettlement)return {kind:'yours',key:'storeShipping'};
+  if(awaitsStoreShipping(order))return {kind:'yours',key:'storeShipping'};
   return {kind:'yours',key:'buyout'};
  }
  if(order.status===1)return {kind:'yours',key:'receive'};

@@ -2,6 +2,8 @@
 
 import {ChevronDown} from 'lucide-react';
 import {useState} from 'react';
+import {calcCopy} from '@/lib/market/calc-copy';
+import {awaitsStoreShipping} from '@/lib/market/domain';
 import {checkoutBreakdownTotals, type CheckoutSnapshot} from '@/lib/market/checkout-snapshot';
 import {hasCustomsPrepayment, type Entry, type Order} from '@/lib/market/domain';
 import {formatSum} from '@/lib/market/format';
@@ -75,6 +77,7 @@ export function CheckoutSnapshotFacts({snapshot, locale}: {snapshot?: CheckoutSn
     {title: words.own, total: totals.own, lines: [[words.service, snapshot.service], [words.buyout, snapshot.buyout], [words.conversion, snapshot.conversion], [words.fxGain, snapshot.fxGain], [words.deliveryMargin, snapshot.deliveryMargin], [words.services, snapshot.additionalServices], [words.customsService, snapshot.customsService], [words.discount, -snapshot.promoDiscount]]},
     {title: words.reserves, total: totals.advances, lines: [[words.shippingReserve, snapshot.shippingReserve], [words.dutyAdvance, snapshot.customsAdvance]]},
   ];
+  if (snapshot.vat) groups.push({title: calcCopy[locale].vat, total: snapshot.vat, lines: []});
   const difference: MoneyLine[] = [[words.difference, totals.discrepancy], [words.fundingDifference, totals.fundingDiscrepancy]];
   const unmatched = difference.filter(([, amount]) => amount !== 0);
 
@@ -96,7 +99,7 @@ export function OrderCheckoutBreakdown({order, entries, locale}: {order: Order; 
   const store = order.storeShippingSettlement, carrier = order.settlement, customs = order.customsSettlement;
   const credit = (prefix: string) => entries.find(entry => entry.id === `${prefix}:${order.id}` && entry.credit === 'customer-credit')?.amount ?? 0;
   const rows = [
-    {label: words.store, amount: store?.actual, missing: order.product.sourceShippingEstimated ? words.waitingStore : words.quotedStore, extra: store?.extra, approved: order.storeShippingExtraApproved, balanceCredit: credit('store-shipping'), released: store?.released},
+    {label: words.store, amount: store?.actual, missing: awaitsStoreShipping(order) ? words.waitingStore : words.quotedStore, extra: store?.extra, approved: order.storeShippingExtraApproved, balanceCredit: credit('store-shipping'), released: store?.released},
     {label: words.international, amount: carrier?.shipping, missing: words.waitingCarrier, extra: carrier?.extra, approved: order.extraApproved, balanceCredit: credit('settlement')},
     {label: words.duty, amount: customs?.actual, missing: hasCustomsPrepayment(order.quote) ? words.waitingDuty : words.recipientDuty, extra: customs?.extra, approved: order.customsExtraApproved, balanceCredit: credit('customs-duty')},
   ];

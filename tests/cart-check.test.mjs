@@ -55,7 +55,7 @@ test('a live snapshot is the same, changed (price or stated delivery) or blocked
   assert.deepEqual([otherCurrency.change.previousShipping, otherCurrency.change.shipping], [undefined, 20]);
   // A currency Atlas does not convert counts as no stated delivery: the reserve stays.
   assert.equal(compareProductSnapshot(p, 'Black · 9', live(40, { shipping: 7.5, shippingCurrency: 'XYZ' }), now).status, 'same');
-  // The store states no delivery: a reserve stays; a claimed known delivery becomes Atlas's $10 reserve.
+  // The store states no delivery: a reserve stays; a claimed known delivery becomes Atlas's default reserve.
   assert.equal(compareProductSnapshot(p, 'Black · 9', live(40), now).status, 'same');
   const free = compareProductSnapshot(product('e', 40, { sourceShipping: 0, sourceShippingUsd: 0, sourceShippingEstimated: false }), 'Black · 9', live(40), now);
   assert.equal(free.status, 'changed');
@@ -90,19 +90,17 @@ test('the cart check updates a changed price, marks it and leaves the rest', asy
   assert.ok(repriced.cart[0].quote.total > state.cart[0].quote.total);
 });
 
-test('a cart line that claims unknown delivery from a page stating $20 gets the stated delivery in its total', async () => {
+test('a store delivery change does not alter the fixed charge', async () => {
   const state = addToCart(blank(), product('d', 40, { sourceShipping: 0, sourceShippingUsd: 0 }), 'Black · 9', now, tariff);
-  assert.equal(state.cart[0].quote.sourceShipping ?? 0, 0, 'the claimed reserve is not charged');
+  assert.equal(state.cart[0].quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
   const later = now + recentCheckMs + 1;
-  const result = await checkCartSources(state.cart, async () => live(40, { shipping: 20, shippingCurrency: 'USD' }), tariff, later);
-  assert.deepEqual(result.changed, [state.cart[0].id]);
+  const result = await checkCartSources(state.cart, async () => live(40, { shipping: 20, shippingCurrency: 'USD' }), tariff, later, recentCheckMs, { fixedStoreShipping: true });
+  assert.deepEqual(result.changed, []);
   const [line] = result.cart;
-  assert.equal(line.product.sourceShippingEstimated, false);
-  assert.deepEqual([line.product.sourceShipping, line.product.sourceShippingUsd], [20, 20]);
-  assert.equal(line.priceChange.shipping, 20);
+  assert.equal(line.priceChange, undefined);
   const repriced = renewCart({ ...state, cart: result.cart }, later, tariff);
-  assert.equal(repriced.cart[0].quote.sourceShipping, Math.ceil(20 * tariff.fx));
-  assert.ok(repriced.cart[0].quote.total > state.cart[0].quote.total);
+  assert.equal(repriced.cart[0].quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
+  assert.equal(repriced.cart[0].quote.total, state.cart[0].quote.total);
   // The same line from an Atlas catalog card keeps its reserve.
   const kept = await checkCartSources(state.cart, async () => live(40, { shipping: 20, shippingCurrency: 'USD' }), tariff, later, recentCheckMs, { editorial: () => true });
   assert.deepEqual([kept.changed, kept.cart[0].product.sourceShippingEstimated], [[], true]);

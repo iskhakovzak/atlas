@@ -17,6 +17,7 @@ export const checkoutSnapshotSchema = z.object({
   carrierShipping: wholeUzs,
   shippingReserve: wholeUzs,
   customsAdvance: wholeUzs,
+  vat: wholeUzs.optional(),
   storeShippingHold: wholeUzs,
   service: wholeUzs,
   buyout: wholeUzs,
@@ -50,6 +51,7 @@ export function buildCheckoutSnapshot(quote: Quote, balanceUsed: number): Checko
     carrierShipping: quote.shipping,
     shippingReserve: quote.reserve,
     customsAdvance: quote.customsDuty ?? 0,
+    ...(quote.vat === undefined ? {} : { vat: quote.vat }),
     storeShippingHold: quote.storeShippingHold ?? 0,
     service: quote.service,
     buyout: quote.buyout ?? 0,
@@ -72,7 +74,7 @@ export function checkoutBreakdownTotals(snapshot: CheckoutSnapshot) {
     external,
     own,
     advances,
-    discrepancy: snapshot.total - external - own - advances,
+    discrepancy: snapshot.total - external - own - advances - (snapshot.vat ?? 0),
     fundingDiscrepancy: snapshot.total - snapshot.balanceUsed - snapshot.payable,
   };
 }

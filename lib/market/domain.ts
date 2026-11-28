@@ -6,6 +6,7 @@ import { isServedRegion } from "./addresses.ts";
 import type {Locale} from './i18n.ts';
 import { promoDiscount, promoErrors, promoKinds, type AppliedPromo } from "./promo.ts";
 import { buildCheckoutSnapshot, checkoutSnapshotSchema } from "./checkout-snapshot.ts";
+import { splitVat } from "./vat-scenario.ts";
 import { launchContactSchema } from "./launch-contact.ts";
 
 export const money = (n: number) =>
@@ -212,6 +213,7 @@ export const products: Product[] = [
 ];
 /** Atlas conversion markup on a bank's USD selling rate: 2.5% since revision 7 (31 October 2026; 3% on the CBU rate before). */
 export const atlasFxMarkup = 1.025;
+const defaultStoreShippingFreeFromUsd = 100;
 export const pricingSchema = z.object({
   fx: positive.max(1_000_000),
   // International delivery per kg in soum, as quotes and settlements use it. When `perKgUsd` is set
@@ -228,8 +230,8 @@ export const pricingSchema = z.object({
   reserve: z.number().finite().min(0).max(2),
   divisor: positive.max(100_000),
   // Unknown store delivery is reserved once per store parcel, and not at all from this much
-  // merchandise (USD) from that store: most stores ship such orders free. Old rows get $50.
-  storeShippingFreeFromUsd: z.number().finite().min(0).max(10_000).default(50),
+  // merchandise (USD) from that store.
+  storeShippingFreeFromUsd: z.number().finite().min(0).max(10_000).default(defaultStoreShippingFreeFromUsd),
   rates: z.record(z.string(), positive).default(usdRates),
   // Warehouse service options are versioned with pricing. Old settings receive
   // the safe starter catalogue; submitted orders keep their own snapshots.
@@ -297,9 +299,10 @@ export const customsHelpShare = 0.0498;
  * 3 = no international reserve in the bill and customs payment at 4.98% of the cart (5 October 2026),
  * 4 = $14.98 per kg everywhere and the fee exactly 9.98%: no buyout or conversion percent on top (6 October 2026),
  * 5 = express $15.98 and standard $13.98 per kg (6 October 2026, evening); $15 and $14.98 saved earlier become $15.98,
- * 6 = conversion markup 3% (13 October 2026), 7 = markup 2.5% on a bank's selling rate (31 October 2026).
+ * 6 = conversion markup 3% (13 October 2026), 7 = markup 2.5% on a bank's selling rate (31 October 2026),
+ * 8 = fixed store shipping under $100 and VAT-inclusive buyer totals (29 November 2026).
  */
-export const pricingRevision = 7;
+export const pricingRevision = 8;
 /** Until the server reads the Central Bank rate, the owner's estimate stands in, shown as a set rate. */
 const startingFx = 11990;
 export const tariff: Pricing = {
@@ -320,11 +323,11 @@ export const tariff: Pricing = {
   // balance or asked for with consent. A separate reserve on top only added numbers (owner, 5 October 2026).
   reserve: 0,
   divisor: 5000,
-  storeShippingFreeFromUsd: 50,
+  storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd,
   rates: usdRates,
   serviceCatalog: defaultServiceOfferings,
   countryOverrides: {},
-  version: "demo-1",
+  version: "demo-2",
   updatedAt: 0,
 };
 /** The rate in use: the Central Bank rate × markup once the server has read it, else the set rate. */
@@ -346,8 +349,9 @@ export function normalizePricing(config: Pricing): Pricing {
 export function upgradePricing(config: Pricing): Pricing {
   const revision = config.revision ?? 0;
   if (revision >= pricingRevision) return normalizePricing(config);
-  // Revisions 6–7: only the conversion markup changes (1.2% → 3% → 2.5%); what the owner set after revision 5 stays.
-  if (revision >= 5) return normalizePricing({ ...config, fxMarkup: atlasFxMarkup, revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}` });
+  const current = { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd, revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}` };
+  // Preserve subsequent FX settings on rows that already received the revision 7 markup.
+  if (revision >= 5) return normalizePricing({ ...config, ...current, fxMarkup: revision < 7 ? atlasFxMarkup : config.fxMarkup });
   const earlier = revision >= 2 ? config : { ...config, margin: atlasServiceFee, fxSource: "cbu" as const };
   // A saved buyout or conversion percent showed as a 10.98% fee; per-country rates and fees gave other prices.
   const strip = ["reserve", ...(revision < 4 ? ["perKg", "perKgUsd", "margin", "buyoutFee", "conversionFee", "deliveryMargin"] : [])] as const;
@@ -368,8 +372,7 @@ export function upgradePricing(config: Pricing): Pricing {
     countryOverrides: Object.fromEntries(Object.entries(earlier.countryOverrides ?? {})
       .map(([country, override]) => { const rest: Record<string, unknown> = { ...override }; for (const key of strip) delete rest[key]; return [country, rest]; })
       .filter(([, rest]) => Object.keys(rest).length > 0)),
-    revision: pricingRevision,
-    version: `${config.version.slice(0, 70)}+r${pricingRevision}`,
+    ...current,
   });
 }
 /** Delivery per kg in USD for a dispatch country and speed, as the customer pays it (with the delivery margin). */
@@ -489,6 +492,8 @@ const quoteSchema = z.object({
   deliverySpeed: deliverySpeedSchema.optional(),
   divisor: positive.optional(),
   sourceShipping: amount.optional(),
+  storeShippingFixed: z.literal(true).optional(),
+  vat: amount.optional(),
   /** Unknown store delivery, held separately: never part of `total` or the amount to pay (4 October 2026). */
   storeShippingHold: amount.optional(),
   buyout: amount.optional(),
@@ -516,6 +521,12 @@ const quoteSchema = z.object({
   deliveryMarginRate: z.number().finite().min(0).max(1).optional(),
 });
 export type Quote = z.infer<typeof quoteSchema>;
+export const orderVatRateBps = 1200;
+/** VAT applies to the sales total after discounts. A customs advance and balance are separate funding items. */
+export function orderBill(net: number, customsAdvance = 0) {
+  const { vat, gross } = splitVat({ amountUzs: net, rateBps: orderVatRateBps, amountIncludesVat: false });
+  return { vat, total: gross + customsAdvance };
+}
 export function price(
   usd: number,
   weight: number,
@@ -1374,47 +1385,20 @@ export function merchantParcelKey(item: CartItem) {
   return item.product.boxedWeight === undefined ? `item:${item.id}` : storeParcelKey(item);
 }
 
-/**
- * Store delivery charged in the quote: only an amount the store states. Unknown delivery is never
- * charged: it is free above `storeShippingFreeFromUsd` of items from that store, else held separately
- * (storeShippingHoldUsd). A store that still charges is settled by confirmStoreShipping with consent.
- */
-/** The hold a link order starts with when the store does not state its delivery (USD, editable by the customer). */
+/** Store delivery to the Atlas warehouse, once per store order. */
+export const flatStoreShippingUsd = 7.99;
 export const unknownStoreShippingUsd = 10;
+/** Old catalog entries and open carts stored the previous $10 default as an estimate. */
+export function storeShippingEstimateUsd(estimatedUsd: number | undefined) {
+  return estimatedUsd ?? unknownStoreShippingUsd;
+}
+export function storeOrderShippingUsd(subtotalUsd: number, config: Pricing = tariff) {
+  return Math.round(subtotalUsd * 100) < Math.round((config.storeShippingFreeFromUsd ?? defaultStoreShippingFreeFromUsd) * 100)
+    ? flatStoreShippingUsd : 0;
+}
 export function storeShippingUsd(product: Pick<Product, "sourceShippingUsd" | "sourceShippingEstimated">) {
   return product.sourceShippingEstimated ? 0 : product.sourceShippingUsd ?? 0;
 }
-/** Unknown store delivery is free when items from that store cost strictly more than the threshold ($50). */
-export function storeShippingFree(product: Pick<Product, "sourceShippingEstimated">, storeSubtotalUsd: number, config: Pricing = tariff) {
-  return Boolean(product.sourceShippingEstimated) && storeSubtotalUsd > (config.storeShippingFreeFromUsd ?? tariff.storeShippingFreeFromUsd);
-}
-/** The preliminary hold for unknown store delivery (USD): outside the total and the amount to pay. */
-export function storeShippingHoldUsd(product: Pick<Product, "sourceShippingUsd" | "sourceShippingEstimated">, storeSubtotalUsd: number, config: Pricing = tariff) {
-  return product.sourceShippingEstimated && !storeShippingFree(product, storeSubtotalUsd, config) ? product.sourceShippingUsd ?? 0 : 0;
-}
-
-/**
- * Unknown store delivery per store order in the cart: one hold up to the threshold, free above it. Lines left for
- * later form their own store order, so the one being checked out is held (or free) for what it holds.
- */
-export function storeShippingReserves(items: CartItem[], config: Pricing = tariff) {
-  const groups = new Map<string, CartItem[]>();
-  for (const item of items) {
-    const key = storeParcelKey(item) + (inCheckout(item) ? "" : ":later");
-    groups.set(key, [...(groups.get(key) ?? []), item]);
-  }
-  return [...groups].flatMap(([key, group]) => {
-    const estimated = group.filter((item) => item.product.sourceShippingEstimated);
-    if (!estimated.length) return [];
-    const subtotalUsd = Math.round(group.reduce((sum, item) => sum + item.product.usd * item.quantity, 0) * 100) / 100;
-    const freeFromUsd = config.storeShippingFreeFromUsd ?? tariff.storeShippingFreeFromUsd;
-    const reserveUsd = Math.max(...estimated.map((item) => storeShippingHoldUsd(item.product, subtotalUsd, config)));
-    // "Free above $50": the smallest addition that makes the subtotal strictly greater.
-    const missingUsd = reserveUsd > 0 ? Math.max(0.01, Math.round((freeFromUsd - subtotalUsd + 0.01) * 100) / 100) : 0;
-    return [{ key, itemIds: estimated.map((item) => item.id), subtotalUsd, reserveUsd, freeFromUsd, missingUsd, free: reserveUsd === 0 }];
-  });
-}
-
 /**
  * Whether this cart's lines carry the "Atlas pays customs for me" fee: the choice made in this cart, else the one the
  * customer asked to remember. The fee is charged only when there is duty to pay (`withCustomsHelpFor`).
@@ -1451,7 +1435,7 @@ export function cartDeliverySpeed(cart: Pick<CartItem, "deliverySpeed">[]): Deli
   return cart.find((item) => item.deliverySpeed)?.deliverySpeed ?? defaultDeliverySpeed;
 }
 /**
- * Recalculate international delivery once per merchant parcel, and unknown store delivery once per store order.
+ * Recalculate international delivery per parcel and fixed store delivery per store order.
  * With `customsHelp`, every line also carries the customs payment fee on the rest of its total.
  */
 export function repriceCart(items: CartItem[], now = Date.now(), config: Pricing = tariff, customsHelp = false) {
@@ -1464,7 +1448,7 @@ export function repriceCart(items: CartItem[], now = Date.now(), config: Pricing
         item.product.weight,
         now,
         item.quantity,
-        storeShippingUsd(item.product),
+        item.product.sourceUrl ? 0 : storeShippingUsd(item.product),
         itemPricing,
         item.deliverySpeed ?? defaultDeliverySpeed,
       ),
@@ -1511,18 +1495,22 @@ export function repriceCart(items: CartItem[], now = Date.now(), config: Pricing
       };
     });
   }
-  // The hold is split by merchandise across that store's lines for display and order snapshots; the totals stay without it.
-  for (const parcel of storeShippingReserves(next, config)) {
-    const indexes = parcel.itemIds.map((id) => next.findIndex((item) => item.id === id));
-    const holdTotal = Math.ceil(parcel.reserveUsd * config.fx);
-    const merchandiseTotal = indexes.reduce((sum, index) => sum + next[index].quote.merchandise, 0);
-    let left = holdTotal;
+  const storeGroups = new Map<string, number[]>();
+  next.forEach((item, index) => {
+    if (!item.product.sourceUrl) return;
+    const key = storeParcelKey(item) + (inCheckout(item) ? "" : ":later");
+    storeGroups.set(key, [...(storeGroups.get(key) ?? []), index]);
+  });
+  for (const indexes of storeGroups.values()) {
+    const subtotal = indexes.reduce((sum, index) => sum + next[index].product.usd * next[index].quantity, 0);
+    const charge = Math.ceil(storeOrderShippingUsd(subtotal, config) * config.fx);
+    let left = charge;
     indexes.forEach((index, position) => {
       const item = next[index];
-      const share = merchandiseTotal ? item.quote.merchandise / merchandiseTotal : 1 / indexes.length;
-      const storeShippingHold = position === indexes.length - 1 ? left : Math.min(left, Math.round(holdTotal * share));
-      left -= storeShippingHold;
-      item.quote = { ...item.quote, storeShippingHold };
+      const share = item.product.usd * item.quantity / subtotal;
+      const sourceShipping = position === indexes.length - 1 ? left : Math.min(left, Math.round(charge * share));
+      left -= sourceShipping;
+      item.quote = { ...item.quote, storeShippingFixed: true, sourceShipping, total: item.quote.total + sourceShipping };
     });
   }
   if (customsHelp) {
@@ -1754,6 +1742,9 @@ export const approvedAdjustments = (order: Order) =>
   (order.changeRequests ?? [])
     .filter((request) => request.status === "approved")
     .reduce((sum, request) => sum + request.amountDelta, 0);
+/** Older orders remain eligible to settle the store delivery amount they were quoted. */
+export const awaitsStoreShipping = (order: Pick<Order, "quote" | "product" | "storeShippingSettlement">) =>
+  !order.quote.storeShippingFixed && Boolean(order.product.sourceShippingEstimated) && !order.storeShippingSettlement;
 /** Extra invoices the customer paid (marked in Atlas); a pending one is not part of the order sum yet. */
 export const paidExtraCharges = (order: Pick<Order, "extraCharges">) =>
   (order.extraCharges ?? []).filter((charge) => charge.status === "paid").reduce((sum, charge) => sum + charge.amount, 0);
@@ -2026,10 +2017,21 @@ export function checkoutCart(
   const discount = promo ? promoDiscount(promo.rule, dutied) : undefined;
   if (promo && (!discount!.total || discount!.total !== promo.expected))
     throw codedError(promoErrors.changed, "Скидка по промокоду пересчитана. Проверьте итог и повторите.");
-  const cart = discount ? dutied.map((i) => {
+  const discounted = discount ? dutied.map((i) => {
     const off = discount.perLine.get(i.id) ?? 0;
     return off ? { ...i, quote: { ...i.quote, promoDiscount: off, total: i.quote.total - off } } : i;
   }) : dutied;
+  const net = totalOf(discounted) - dutyTotal;
+  const { vat } = orderBill(net);
+  let cumulativeNet = 0;
+  let allocatedVat = 0;
+  const cart = discounted.map(item => {
+    cumulativeNet += item.quote.total - (item.quote.customsDuty ?? 0);
+    const cumulativeVat = net ? Math.round(vat * (cumulativeNet / net)) : 0;
+    const lineVat = cumulativeVat - allocatedVat;
+    allocatedVat = cumulativeVat;
+    return { ...item, quote: { ...item.quote, vat: lineVat, total: item.quote.total + lineVat } };
+  });
   const overStock = lines.find((i) => i.quantity > maxLineQuantity(i.product));
   if (overStock) throw Error(`В магазине осталось ${overStock.product.stockQuantity} шт. «${overStock.product.name}». Уменьшите количество.`);
   let available = useBalance ? Math.max(0, balanceOf(state)) : 0;
@@ -2560,7 +2562,7 @@ export function confirmStoreShipping(
 ): State {
   const o = getOrder(state, id);
   if (o.storeShippingSettlement) return state;
-  if (o.cancelled || o.status !== 0 || !o.product.sourceShippingEstimated)
+  if (o.cancelled || o.status !== 0 || !awaitsStoreShipping(o))
     throw Error("Подтверждение доставки для этого заказа недоступно.");
   if (!Number.isFinite(actualUsd) || actualUsd < 0 || actualUsd > 10000)
     throw Error("Укажите фактическую доставку магазина в USD.");
@@ -2947,7 +2949,7 @@ export function advanceOrder(
     (o.status === 0 && o.payment?.status === "pending") ||
     (o.status === 3 && !o.parcel) ||
     (o.settlement?.extra && !o.extraApproved) ||
-    (o.product.sourceShippingEstimated && !o.storeShippingSettlement) ||
+    awaitsStoreShipping(o) ||
     (o.storeShippingSettlement?.extra && !o.storeShippingExtraApproved)
     // Atlas pays customs for this order: the actual duty is settled before the order is marked delivered.
     || (o.status === 4 && hasCustomsPrepayment(o.quote) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved)))

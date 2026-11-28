@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToCart, blank, cancelOrder, cartSignature, checkoutCart, confirmDemoPayment, pendingBatchPayments, products, quote, stateSchema, tariff, totalOf } from '../lib/market/domain.ts';
+import { addToCart, blank, cancelOrder, cartSignature, checkoutCart, confirmDemoPayment, orderBill, pendingBatchPayments, products, quote, stateSchema, tariff, totalOf } from '../lib/market/domain.ts';
 import { actionSchema, applyAction } from '../lib/market/actions.ts';
 import { actionPermission } from '../lib/market/access.ts';
 import { groupOrders, groupStageText } from '../lib/market/order-groups.ts';
@@ -100,7 +100,7 @@ function checkoutForConfirmation() {
   const now = Date.now();
   let cart = addToCart(blank(), nike, nike.variants[0], now);
   cart = addToCart(cart, zara, zara.variants[0], now);
-  const payable = totalOf(cart.cart);
+  const payable = orderBill(totalOf(cart.cart)).total;
   const action = {
     type: 'checkout',
     key: 'confirmed-purchase',

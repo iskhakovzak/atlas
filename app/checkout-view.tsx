@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Check, CircleCheck, ClipboardPaste, 
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMarket } from "@/lib/market/store";
 import { toast } from "@/lib/market/toast";
-import { balanceOf, blockingSourceIssue, cartDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
+import { balanceOf, blockingSourceIssue, cartDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, orderBill, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
 import { cartCustomsEstimate } from "@/lib/market/allowance";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { capitalizeFirst, capitalizeWords } from "@/lib/market/text-case";
@@ -219,8 +219,9 @@ export function CheckoutView() {
   const balance = balanceOf(state);
   const [useBalance, setUseBalance] = useState(false);
   const goods = totalOf(billed) - discount;
-  const credit = useBalance ? Math.min(goods + duty, Math.max(0, balance)) : 0;
-  const payable = goods + duty - credit;
+  const bill = orderBill(goods, duty);
+  const credit = useBalance ? Math.min(bill.total, Math.max(0, balance)) : 0;
+  const payable = bill.total - credit;
 
   // ---- Оплатить
   const checkoutKey = useRef<{ signature: string; key: string } | null>(null);
@@ -331,6 +332,7 @@ export function CheckoutView() {
   const guestItems = !signedIn ? estimateGuestCart(guest.cart, pricing) : [];
   const shownLines: CartItem[] = signedIn ? lines : guestItems;
   const shownSums = signedIn ? sums : sumQuotes(guestItems.map((item) => item.quote));
+  const shownBill = signedIn ? bill : orderBill(shownSums.total);
   const shownWeight = signedIn ? weight : Math.round(guestItems.reduce((sum, item) => sum + item.quote.weight, 0) * 100) / 100;
   const nothing = signedIn ? !lines.length && !merging && !waitingGuest : !guestItems.length && status === "guest";
   const changes = signedIn ? lines.filter((item) => item.priceChange || item.sourceIssue) : [];
@@ -480,10 +482,10 @@ export function CheckoutView() {
             : dutyDue > 0 ? <div className="co-line-apart"><dt>{t.checkout.sum.duty} ≈</dt><dd>{formatSum(dutyDue, locale)}</dd></div>
             : <div className="co-line-zero"><dt>{t.checkout.sum.duty}</dt><dd><span className="co-pill">{t.checkout.customs.noneShort}</span></dd></div>)}
           {guestDuty && <div className="co-line-apart"><dt>{t.checkout.sum.dutyLater}</dt><dd>—</dd></div>}
+          {shownBill.vat > 0 && <div><dt>{k.vat}</dt><dd><Money value={shownBill.vat} locale={locale} /></dd></div>}
           {credit > 0 && <div><dt>{t.checkout.sum.balance}</dt><dd>−<Money value={credit} locale={locale} /></dd></div>}
-          <div className="co-total"><dt>{t.checkout.sum.total}</dt><dd>{!signedIn && "≈ "}<Money value={signedIn ? payable : shownSums.total} locale={locale} animate /></dd></div>
+          <div className="co-total"><dt>{t.checkout.sum.total}</dt><dd>{!signedIn && "≈ "}<Money value={signedIn ? payable : shownBill.total} locale={locale} animate /></dd></div>
         </dl>
-        {shownSums.storeShippingHold > 0 && <p className="co-hint">{t.checkout.sum.hold(formatSum(shownSums.storeShippingHold, locale))}</p>}
         {!signedIn && <p className="co-hint">{t.guest.estimate}</p>}
         {signedIn && balance > 0 && <div className="co-check"><Checkbox id="co-balance" checked={useBalance} onCheckedChange={(value) => setUseBalance(value === true)} /><label htmlFor="co-balance">{cc.summary.balance}<small>{cc.summary.available}: {formatSum(balance, locale)}</small></label></div>}
 
@@ -510,7 +512,7 @@ export function CheckoutView() {
     {/* The pay bar: pinned to the bottom on every screen, above the phone's home indicator (safe area). */}
     <div className="co-paybar" role="region" aria-label={t.checkout.sum.total}>
       <div className="co-paybar-inner">
-        <div className="co-paybar-sum"><span>{signedIn ? t.checkout.sum.total : t.checkout.sum.items(shownLines.reduce((sum, item) => sum + item.quantity, 0))}</span><strong>{!signedIn && "≈ "}<Money value={signedIn ? payable : shownSums.total} locale={locale} /></strong></div>
+        <div className="co-paybar-sum"><span>{signedIn ? t.checkout.sum.total : t.checkout.sum.items(shownLines.reduce((sum, item) => sum + item.quantity, 0))}</span><strong>{!signedIn && "≈ "}<Money value={signedIn ? payable : shownBill.total} locale={locale} /></strong></div>
         {payButton(true)}
       </div>
       {signedIn && purchaseNotice("co-purchase-mobile")}

@@ -26,6 +26,7 @@ import {
   setCartDeliverySpeed,
   balanceOf,
   totalOf,
+  orderBill,
   validateSource,
   tariff,
   markNotificationsRead,
@@ -426,7 +427,7 @@ export function applyAction(
       }
       if (
         (a.useBalance
-          ? Math.min(totalOf(billed) - (promo?.expected ?? 0) + (customsHelpChosen(s) ? a.customsDuty ?? 0 : 0), Math.max(0, balanceOf(s)))
+          ? Math.min(orderBill(totalOf(billed) - (promo?.expected ?? 0), customsHelpChosen(s) ? a.customsDuty ?? 0 : 0).total, Math.max(0, balanceOf(s)))
           : 0) !== a.expectedCredit
       )
         throw Error("Баланс изменился. Проверьте итог заново.");

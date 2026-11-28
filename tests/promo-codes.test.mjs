@@ -161,7 +161,7 @@ test('checkout: the code lowers only the Atlas service, the server checks the am
     given += off;
     assert.equal(order.promo.code, 'ATLAS10');
     assert.ok(off <= quote.service + (quote.buyout ?? 0) + (quote.conversion ?? 0), 'never more than the Atlas fee');
-    assert.equal(order.quote.total, quote.total - off, 'only the discount leaves the total');
+    assert.equal(order.quote.total, quote.total - off + order.quote.vat, 'VAT applies after discount');
     assert.equal(order.quote.merchandise, quote.merchandise, 'the goods price is untouched');
     assert.equal(order.quote.shipping, quote.shipping, 'delivery is untouched');
     assert.equal(order.payment.amount, order.quote.total);
@@ -176,6 +176,7 @@ test('checkout: the code lowers only the Atlas service, the server checks the am
     assert.equal(invoice.services, quote.service + (quote.buyout ?? 0) + (quote.conversion ?? 0) + (quote.optionalServices ?? 0) + (quote.customsHelp ?? 0) - off);
   }
   assert.equal(given, expected);
+  assert.equal(orders.reduce((sum, order) => sum + order.quote.vat, 0), Math.round((state.cart.reduce((sum, item) => sum + item.quote.total, 0) - expected) * 0.12));
   const paid = orders.map((order) => ({ ...orderFinance({ ...order, payment: { ...order.payment, status: 'paid', updatedAt: now } }, 'c') }));
   assert.equal(monthSummary(paid[0].month, paid, [], 0.15).income.promoDiscounts, expected);
   assert.equal(summarizeSavedQuotes(orders).lines.find((line) => line.key === 'promo-discount').amount, -expected);
@@ -192,9 +193,9 @@ test('checkout: the balance pays what is left after the discount', async () => {
   const code = rule({ kind: 'fixed', value: 5_000 });
   const discount = promoDiscount(code, state.cart).total;
   await assert.rejects(prepareAction(state, checkout(state, { useBalance: true, expectedCredit: state.cart[0].quote.total, promoCode: 'ATLAS10', promoDiscount: discount }), deps(code)), /Баланс изменился/);
-  const result = await prepareAction(state, checkout(state, { useBalance: true, expectedCredit: state.cart[0].quote.total - discount, promoCode: 'ATLAS10', promoDiscount: discount }), deps(code));
+  const result = await prepareAction(state, checkout(state, { useBalance: true, expectedCredit: Math.round((state.cart[0].quote.total - discount) * 1.12), promoCode: 'ATLAS10', promoDiscount: discount }), deps(code));
   assert.equal(result.next.orders[0].payment.status, 'paid');
-  assert.equal(result.next.orders[0].balanceUsed, state.cart[0].quote.total - discount);
+  assert.equal(result.next.orders[0].balanceUsed, Math.round((state.cart[0].quote.total - discount) * 1.12));
 });
 
 // ---- The saved checkout and its promo use ----

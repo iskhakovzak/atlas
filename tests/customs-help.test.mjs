@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { products, tariff, blank, addToCart, changeQuantity, setCartCustoms, cartSignature, checkoutCart, totalOf, balanceOf, canConfirmCustomsDuty, confirmDemoPayment, confirmCustomsDuty, approveCustomsExtra, advanceOrder, orderPayable, withCustomsHelpFor } from '../lib/market/domain.ts';
+import { products, tariff, blank, addToCart, changeQuantity, setCartCustoms, cartSignature, checkoutCart, orderBill, totalOf, balanceOf, canConfirmCustomsDuty, confirmDemoPayment, confirmCustomsDuty, approveCustomsExtra, advanceOrder, orderPayable, withCustomsHelpFor } from '../lib/market/domain.ts';
 import { cartCustomsEstimate } from '../lib/market/allowance.ts';
 import { orderFinance } from '../lib/market/finance.ts';
 import { customsVersion } from '../lib/market/world.ts';
@@ -35,7 +35,7 @@ test('no duty for the recipient: the chosen fee comes off at checkout, nothing i
   const order = placed.orders[0];
   assert.equal(order.quote.customsHelp, undefined);
   assert.equal(order.quote.customsDuty, undefined);
-  assert.equal(order.payment.amount, chosen.cart[0].quote.total - chosen.cart[0].quote.customsHelp);
+  assert.equal(order.payment.amount, orderBill(chosen.cart[0].quote.total - chosen.cart[0].quote.customsHelp).total);
   assert.ok(!order.history.some((entry) => entry.code === 'customs-help'));
   assert.equal(placed.cartCustoms, undefined, 'the choice belonged to that checkout');
 });
@@ -79,7 +79,7 @@ test('the estimated duty is prepaid in the order amount, exactly as the confirma
   const placed = checkoutCart(cart, 'd1', cartSignature(cart.cart), false, now, customsVersion, undefined, undefined, undefined, tariff, customs, duty);
   const order = placed.orders[0];
   assert.equal(order.quote.customsDuty, duty);
-  assert.equal(order.quote.total, cart.cart[0].quote.total + duty);
+  assert.equal(order.quote.total, orderBill(cart.cart[0].quote.total, duty).total);
   assert.equal(order.payment.amount, order.quote.total);
   assert.equal(order.quote.customsHelp, cart.cart[0].quote.customsHelp, 'with duty to pay, the fee stays');
   assert.ok(order.history.some((entry) => entry.text.includes('оплату таможни через Atlas')));

@@ -5,7 +5,7 @@ import { ArrowRight, ArrowUpRight, ChevronDown, Clock3, Info, Link2 } from 'luci
 import Link from '@/components/site-link';
 import { PasteButton } from '@/components/paste-button';
 import { useMarket } from '@/lib/market/store';
-import { tariff, unknownStoreShippingUsd, validateSource, type Pricing } from '@/lib/market/domain';
+import { tariff, flatStoreShippingUsd, validateSource, type Pricing } from '@/lib/market/domain';
 import { customsParams } from '@/lib/market/customs';
 import { deliverySpeedCopy } from '@/lib/market/delivery-speed';
 import { formatUsd } from '@/lib/market/format';
@@ -126,7 +126,7 @@ export function StoreAbout({ slug }: { slug: string }) {
         <h3>{t.region ? c.termsTitle(c.fromCountry[t.region]) : c.termsGeneric}</h3>
         {t.region ? <dl>
           <div><dt>{c.termsLabels.weight}</dt><dd>{c.minParcel}</dd></div>
-          <div><dt>{c.termsLabels.storeShipping}</dt><dd>{c.storeShippingRule(formatUsd(freeFromUsd, locale), formatUsd(unknownStoreShippingUsd, locale))}</dd></div>
+          <div><dt>{c.termsLabels.storeShipping}</dt><dd>{c.storeShippingRule(formatUsd(freeFromUsd, locale), formatUsd(flatStoreShippingUsd, locale))}</dd></div>
           <div><dt>{c.termsLabels.customs}</dt><dd>{c.dutyLimit(formatUsd(allowanceUsd, locale))}</dd></div>
         </dl> : <p>{c.termsPending}</p>}
         {!t.currencySupported && t.currency && <p className="store-about-warn">{c.currencyUnsupported(t.currency)}</p>}

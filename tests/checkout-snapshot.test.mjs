@@ -39,7 +39,7 @@ test("checkout snapshot keeps the store and carrier amounts, Atlas fees and refu
   });
 });
 
-test("both order lines preserve one merchant hold, one carrier minimum and the final checkout allocation", () => {
+test("both order lines preserve one merchant charge, one carrier minimum and the final checkout allocation", () => {
   const now = Date.UTC(2026, 10, 21, 11);
   const item = (id, usd, boxedWeight) => ({
     ...products[0], id, name: id, usd, variants: ["One"], country: "США",
@@ -65,9 +65,9 @@ test("both order lines preserve one merchant hold, one carrier minimum and the f
 
   assert.equal(snapshots.length, 2);
   assert.equal(new Set(placed.orders.map((order) => order.payment.id)).size, 1);
-  assert.ok(snapshots.every((snapshot) => snapshot.storeShippingHold > 0));
-  assert.equal(sum("storeShippingHold"), 10 * tariff.fx);
-  assert.equal(sum("merchantShipping"), 0);
+  assert.equal(sum("storeShippingHold"), 0);
+  assert.equal(sum("merchantShipping"), Math.ceil(7.99 * tariff.fx));
+  assert.equal(sum("vat"), Math.round((ready.cart.reduce((sum, line) => sum + line.quote.total, 0) - discount) * 0.12));
   assert.equal(sum("carrierShipping"), perKgSoumFor(tariff, "standard"));
   assert.equal(sum("customsAdvance"), estimate);
   assert.equal(sum("promoDiscount"), discount);

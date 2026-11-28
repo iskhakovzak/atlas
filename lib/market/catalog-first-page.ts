@@ -48,7 +48,7 @@ export function slimCatalogItem(item: CatalogItem): CatalogItem {
     ...(p.variantSummary ? { variantSummary: { ...(p.variantSummary.lowestPrice !== undefined ? { lowestPrice: p.variantSummary.lowestPrice } : {}), ...(p.variantSummary.priceSpread ? { priceSpread: true } : {}), ...(p.variantSummary.sellers ? { sellers: p.variantSummary.sellers } : {}) } } : {}),
   } as MerchantFind;
   return {
-    product, store: item.store, usd: item.usd, referenceUsd: item.referenceUsd, discount: item.discount, savingsUsd: item.savingsUsd, holdUsd: item.holdUsd,
+    product, store: item.store, usd: item.usd, referenceUsd: item.referenceUsd, discount: item.discount, savingsUsd: item.savingsUsd,
     costs: item.costs ? { total: item.costs.total } as NonNullable<CatalogItem['costs']> : null,
     sizes: item.sizes, stockSizes: [], fresh: item.fresh, addedAt: item.addedAt, brand: item.brand, checkedAt: item.checkedAt,
     attrs: item.attrs.color ? { color: item.attrs.color } : {},

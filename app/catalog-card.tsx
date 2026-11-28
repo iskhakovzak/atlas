@@ -4,7 +4,7 @@ import { popHeart } from '@/lib/market/heart-pop';
 import { useId, type MouseEvent } from 'react';
 import { BadgeCheck, Check, Flame, Heart, Plus, ShoppingBag } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { price, storeShippingUsd, tariff, type DeliverySpeed, type Product } from '@/lib/market/domain';
+import { price, orderBill, storeOrderShippingUsd, tariff, type DeliverySpeed, type Product } from '@/lib/market/domain';
 import { catalogDeliverySpeed } from '@/lib/market/deals';
 import { officialBadgeLabel, officialListing, officialStoreBrand, officialStoreText } from '@/lib/market/official-stores';
 import { dealCopy } from '@/lib/market/deal-copy';
@@ -198,7 +198,10 @@ const cardSizes = '(min-width: 1600px) 20vw, (min-width: 1280px) 25vw, (min-widt
 function costsAt(item: CatalogItem, speed: DeliverySpeed, pricing = tariff): Costs | null {
   if (!item.costs) return null;
   if (speed === catalogDeliverySpeed || item.usd === undefined) return item.costs;
-  try { return price(item.usd, item.product.weight, 1, storeShippingUsd(item.product), pricing, speed); } catch { return item.costs; }
+  try {
+    const costs = price(item.usd, item.product.weight, 1, item.product.sourceUrl ? storeOrderShippingUsd(item.usd, pricing) : 0, pricing, speed);
+    return {...costs, ...orderBill(costs.total)};
+  } catch { return item.costs; }
 }
 
 /** Up to five colour dots and the number of sizes the store lists, on one line: what the card offers without opening it. */
