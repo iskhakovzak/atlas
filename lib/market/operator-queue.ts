@@ -87,15 +87,15 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
 /** Whole days since the last event of the order (its history), or since it was placed. */
 export const orderIdleDays=(order:Pick<Order,'history'|'createdAt'>,now:number)=>Math.max(0,Math.floor((now-(order.history.at(-1)?.at??order.createdAt))/86400000));
 
-export type QueueSearchFields={id:string;productName?:string;brand?:string;variant?:string;accountName?:string;accountId?:string;profilePhone?:string;recipient?:string;recipientPhone?:string;city?:string;trackingNumber?:string};
+export type QueueSearchFields={id:string;batchId?:string;productName?:string;brand?:string;variant?:string;accountName?:string;accountId?:string;profilePhone?:string;recipient?:string;recipientPhone?:string;city?:string;trackingNumber?:string};
 export function queueSearchFields(order:Order,account?:{id:string;name:string;state:Pick<State,'communication'>}):QueueSearchFields{
- return {id:order.id,productName:order.product.name,brand:order.product.brand,variant:order.variant,accountName:account?.name,accountId:account?.id,profilePhone:account?.state.communication.phone,recipient:order.delivery?.recipient,recipientPhone:order.delivery?.phone,city:order.delivery?.city,...(order.parcel?{trackingNumber:order.parcel.trackingNumber}:{})};
+ return {id:order.id,batchId:order.batchId,productName:order.product.name,brand:order.product.brand,variant:order.variant,accountName:account?.name,accountId:account?.id,profilePhone:account?.state.communication.phone,recipient:order.delivery?.recipient,recipientPhone:order.delivery?.phone,city:order.delivery?.city,...(order.parcel?{trackingNumber:order.parcel.trackingNumber}:{})};
 }
 /** Order and tracking numbers, product, customer and recipient details. Phones also match by 4+ digits. */
 export function queueMatches(fields:QueueSearchFields,query:string){
  const needle=query.trim().toLocaleLowerCase();
  if(!needle)return true;
- const searchable=[fields.id,fields.productName,fields.brand,fields.variant,fields.accountName,fields.accountId,fields.profilePhone,fields.recipient,fields.recipientPhone,fields.city,fields.trackingNumber];
+ const searchable=[fields.id,fields.batchId,fields.productName,fields.brand,fields.variant,fields.accountName,fields.accountId,fields.profilePhone,fields.recipient,fields.recipientPhone,fields.city,fields.trackingNumber];
  const digits=query.replace(/\D/g,""),phones=`${fields.profilePhone??''} ${fields.recipientPhone??''}`.replace(/\D/g,"");
  return searchable.filter(Boolean).join(" ").toLocaleLowerCase().includes(needle)||digits.length>=4&&phones.includes(digits);
 }
@@ -118,6 +118,10 @@ export type OperatorQueueResponse={
 export function slimQueueAccount(account:{id:string;name:string;revision:number;updatedAt:number;state:State},orderIds:ReadonlySet<string>):OperatorQueueAccount{
  const listed=account.state.orders.filter(order=>orderIds.has(order.id));
  const keep=new Set(listed.flatMap(order=>parcelOrders(account.state,order).map(item=>item.id)));
+ const pendingBatches=new Set(listed.filter(order=>order.manualCheckout&&!order.cancelled&&order.payment?.status==='pending').map(order=>order.batchId).filter(Boolean));
+ for(const order of account.state.orders){
+  if(order.batchId&&pendingBatches.has(order.batchId)&&!order.cancelled&&order.payment?.status==='pending')keep.add(order.id);
+ }
  for(const order of listed)keep.add(order.id);
  const orders=account.state.orders.filter(order=>keep.has(order.id));
  const related=(orderId?:string)=>!!orderId&&keep.has(orderId);

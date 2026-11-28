@@ -1,7 +1,7 @@
 "use client";
 // The admin shell: loads GET /api/operations, keeps the tab in ?tab=, and renders the tab components (app/admin-*.tsx).
 
-import {useCallback,useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {AccountingView} from "./accounting-view";
 import {BarChart3,ClipboardList,Database,FileText,History,MessageSquare,Package,Percent,Settings2,ShieldCheck,Tag,TrendingUp,UsersRound,WalletCards} from "lucide-react";
@@ -18,6 +18,7 @@ import {CatalogAdmin} from "./catalog-admin";
 import {SiteContentAdmin} from "./site-content-admin";
 import {PricingManager} from "./order-workspace";
 import {AdminOverview} from "./admin-overview";
+import type {AttentionItem} from "@/lib/market/admin-dashboard";
 import {AdminCustomers} from "./admin-customers";
 import {AdminTelegram} from "./admin-telegram";
 import {AdminTeam} from "./admin-team";
@@ -27,7 +28,7 @@ import {AdminRules} from "./admin-rules";
 import {AdminSystem} from "./admin-system";
 import {AdminInvestor} from "./admin-investor";
 import {PricingSummary} from "./admin-pricing-summary";
-import {getOperations,money,roleLabelsFor,type AdminData,type CustomerStatus} from "./admin-shared";
+import {getOperations,money,postOperations,roleLabelsFor,type AdminData,type CustomerStatus} from "./admin-shared";
 import {intlLocale,pickLocale} from '@/lib/market/uz-cyrl';
 import {agoLocalized} from '@/lib/market/relative-time';
 import {operatorCustomerPath} from '@/lib/market/operator-links';
@@ -38,6 +39,8 @@ const tabIcons:Record<Tab,typeof BarChart3>={overview:BarChart3,catalog:Package,
 
 export function AdminView(){
  const {user,state}=useMarket(),[data,setData]=useState<AdminData|null>(null),[tab,setTab]=useState<Tab>("overview"),[busy,setBusy]=useState(false),[loadError,setLoadError]=useState(""),[pricingDirty,setPricingDirty]=useState(false),[customerParam,setCustomerParam]=useState<string|undefined>(undefined);
+ const [overviewBusy,setOverviewBusy]=useState(false),[overviewError,setOverviewError]=useState(false);
+ const overviewRequest=useRef<AbortController|null>(null),overviewWrite=useRef(false);
  const [financePeriod,setFinancePeriod]=useState<'all'|'month'>('month');
  const searchParams=useSearchParams();
  const c=pickLocale({ru:{tabs:['Обзор','Каталог','Контент сайта','Клиенты','Поддержка','Финансы','Для инвестора','Тарифы и услуги','Промокоды','Команда','Правила','Система','Журнал'],system:'Система и резервная копия',sync:'Синхронизировать всё',backup:'Скачать защищённый экспорт',errors:'Ошибки сервера',clear:'Ошибок не зарегистрировано',unsavedPricing:'Есть несохранённые изменения тарифов. Перейти в другой раздел и потерять их?',noAccessTitle:'Доступ только сотрудникам Atlas',noAccessText:'Управление открывается сотрудникам с активной ролью из справочника команды. Войдите по коду на email или через Google с рабочим адресом.',cabinet:'Личный кабинет',sectionsLabel:'Разделы админки',accessNotice:'Доступ к разделам задаёт роль сотрудника из вкладки «Команда». Вход для сотрудников — по коду на email или через Google с адресом из справочника; телефон и Telegram прав не дают.',yourRole:'Ваша роль',staffIntro:'Сотрудник получает доступ сразу после сохранения со статусом «Активен». Права задаёт роль; администратор видит всё.',rolesTitle:'Роль → что может',statusHint:'«Активен» — доступ включён. «Приглашён» и «Отключён» — входа в управление нет; карточка хранится для истории.',signInWarning:'Сотрудник входит только по коду на email или через Google с этим адресом. Вход по телефону или Telegram прав не даёт, даже если это тот же человек.',primaryNote:'Основной администратор из настроек хостинга всегда остаётся активным администратором — изменить его роль или статус здесь нельзя.'},uz:{tabs:['Umumiy','Katalog','Sayt kontenti','Mijozlar','Yordam','Moliya','Investor uchun','Tariflar va xizmatlar','Promokodlar','Jamoa','Qoidalar','Tizim','Jurnal'],system:'Tizim va zaxira nusxasi',sync:'Barchasini sinxronlash',backup:'Himoyalangan eksportni yuklash',errors:'Server xatolari',clear:'Xatolar qayd etilmagan',unsavedPricing:'Saqlanmagan tarif o‘zgarishlari bor. Boshqa bo‘limga o‘tsangiz, ular yo‘qoladi. Davom etilsinmi?',noAccessTitle:'Faqat Atlas xodimlari uchun',noAccessText:'Boshqaruv jamoa ro‘yxatidagi faol rolga ega xodimlarga ochiladi. Ish manzilingiz bilan email kodi yoki Google orqali kiring.',cabinet:'Shaxsiy kabinet',sectionsLabel:'Admin bo‘limlari',accessNotice:'Bo‘limlarga ruxsatni «Jamoa» bo‘limidagi xodim roli belgilaydi. Xodimlar email kodi yoki Google orqali ro‘yxatdagi manzil bilan kiradi; telefon va Telegram huquq bermaydi.',yourRole:'Sizning rolingiz',staffIntro:'Xodim «Faol» holatida saqlangandan so‘ng darhol ruxsat oladi. Huquqlarni rol belgilaydi; administrator hammasini ko‘radi.',rolesTitle:'Rol → nima qila oladi',statusHint:'«Faol» — ruxsat yoqilgan. «Taklif qilingan» va «O‘chirilgan» — boshqaruvga kirish yo‘q; karta tarix uchun saqlanadi.',signInWarning:'Xodim faqat shu manzil bilan email kodi yoki Google orqali kiradi. Telefon yoki Telegram orqali kirish huquq bermaydi, hatto bu o‘sha odam bo‘lsa ham.',primaryNote:'Hosting sozlamalaridagi asosiy administrator doim faol administrator bo‘lib qoladi — uning roli yoki holatini bu yerda o‘zgartirib bo‘lmaydi.'},en:{tabs:['Overview','Catalog','Site content','Customers','Support','Finance','For investors','Tariffs and services','Promo codes','Team','Rules','System','Audit'],system:'System and backup',sync:'Synchronize all',backup:'Download protected export',errors:'Server errors',clear:'No errors recorded',unsavedPricing:'There are unsaved tariff changes. Leave this section and discard them?',noAccessTitle:'Atlas staff only',noAccessText:'Management opens for staff with an active role in the team directory. Sign in with an email code or Google using your work address.',cabinet:'Account',sectionsLabel:'Admin sections',accessNotice:'A staff member’s role from the Team tab decides which sections open. Staff sign in with an email code or Google using the listed address; phone and Telegram grant nothing.',yourRole:'Your role',staffIntro:'A staff member gets access as soon as the card is saved with status “Active”. The role sets the rights; the administrator sees everything.',rolesTitle:'Role → what it can do',statusHint:'“Active” — access on. “Invited” and “Disabled” — no access to management; the card stays for history.',signInWarning:'A staff member signs in only with an email code or Google using this address. Phone or Telegram sign-in grants nothing, even for the same person.',primaryNote:'The primary administrator from the hosting settings always stays an active administrator — their role or status cannot be changed here.'}}, state.communication.language);
@@ -64,6 +67,61 @@ export function AdminView(){
  if(search!==seenSearch){setSeenSearch(search);setTab(tabFromSearch(search?`?${search}`:''));setCustomerParam(searchParams.get('customer')??undefined)}
  const selectTab=(next:Tab)=>{if(next===tab)return;if(tab==='pricing'&&pricingDirty&&!window.confirm(c.unsavedPricing))return;setPricingDirty(false);setTab(next);setCustomerParam(undefined);window.history.replaceState(window.history.state,'',window.location.pathname+searchWithTab(window.location.search,next))};
  useEffect(()=>{queueMicrotask(()=>void load())},[load]);
+ const refreshOverview=useCallback(async()=>{
+  if(overviewRequest.current||overviewWrite.current||document.visibilityState!=='visible')return;
+  const controller=new AbortController();
+  overviewRequest.current=controller;
+  setOverviewBusy(true);
+  try{
+   const {dashboard}=await getOperations<{dashboard:NonNullable<AdminData['dashboard']>}>('overview=1',controller.signal);
+   if(!controller.signal.aborted){
+    setData(current=>current?{...current,dashboard}:current);
+    setOverviewError(false);
+   }
+  }catch{
+   if(!controller.signal.aborted)setOverviewError(true);
+  }finally{
+   if(overviewRequest.current===controller){
+    overviewRequest.current=null;
+    setOverviewBusy(false);
+   }
+  }
+ },[]);
+ useEffect(()=>{
+  if(!staffAccess||activeTab!=='overview'||!hasData)return;
+  const refresh=()=>void refreshOverview();
+  const timer=window.setInterval(refresh,20_000);
+  document.addEventListener('visibilitychange',refresh);
+  window.addEventListener('focus',refresh);
+  refresh();
+  return ()=>{
+   overviewRequest.current?.abort();
+   overviewRequest.current=null;
+   window.clearInterval(timer);
+   document.removeEventListener('visibilitychange',refresh);
+   window.removeEventListener('focus',refresh);
+  };
+ },[activeTab,staffAccess,hasData,refreshOverview]);
+ async function changeAttention(item:AttentionItem,dismissed:boolean){
+  overviewWrite.current=true;
+  overviewRequest.current?.abort();
+  overviewRequest.current=null;
+  setOverviewBusy(false);
+  try{
+   const {changed}=await postOperations<{changed:boolean}>({kind:'attention-dismissal',id:item.id,dismissed});
+   if(changed)setData(current=>{
+    if(!current?.dashboard)return current;
+    const attention=current.dashboard.attention.filter(entry=>entry.id!==item.id);
+    const hidden=current.dashboard.dismissed.filter(entry=>entry.id!==item.id);
+    (dismissed?hidden:attention).push(item);
+    attention.sort((a,b)=>a.at-b.at);
+    return {...current,dashboard:{...current.dashboard,attention,dismissed:hidden,attentionTotal:attention.length}};
+   });
+  }finally{
+   overviewWrite.current=false;
+   void refreshOverview();
+  }
+ }
  useEffect(()=>{
   if(!hasData||!canOpenCustomers||busy||(activeTab!=='customers'&&activeTab!=='support'))return;
   const controller=new AbortController();
@@ -91,7 +149,7 @@ export function AdminView(){
   };
  },[activeTab,busy,canOpenCustomers,hasData]);
  const openTickets=useMemo(()=>(data?.accounts??[]).reduce((sum,account)=>sum+account.state.supportTickets.filter(ticket=>ticket.status==='open').length,0),[data]);
- const counters:Partial<Record<Tab,number>>={overview:data?.dashboard?.attentionTotal??0,support:openTickets,staff:data?.staff.filter(member=>member.status==='invited').length??0};
+ const counters:Partial<Record<Tab,number>>={overview:data?.dashboard?.attentionTotal??0,support:activeTab==='overview'?(data?.dashboard?.openTickets??openTickets):openTickets,staff:data?.staff.filter(member=>member.status==='invited').length??0};
  const finance=useMemo(()=>{const orders=(data?.accounts??[]).flatMap(account=>account.state.orders),now=new Date(),monthStart=new Date(now.getFullYear(),now.getMonth(),1).getTime(),filtered=financePeriod==='month'?orders.filter(order=>order.quote.createdAt>=monthStart):orders;return summarizeSavedQuotes(filtered)},[data,financePeriod]);
  const customerStatus=useCallback(async(accountId:string,status:CustomerStatus)=>{setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'customer-status',accountId,status})});const next=await response.json() as {audit?:AdminData['audit'];error?:string};if(!response.ok)throw Error(next.error??shell.statusFailed);setData(current=>current?{...current,customerStatuses:{...current.customerStatuses,[accountId]:status},audit:next.audit??current.audit}:current);toast.success(shell.statusSaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}},[shell.statusFailed,shell.statusSaved]);
  async function reply(account:{id:string;revision:number},ticketId:string,text:string){if(!text.trim())return;setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'action',accountId:account.id,revision:data?.accounts.find(item=>item.id===account.id)?.revision??account.revision,action:{type:'support-reply',id:ticketId,text:text.trim()}})});const next=await response.json() as {error?:string};if(!response.ok)throw Error(next.error??shell.replyFailed);await load();setReplyTarget(null);setReplyText("");toast.success(shell.replySaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}}
@@ -105,7 +163,8 @@ export function AdminView(){
  return <div className="operator-admin">
   <PageHeading overline={shell.over} title={shell.title} description={shell.intro}><span className="status-badge">{roleBadge}</span></PageHeading>
   <nav className="admin-tabs admin-tabs-icons" aria-label={c.sectionsLabel}>{tabs.map(item=>{const Icon=tabIcons[item.id],count=counters[item.id];return <button type="button" key={item.id} className={activeTab===item.id?'active':''} aria-current={activeTab===item.id?'page':undefined} onClick={()=>selectTab(item.id)}><Icon size={16} aria-hidden="true"/><span>{item.label}</span>{count?<b className="admin-tab-count" aria-label={`${count}`}>{count}</b>:null}</button>})}</nav>
-  {activeTab==='overview'&&<AdminOverview data={data} can={can} selectTab={selectTab} accessNotice={c.accessNotice}/>}
+  {activeTab==='overview'&&<AdminOverview data={data} can={can} selectTab={selectTab} accessNotice={c.accessNotice} refreshing={overviewBusy} refreshError={overviewError}
+    onRefresh={refreshOverview} onChangeAttention={data.access?.primaryOperator?changeAttention:undefined}/>}
   {activeTab==='catalog'&&<CatalogAdmin/>}
   {activeTab==='content'&&<SiteContentAdmin/>}
   {activeTab==='pricing'&&<><PricingSummary pricing={data.pricing}/><PricingManager key={data.pricing.version} value={data.pricing} locale={state.communication.language} onSaved={pricing=>setData(current=>current?{...current,pricing}:current)} onDirtyChange={setPricingDirty}/></>}

@@ -6,7 +6,7 @@ import { returnPromoUses } from "@/lib/market/promo-store";
 import { normalizePricing, pricingRevision, pricingSchema, validateServiceCatalog } from "@/lib/market/domain";
 import { policySchema } from "@/lib/market/policy";
 import { canPerformAction, customerStatusAllowed, hasPermission, hasStaffAccess, operationsKindPermissions, operationsQueryPermissions, operatorActionTypes, type Permission } from "@/lib/market/access";
-import { addCustomerNote, auditExport, auditFacets, auditPage, customerNotes, dashboardFor, disableStaffMember, investorSnapshot, saveAdminSettings, staffLastSignIns, systemStatus } from "@/lib/market/admin-server";
+import { addCustomerNote, auditExport, auditFacets, auditPage, customerNotes, dashboardFor, disableStaffMember, investorSnapshot, saveAdminSettings, setAttentionDismissed, staffLastSignIns, systemStatus } from "@/lib/market/admin-server";
 import { investorCsv, investorPeriods, investorReport } from "@/lib/market/investor-metrics";
 import { adminSettingsSchema, auditCsv, customerRow, customersCsv, dayEnd, dayStart, staffDeactivationError } from "@/lib/market/admin-dashboard";
 import { orderPayable, parcelStageOf } from "@/lib/market/domain";
@@ -105,6 +105,7 @@ const updateSchema = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("customer-status"),accountId:z.string().min(1).max(320),status:z.enum(["active","review","blocked"])}),
   z.object({kind:z.literal("customer-note"),accountId:z.string().min(1).max(320),text:z.string().trim().min(1).max(1000)}),
   z.object({kind:z.literal("staff-deactivate"),email:z.string().trim().email().max(320),reason:z.string().trim().min(2).max(500)}),
+  z.object({kind:z.literal("attention-dismissal"),id:z.string().min(1).max(1000),dismissed:z.boolean()}),
   z.object({kind:z.literal("admin-settings"),value:adminSettingsSchema.pick({attention:true})}),
 ]);
 const csv=(body:string,filename:string)=>new Response(body,{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store'}});
@@ -185,7 +186,8 @@ async function queueSection(request:Request){
   if(params.get('queue')==='counts')return json({counts:await operatorQueueCounts(database())});
   const tab=(operatorQueueTabs as readonly string[]).includes(params.get('tab')??'')?params.get('tab') as OperatorQueueTab:'active';
   const order=params.get('order')?.slice(0,120)||undefined;
-  return json(await operatorQueue(database(),{tab,q:params.get('q')?.slice(0,200)??'',cursor:params.get('cursor'),limit:Number(params.get('limit')??'')||undefined,order}));
+  const stage=params.get('stage');
+  return json(await operatorQueue(database(),{tab,stage:stage&&/^[0-7]$/.test(stage)?Number(stage):undefined,q:params.get('q')?.slice(0,200)??'',cursor:params.get('cursor'),limit:Number(params.get('limit')??'')||undefined,order}));
 }
 
 /** Any active staff member (or the administrator); the caller checks the finer permission on `access`. */
@@ -200,8 +202,9 @@ export async function GET(request:Request) {
   try {
     const {user,access}=await requireOperator();
     assertPermission(access,'operations.read');
-    if(operator(user.email))await ensurePrimaryOperator(user);
     const can=(permission:Permission)=>hasPermission(access,permission);
+    if(new URL(request.url).searchParams.get("overview")==="1")return json(await dashboardFor(can));
+    if(operator(user.email))await ensurePrimaryOperator(user);
     const queue=await queueSection(request);
     if(queue)return queue;
     const section=await querySection(request,user,access);
@@ -254,6 +257,18 @@ export async function POST(request: Request) {
       const member=await disableStaffMember(payload.data.email);
       await recordAudit(user,'staff.deactivate','staff',member.email,{reason:payload.data.reason,previousRole:member.role});
       return json({member,...await staffAndAudit()});
+    }
+    if(payload.data.kind==='attention-dismissal'){
+      if(!operator(user.email))throw new HttpError(403,'err_15');
+      const {id,dismissed}=payload.data;
+      const can=(permission:Permission)=>hasPermission(access,permission);
+      const {dashboard}=await dashboardFor(can);
+      const item=(dismissed?dashboard.attention:dashboard.dismissed).find(entry=>entry.id===id);
+      if(item){
+        await setAttentionDismissed(item,dismissed,user.userId);
+        await recordAudit(user,dismissed?'attention.dismiss':'attention.restore','dashboard',undefined,{kind:item.kind});
+      }
+      return json({changed:!!item});
     }
     if(payload.data.kind==='admin-settings'){
       const next=await saveAdminSettings(payload.data.value,user);

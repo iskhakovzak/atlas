@@ -245,3 +245,34 @@ test('queueTabTotals: the admin overview counts the same orders as the /operatio
   assert.deepEqual(queueTabTotals(accounts), {active: counts.active, attention: counts.attention});
   assert.deepEqual(queueTabTotals([]), {active: 0, attention: 0});
 });
+
+test('queue filters by the real transit stage before pagination and finds a request by its ID',async()=>{
+ const {db,accounts}=seed();
+ const account=accounts[2];
+ const [clear,customs,tashkent]=account.state.orders;
+ const batchId=customs.batchId;
+ const orders=account.state.orders.map(item=>item.id===clear.id?{...item,status:4}:item.id===customs.id?{...item,status:4,transitStage:'customs'}:item.id===tashkent.id?{...item,status:4,transitStage:'tashkent'}:item);
+ db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...account.state,orders}),account.id);
+ const result=await operatorQueue(db,{tab:'active',stage:5,limit:1});
+ assert.deepEqual(result.orderIds,[customs.id]);
+ assert.equal(result.total,1);
+ assert.equal(result.nextCursor,null);
+ assert.ok(result.counts.active>result.total);
+ assert.deepEqual((await operatorQueue(db,{tab:'active',q:batchId})).orderIds,[customs.id]);
+});
+
+test('operator payment review carries pending lines of the same request across different stores',async()=>{
+ const {db,accounts}=seed();
+ const account=accounts[2], [first,second,unrelated]=account.state.orders;
+ const orders=[
+  {...first,manualCheckout:true},
+  {...second,batchId:first.batchId,manualCheckout:true,product:{...second.product,sourceUrl:'https://other.example.com/item'}},
+  unrelated,
+ ];
+ db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...account.state,orders}),account.id);
+ const page=await operatorQueue(db,{tab:'active',order:first.id});
+ assert.deepEqual(page.orderIds,[first.id]);
+ assert.deepEqual(new Set(page.accounts[0].state.orders.map(order=>order.id)),new Set([first.id,second.id]));
+ const total=orders[0].payment.amount+orders[1].payment.amount;
+ assert.equal(page.accounts[0].state.orders.reduce((sum,order)=>sum+order.payment.amount,0),total);
+});

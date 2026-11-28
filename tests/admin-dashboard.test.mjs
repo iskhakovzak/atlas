@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
  adminSettingsSchema,attentionFor,attentionItems,attentionKindPermissions,auditCsv,auditDetails,customerRow,customersCsv,dashboardKpis,dayEnd,dayStart,defaultAdminSettings,
- filterAudit,filterStaff,groupAttention,inviteText,orderFunnel,pageOf,parseAdminSettings,pendingTopup,policyErrors,policyHistory,pricingSnapshot,searchCustomers,searchWithTab,staffDeactivationError,tabFromSearch,
+ filterAudit,filterStaff,groupAttention,inviteText,orderFunnel,pageOf,parseAdminSettings,pendingTopup,policyErrors,policyHistory,pricingSnapshot,searchCustomers,searchWithTab,staffDeactivationError,tabFromSearch,splitAttention,
 } from '../lib/market/admin-dashboard.ts';
 import {operationsKindPermissions,operationsQueryPermissions,permissions,adminTabPermissions} from '../lib/market/access.ts';
 import {blank,tariff} from '../lib/market/domain.ts';
@@ -169,4 +169,17 @@ test('tariff snapshot reads the rates in force; tabs round-trip through ?tab=',(
  assert.equal(operationsQueryPermissions.customers,'customers.manage');
  assert.equal(operationsQueryPermissions.audit,'audit.read');
  assert.equal(operationsQueryPermissions.system,'system.manage');
+});
+
+test('dismissal is scoped to the exact alert, survives a refresh and does not hide later activity',()=>{
+ const ticketAt=now-3*day;
+ const tickets=[{id:'first',subject:'Поддержка',status:'open',updatedAt:ticketAt},{id:'second',subject:'Поддержка',status:'open',updatedAt:ticketAt}];
+ const build=(supportTickets,time=now)=>attentionItems({accounts:[account('email:a@x.uz',{supportTickets})],now:time});
+ const [first,second]=build(tickets);
+ assert.notEqual(first.id,second.id);
+ const hidden=new Set([first.id]);
+ assert.deepEqual(splitAttention(build(tickets,now+day),hidden).attention.map(item=>item.id),[second.id]);
+ assert.deepEqual(splitAttention(build(tickets),hidden).dismissed.map(item=>item.id),[first.id]);
+ assert.equal(splitAttention(build([{...tickets[0],updatedAt:ticketAt+day},tickets[1]]),hidden).attention.length,2);
+ assert.equal(splitAttention(build(tickets),new Set()).attention.length,2);
 });

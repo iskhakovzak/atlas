@@ -3,16 +3,16 @@
 // tabs, counts and search, and the full JSON only of the orders on the requested page (plus their parcel siblings,
 // balance entries and notifications). Works on the existing tables; no migration, no dependency on the projection.
 // Kept apart from server.ts (no cloudflare:workers) so tests run it against SQLite.
-import {stateSchema,type Order} from './domain.ts';
+import {parcelStageOf,stateSchema,type Order,type TransitStage} from './domain.ts';
 import {operatorQueueMaxPageSize,operatorQueuePageSize,parseQueueCursor,queueCursor,queueMatches,queueOrder,queueTabsOf,slimQueueAccount,type OperatorQueueCounts,type OperatorQueueResponse,type OperatorQueueTab} from './operator-queue.ts';
 
 export type QueueStatement={bind(...values:unknown[]):QueueStatement;all<T=Record<string,unknown>>():Promise<{results:T[]}>};
 export type QueueDb={prepare(sql:string):QueueStatement};
 
-type SummaryRow={account_id:string;id:string;created_at:number;status:number;cancelled:number|null;issue_status:string|null;settlement_extra:number|null;extra_approved:number|null;store_extra:number|null;store_extra_approved:number|null;customs_extra:number|null;customs_extra_approved:number|null;change_pending:number;extra_pending:number;claim_pending:number;inspection:string|null;payment_status:string|null;product_name:string|null;brand:string|null;variant:string|null;recipient:string|null;recipient_phone:string|null;city:string|null;tracking_number:string|null};
+type SummaryRow={account_id:string;id:string;created_at:number;batch_id:string|null;status:number;transit_stage:TransitStage|null;cancelled:number|null;issue_status:string|null;settlement_extra:number|null;extra_approved:number|null;store_extra:number|null;store_extra_approved:number|null;customs_extra:number|null;customs_extra_approved:number|null;change_pending:number;extra_pending:number;claim_pending:number;inspection:string|null;payment_status:string|null;product_name:string|null;brand:string|null;variant:string|null;recipient:string|null;recipient_phone:string|null;city:string|null;tracking_number:string|null};
 const field=(path:string,as:string)=>`json_extract(o.value,'${path}') AS ${as}`;
 const summarySql=`SELECT a.user_id AS account_id,${[
- field('$.id','id'),field('$.createdAt','created_at'),field('$.status','status'),field('$.cancelled','cancelled'),field('$.issueCase.status','issue_status'),
+ field('$.id','id'),field('$.createdAt','created_at'),field('$.batchId','batch_id'),field('$.status','status'),field('$.transitStage','transit_stage'),field('$.cancelled','cancelled'),field('$.issueCase.status','issue_status'),
  field('$.settlement.extra','settlement_extra'),field('$.extraApproved','extra_approved'),field('$.storeShippingSettlement.extra','store_extra'),field('$.storeShippingExtraApproved','store_extra_approved'),
  field('$.customsSettlement.extra','customs_extra'),field('$.customsExtraApproved','customs_extra_approved'),field('$.warehouseInspection.condition','inspection'),field('$.payment.status','payment_status'),
  field('$.product.name','product_name'),field('$.product.brand','brand'),field('$.variant','variant'),field('$.delivery.recipient','recipient'),field('$.delivery.phone','recipient_phone'),field('$.delivery.city','city'),
@@ -35,7 +35,7 @@ export async function queueSummaries(db:QueueDb):Promise<QueueSummary[]>{
  return orders.results.filter(row=>typeof row.id==='string').map(row=>{
   // Only the fields the queue rules read; the cast is safe for queueTabsOf and nothing else uses it.
   const order={
-   id:row.id,status:Number(row.status),cancelled:!!row.cancelled,createdAt:Number(row.created_at)||0,
+   id:row.id,status:Number(row.status),transitStage:row.transit_stage??undefined,cancelled:!!row.cancelled,createdAt:Number(row.created_at)||0,
    issueCase:row.issue_status?{status:row.issue_status}:undefined,
    settlement:row.settlement_extra!==null?{extra:row.settlement_extra}:undefined,extraApproved:!!row.extra_approved,
    storeShippingSettlement:row.store_extra!==null?{extra:row.store_extra}:undefined,storeShippingExtraApproved:!!row.store_extra_approved,
@@ -48,7 +48,7 @@ export async function queueSummaries(db:QueueDb):Promise<QueueSummary[]>{
   } as unknown as Order;
   const owner=owners.get(row.account_id);
   return {accountId:row.account_id,id:row.id,createdAt:order.createdAt,order,credit:credit.get(`${row.account_id}\n${row.id}`)??0,
-   search:{id:row.id,productName:row.product_name??undefined,brand:row.brand??undefined,variant:row.variant??undefined,accountName:owner?.name,accountId:row.account_id,profilePhone:owner?.phone??undefined,recipient:row.recipient??undefined,recipientPhone:row.recipient_phone??undefined,city:row.city??undefined,...(row.tracking_number?{trackingNumber:row.tracking_number}:{})}};
+   search:{id:row.id,batchId:row.batch_id??undefined,productName:row.product_name??undefined,brand:row.brand??undefined,variant:row.variant??undefined,accountName:owner?.name,accountId:row.account_id,profilePhone:owner?.phone??undefined,recipient:row.recipient??undefined,recipientPhone:row.recipient_phone??undefined,city:row.city??undefined,...(row.tracking_number?{trackingNumber:row.tracking_number}:{})}};
  });
 }
 
@@ -88,13 +88,13 @@ async function pageAccounts(db:QueueDb,page:QueueSummary[]){
 }
 
 /** `order` (a link to one order) returns just that order whatever its tab; the counts stay global. */
-export type OperatorQueueQuery={tab:OperatorQueueTab;q?:string;cursor?:string|null;limit?:number;order?:string};
+export type OperatorQueueQuery={tab:OperatorQueueTab;q?:string;cursor?:string|null;limit?:number;order?:string;stage?:number};
 export async function operatorQueue(db:QueueDb,query:OperatorQueueQuery):Promise<OperatorQueueResponse>{
  const limit=Math.min(operatorQueueMaxPageSize,Math.max(1,Math.floor(query.limit??operatorQueuePageSize)||operatorQueuePageSize));
  const summaries=await queueSummaries(db);
  const counts=queueCounts(summaries);
  const after=parseQueueCursor(query.cursor);
- const matching=summaries.filter(item=>query.order?item.id===query.order:queueTabsOf(item.order,item.credit)[query.tab]&&queueMatches(item.search,query.q??'')).sort(queueOrder);
+ const matching=summaries.filter(item=>query.order?item.id===query.order:queueTabsOf(item.order,item.credit)[query.tab]&&(query.stage===undefined||!item.order.cancelled&&parcelStageOf(item.order)===query.stage)&&queueMatches(item.search,query.q??'')).sort(queueOrder);
  const start=after?matching.findIndex(item=>queueOrder(item,after)>0):0;
  const page=start<0?[]:matching.slice(start,start+limit);
  const more=start>=0&&start+limit<matching.length;

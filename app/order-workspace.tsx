@@ -11,6 +11,8 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
+  ClipboardList,
+  FileText,
   Clock3,
   IdCard,
   Loader2,
@@ -115,6 +117,7 @@ import {
 import { Modal } from "./modal";
 import { CostLines } from "./cost-lines";
 import { OrderCheckoutBreakdown } from "./order-checkout-breakdown";
+import { operatorCustomerPath } from "@/lib/market/operator-links";
 import {withCyrillic,pickLocale,uzText} from '@/lib/market/uz-cyrl';
 import {isUzbek} from '@/lib/market/i18n';
 // Payments are simulated: the notice speaks of a placed request, never of a payment received.
@@ -1282,6 +1285,12 @@ function OrderGroupCard({ group, locale, pricing, busy, allowanceUsd, passports,
   </section>;
 }
 
+const orderDeskCopy={
+ ru:{title:'Заказы',description:'Очередь по этапам и карточка каждого заказа.',admin:'В админку',stage:'Этап',all:'Все этапы',result:(shown:number,total:number)=>`${shown} из ${total}`,sections:'Разделы заказа',work:'Обработка',quote:'Смета',contact:'Клиент',history:'История и файлы',events:'Хронология заказа',client:'Открыть профиль клиента',checkout:'Заявка',quotePrevious:'Сохранённый расчёт',search:'Номер, товар, клиент или трек-номер',unavailable:'Не удалось обновить очередь'},
+ uz:{title:'Buyurtmalar',description:'Bosqichlar bo‘yicha navbat va har bir buyurtma kartasi.',admin:'Boshqaruvga',stage:'Bosqich',all:'Barcha bosqichlar',result:(shown:number,total:number)=>`${shown} / ${total}`,sections:'Buyurtma bo‘limlari',work:'Amallar',quote:'Smeta',contact:'Mijoz',history:'Tarix va fayllar',events:'Buyurtma voqealari',client:'Mijoz profilini ochish',checkout:'Ariza',quotePrevious:'Saqlangan hisob',search:'Raqam, tovar, mijoz yoki trek-raqam',unavailable:'Navbatni yangilab bo‘lmadi'},
+ en:{title:'Orders',description:'Queue by stage and details for each order.',admin:'Admin overview',stage:'Stage',all:'All stages',result:(shown:number,total:number)=>`${shown} of ${total}`,sections:'Order sections',work:'Process',quote:'Quote',contact:'Customer',history:'History & files',events:'Order timeline',client:'Open customer profile',checkout:'Request',quotePrevious:'Saved estimate',search:'Number, product, buyer or tracking number',unavailable:'Could not refresh the queue'},
+};
+
 export function OrdersView({ operations }: { operations: boolean }) {
   const { state, pricing, ready, status, error, act, user, refresh } = useMarket();
   // Following an order link selects its tab; an explicit filter change leaves that linked selection.
@@ -1300,7 +1309,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
     revealActionOf.current = null;
     if (!id || !window.matchMedia("(max-width: 600px)").matches) return;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => document.getElementById(id)?.querySelector(".ops-action-bar")?.scrollIntoView({ block: "nearest" }));
+      frame = requestAnimationFrame(() => document.getElementById(id)?.querySelector(".ops-order-desk-tabs")?.scrollIntoView({ block: "nearest" }));
     });
     return () => cancelAnimationFrame(frame);
   }, [expanded]);
@@ -1327,7 +1336,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
     [opsCounts, setOpsCounts] = useState<OperatorQueueCounts | null>(null),
     [opsCursor, setOpsCursor] = useState<string | null>(null),
     [opsTotal, setOpsTotal] = useState(0),
-    [opsQuery, setOpsQuery] = useState("");
+    [opsQuery, setOpsQuery] = useState(""),
+    [opsStage, setOpsStage] = useState("");
+  const queueRequest = useRef(0);
   const revealRequested = useRef(new Set<string>());
   // Search runs on the server too; wait for a pause in typing.
   useEffect(() => {
@@ -1350,7 +1361,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
       else { const order=(operations?opsAccounts.flatMap(profile=>profile.state.orders):state.orders).find(item=>item.id===id);
         // A linked order not loaded yet: fetch it alone, then the branch below finds it and searches its tab for it.
         if(!order&&operations&&opsReady&&id&&!revealRequested.current.has(id)){revealRequested.current.add(id);void fetch(`/api/operations?queue=1&order=${encodeURIComponent(id)}`,{cache:"no-store"}).then(response=>response.ok?response.json() as Promise<Partial<OperatorQueueResponse>>:null).then(data=>{if(data?.accounts?.length)setOpsAccounts(current=>mergeQueueAccounts(current,data.accounts!))}).catch(()=>{});}
-        if(order)queueMicrotask(()=>{setQuery(operations?order.id:'');const hasCredit=operations&&opsAccounts.some(profile=>profile.state.entries.some(entry=>entry.orderId===order.id&&entry.credit==='customer-credit'&&entry.amount>0));if(operations){setTab((order.cancelled||order.payment?.status==='refunded'||hasCredit)?'refunds':order.cancelled||order.status===5?'done':'active');return}
+        if(order)queueMicrotask(()=>{setQuery(operations?order.id:'');const hasCredit=operations&&opsAccounts.some(profile=>profile.state.entries.some(entry=>entry.orderId===order.id&&entry.credit==='customer-credit'&&entry.amount>0));if(operations){setOpsStage("");setTab((order.cancelled||order.payment?.status==='refunded'||hasCredit)?'refunds':order.cancelled||order.status===5?'done':'active');return}
           // Customers: the tab of the whole checkout the order belongs to, with every recipient shown.
           setTab(groupOrders(state.orders).find(group=>group.orders.some(item=>item.id===order.id))?.tab??'active')}); }
     };
@@ -1358,7 +1369,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
     return () => window.removeEventListener('hashchange', reveal);
   }, [ready, tab, query, opsReady, state.orders, operations, opsAccounts]);
   const queueTab = (operatorQueueTabs as readonly string[]).includes(tab) ? tab : "active";
-  const queueUrl = useCallback((extra: Record<string, string> = {}) => `/api/operations?${new URLSearchParams({ queue: "1", tab: queueTab, ...(opsQuery ? { q: opsQuery } : {}), ...extra })}`, [queueTab, opsQuery]);
+  const queueUrl = useCallback((extra: Record<string, string> = {}) => `/api/operations?${new URLSearchParams({ queue: "1", tab: queueTab, ...(opsQuery ? { q: opsQuery } : {}), ...(opsStage ? { stage: opsStage } : {}), ...extra })}`, [queueTab, opsQuery, opsStage]);
   const fetchQueue = useCallback(async (extra: Record<string, string> = {}) => {
     const response = await fetch(queueUrl(extra), { cache: "no-store" });
     const data = (await response.json()) as Partial<OperatorQueueResponse> & { error?: string };
@@ -1368,9 +1379,11 @@ export function OrdersView({ operations }: { operations: boolean }) {
   }, [queueUrl]);
   const refreshOperations = useCallback(async () => {
     if (!operations || !canReadOperations) return;
+    const request = ++queueRequest.current;
     setOpsRefreshing(true);
     try {
       const data = await fetchQueue();
+      if(request!==queueRequest.current)return;
       setOpsAccounts(data.accounts);
       setOpsPage(data.orderIds);
       setOpsCounts(data.counts);
@@ -1379,26 +1392,27 @@ export function OrdersView({ operations }: { operations: boolean }) {
       setOpsError(null);
       setOpsReady(true);
     } catch (nextError) {
-      setOpsError((nextError as Error).message);
-      setOpsReady(false);
+      if(request===queueRequest.current)setOpsError((nextError as Error).message);
     } finally {
-      setOpsRefreshing(false);
+      if(request===queueRequest.current)setOpsRefreshing(false);
     }
   }, [operations, canReadOperations, fetchQueue]);
   async function loadMoreOperations() {
     if (!opsCursor || opsRefreshing) return;
+    const request = ++queueRequest.current;
     setOpsRefreshing(true);
     try {
       const data = await fetchQueue({ cursor: opsCursor });
+      if(request!==queueRequest.current)return;
       setOpsAccounts((current) => mergeQueueAccounts(current, data.accounts));
       setOpsPage((current) => [...current, ...data.orderIds.filter((id) => !current.includes(id))]);
       setOpsCounts(data.counts);
       setOpsCursor(data.nextCursor);
       setOpsTotal(data.total);
     } catch (nextError) {
-      toast.error((nextError as Error).message);
+      if(request===queueRequest.current)toast.error((nextError as Error).message);
     } finally {
-      setOpsRefreshing(false);
+      if(request===queueRequest.current)setOpsRefreshing(false);
     }
   }
   // After an action the tab counts move; they come without any order data.
@@ -1432,6 +1446,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const locale = state.communication.language as Locale;
   // Soum sums in the screen language ("сум" / "so‘m" / "UZS"), as on the customer pages.
   const money = (amount: number) => formatSum(amount, locale);
+  const desk=pickLocale(orderDeskCopy,locale);
   const ow = {...customerOrderCopy[locale],...customerOrderDisclosureCopy[locale],emptyDescription:customerOrderEmptyCopy[locale]};
   const displayStatuses = localizedParcelStages(locale);
   const wc=pickLocale({ru:{customerOver:"ВАШИ ПОКУПКИ В ПУТИ",customerTitle:"От магазина до вашей двери.",customerIntro:"Статусы, расчёты и история каждого заказа.",operatorOver:"РАБОЧЕЕ МЕСТО ОПЕРАТОРА",operatorTitle:"Всё готово к следующему шагу.",operatorIntro:"Выкупайте, принимайте на склад и согласовывайте исключения.",customerView:"Вид покупателя",operatorView:"Открыть обработку",active:"В работе",attention:"Нужно решение",done:"Завершённые",searchCustomer:"Номер или товар",searchOperator:"Номер, товар или покупатель"},uz:{customerOver:"BUYURTMALARINGIZ YO‘LDA",customerTitle:"Do‘kondan eshigingizgacha.",customerIntro:"Har bir buyurtmaning holati, hisobi va tarixi.",operatorOver:"OPERATOR ISH JOYI",operatorTitle:"Keyingi qadam uchun hammasi tayyor.",operatorIntro:"Xaridni, ombor qabulini va istisnolarni boshqaring.",customerView:"Mijoz ko‘rinishi",operatorView:"Qayta ishlashni ochish",active:"Jarayonda",attention:"Qaror kerak",done:"Yakunlangan",searchCustomer:"Raqam yoki tovar",searchOperator:"Raqam, tovar yoki mijoz"},en:{customerOver:"YOUR PURCHASES IN TRANSIT",customerTitle:"From the store to your door.",customerIntro:"Status, calculation and history for every order.",operatorOver:"OPERATOR WORKSPACE",operatorTitle:"Everything is ready for the next step.",operatorIntro:"Manage purchase, warehouse intake and exceptions.",customerView:"Customer view",operatorView:"Open processing",active:"In progress",attention:"Decision needed",done:"Completed",searchCustomer:"Order number or item",searchOperator:"Order number, item or customer"}}, state.communication.language);
@@ -1468,6 +1483,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
     tab === "active" ? active : tab === "attention" ? need : tab === "refunds" && operations ? refunds : done
   ).filter((o) => {
     // The same rule the server search applies (lib/market/operator-queue.ts).
+    if(operations&&opsStage&&(o.cancelled||parcelStageOf(o)!==Number(opsStage)))return false;
     return queueMatches(queueSearchFields(o,orderAccount.get(o.id)),query);
   });
   // Customers see one checkout as one card in one tab, chosen by its most urgent line (order-groups.ts OrderGroup.tab):
@@ -1561,7 +1577,8 @@ export function OrdersView({ operations }: { operations: boolean }) {
             item.id === data.account!.id ? slimQueueAccount(data.account!, new Set(item.state.orders.map((order) => order.id))) : item,
           ),
         );
-      void refreshCounts();
+      if(opsStage&&response.ok)void refreshOperations();
+      else void refreshCounts();
       if (!response.ok) {
          toast.error(data.error ?? (locale === "ru" ? "Не удалось сохранить действие." : isUzbek(locale) ? uzText(locale, "Amalni saqlab bo‘lmadi.") : "Could not save the action."));
         if (!data.account) await refreshOperations();
@@ -1678,15 +1695,16 @@ export function OrdersView({ operations }: { operations: boolean }) {
         }
         title={
           operations
-            ? wc.operatorTitle
+            ? desk.title
             : wc.customerTitle
         }
         description={
           operations
-            ? wc.operatorIntro
+            ? desk.description
             : wc.customerIntro
         }
       >
+        {operations && <Link className="btn secondary" href="/admin">{desk.admin}<ArrowUpRight size={16} aria-hidden="true"/></Link>}
         {(operations || user?.operator) && (
           <Link
             className="btn secondary"
@@ -1697,28 +1715,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
           </Link>
         )}
       </PageHeading>}
-      {operations && (
-        <div className="ops-stats">
-          <div>
-              <span>{wc.active}</span>
-            <strong>{operations ? opsCounts?.active ?? 0 : active.length}</strong>
-            <Package />
-          </div>
-          <div>
-              <span>{wc.attention}</span>
-            <strong>{operations ? opsCounts?.attention ?? 0 : need.length}</strong>
-            <Clock3 />
-          </div>
-          <div>
-              <span>{locale === "ru" ? "Ожидают взвешивания" : isUzbek(locale) ? uzText(locale, "Tortish kutilmoqda") : "Awaiting weighing"}</span>
-            <strong>{operations ? opsCounts?.weighing ?? 0 : active.filter((o) => o.status === 2).length}</strong>
-            <Scale />
-          </div>
-        </div>
-      )}
-      {(operations ? !queueEmpty : orders.length > 0) && (
+      {(operations ? viewReady : orders.length > 0) && (
         <div className="order-controls">
-          <Tabs value={tab} onValueChange={(next) => { clearOrderLink(); setTab(next); }}>
+          <Tabs value={tab} onValueChange={(next) => { clearOrderLink(); setOpsStage(""); setTab(next); }}>
             <TabsList className={`order-tabs${operations ? " has-refund-tab" : ""}`}>
               <TabsTrigger value="active">
                 {wc.active} <b>{operations ? opsCounts?.active ?? 0 : groupTabs.active.length}</b>
@@ -1744,14 +1743,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
             <Search size={18} aria-hidden="true" />
             <input
               aria-label={ow.search}
-              placeholder={operatorCopy.search}
+              placeholder={desk.search}
               value={query}
               onChange={(e) => { clearOrderLink(); setQuery(e.target.value); }}
             />
           </label>
+          <label className="ops-stage-filter"><span>{desk.stage}</span><select value={opsStage} onChange={event=>{clearOrderLink();setOpsStage(event.target.value);}}>
+            <option value="">{desk.all}</option>
+            {displayStatuses.map((name,stage)=><option key={stage} value={String(stage)}>{name}</option>)}
+          </select></label>
           <button type="button" className="btn secondary order-refresh" disabled={opsRefreshing} onClick={()=>void refreshOperations()}><RefreshCw size={16} className={opsRefreshing?"spin":""} aria-hidden="true"/><span className="order-refresh-label">{locale==='ru'?(opsRefreshing?'Обновляем…':'Обновить очередь'):isUzbek(locale)?uzText(locale, (opsRefreshing?'Yangilanmoqda…':'Navbatni yangilash')):(opsRefreshing?'Refreshing…':'Refresh queue')}</span></button></div>}
         </div>
       )}
+      {operations && viewReady && <div className="ops-queue-result">
+        {!opsRefreshing&&<small>{desk.result(Math.min(opsPage.length,opsTotal),opsTotal)}</small>}
+        {viewError&&<p role="status">{desk.unavailable}</p>}
+      </div>}
       {operations && tab === "refunds" && <p className="notice">{refundQueueCopy}</p>}
       {!viewReady ? (
         !operations && status === "guest" ? (
@@ -1805,7 +1812,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
           const firstLive = group.orders.find(order => !order.cancelled);
           return <OrderGroupCard key={group.key} group={group} locale={locale} pricing={pricing} busy={busy} allowanceUsd={firstLive ? allowanceFor(firstLive) : undefined} passports={passportNotes.get(group.key) ?? []} parcel={parcel} onPay={pay} />;
         }) : filtered.map((o) => (
-          <details className="surface order-card compact-order" key={o.id} id={o.id} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;if(open&&operations)revealActionOf.current=o.id;setExpanded(ids=>open?[...new Set([...ids,o.id])]:ids.filter(id=>id!==o.id))}}>
+          <details className="surface order-card compact-order" key={o.id} id={o.id} open={expanded.includes(o.id)} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;if(open)revealActionOf.current=o.id;setExpanded(ids=>open?[o.id]:ids.filter(id=>id!==o.id))}}>
             <summary className="compact-order-summary">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
                <span className="compact-order-name"><small>{o.id}{operations ? ` · ${orderAccount.get(o.id)?.name ?? ''}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>
@@ -1825,7 +1832,8 @@ export function OrdersView({ operations }: { operations: boolean }) {
             <div className="order-card-head">
               <div>
                 <span className="order-id-copy"><b>{o.id}</b><CopyText text={o.id} locale={locale} /></span>
-                 <span>{new Date(o.createdAt).toLocaleDateString(localeTag(locale))}</span>
+                 <time dateTime={new Date(o.createdAt).toISOString()}>{formatDateTime(o.createdAt,locale)}</time>
+                {o.batchId&&<span className="ops-batch-reference">{desk.checkout} {o.batchId}<CopyText text={o.batchId} locale={locale} /></span>}
                 {operations && orderAccount.get(o.id) && (
                   <span className="customer-badge">
                      {ow.buyer}: {orderAccount.get(o.id)!.name}
@@ -1847,6 +1855,14 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     : displayStatuses[parcelStageOf(o)]}
               </span>
             </div>
+            <Tabs defaultValue="work" className="ops-order-desk" activationMode="manual">
+              <TabsList aria-label={desk.sections} className="ops-order-desk-tabs">
+                <TabsTrigger value="work"><ClipboardList size={16} aria-hidden="true"/>{desk.work}</TabsTrigger>
+                <TabsTrigger value="quote"><Wallet size={16} aria-hidden="true"/>{desk.quote}</TabsTrigger>
+                <TabsTrigger value="contact"><MessageCircle size={16} aria-hidden="true"/>{desk.contact}</TabsTrigger>
+                <TabsTrigger value="history"><FileText size={16} aria-hidden="true"/>{desk.history}</TabsTrigger>
+              </TabsList>
+              <TabsContent value="work" className="ops-order-panel" forceMount>
             {/* The next move first: the operator's action with its blocking reasons, right under the order head. */}
             {operations && !o.cancelled && (o.status < 5 || canConfirmCustomsDuty(o) || (canSetTracking && !o.parcel)) && <div className="ops-action-bar">
               {o.status === 0 && o.payment?.status !== "pending" && (
@@ -1978,7 +1994,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 {canSetTracking && !o.cancelled && <button type="button" className="btn secondary" onClick={() => setTrackingOrderId(o.id)}>{operatorCopy.editTracking}</button>}
               </div>
             )}
-            {operations&&<OperatorOrderContacts order={o} account={orderAccount.get(o.id)} locale={locale}/>}
             <div className="order-product">
               <div className="order-photo">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
@@ -2165,15 +2180,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
             {operations && <OperatorExtraCharges order={o} run={runOrderAction} locale={locale} canRecord={hasPermission(user,'finance.write')} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorParcelClaims order={o} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorOrderTools order={o} notifications={orderAccount.get(o.id)?.state.notifications.filter((item) => item.orderId === o.id) ?? []} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
+              </TabsContent>
+              <TabsContent value="contact" className="ops-order-panel" forceMount>
+                <OperatorOrderContacts order={o} account={orderAccount.get(o.id)} locale={locale}/>
+                {hasPermission(user,"customers.manage")&&orderAccount.get(o.id)&&<Link className="btn secondary ops-customer-link" href={operatorCustomerPath(orderAccount.get(o.id)!.id)}>{desk.client}<ArrowUpRight size={16} aria-hidden="true"/></Link>}
             {operations && <OperatorOrderCommunication order={o} customerName={orderAccount.get(o.id)?.name ?? ""} customerEmail={orderAccount.get(o.id)?.id.replace(/^email:/, "") ?? ""} recipientAvailable={Boolean(orderAccount.get(o.id))} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
-            {operations && <OrderCheckoutBreakdown order={o} entries={orderAccount.get(o.id)?.state.entries ?? []} locale={locale} />}
+              </TabsContent>
+              <TabsContent value="quote" className="ops-order-panel">
+                {!o.checkoutSnapshot&&<section className="ops-legacy-quote"><h3>{desk.quotePrevious}</h3><CostLines q={o.quote} storeReserveWaived={o.product.sourceShippingEstimated === true} locale={locale} promoCode={o.promo?.code}/></section>}
+                <OrderCheckoutBreakdown order={o} entries={orderAccount.get(o.id)?.state.entries ?? []} locale={locale} embedded />
+              </TabsContent>
+              <TabsContent value="history" className="ops-order-panel">
             <OrderDocuments orderId={o.id} accountId={orderAccount.get(o.id)?.id} operatorMode={operations} locale={state.communication.language}/>
-            <div className="order-bottom">
-              <details>
-                <summary>{ow.calculationHistory}</summary>
-                <div className="order-detail-grid">
-                  <div>
-                    <CostLines q={o.quote} storeReserveWaived={o.product.sourceShippingEstimated === true} locale={state.communication.language} promoCode={o.promo?.code}/>
+            <div className="order-bottom ops-history">
+              <h3>{desk.events}</h3>
+              <div className="order-detail-grid">
+                <div>
                     {o.customsConsent && (
                       <p className="micro">
                         {ow.customsAccepted}:{" "}
@@ -2203,7 +2225,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     ))}
                   </ol>
                 </div>
-              </details>
               {!operations && o.status === 0 && !o.cancelled && (
                 <button
                   className="text-button"
@@ -2220,6 +2241,8 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 </button>
               )}
             </div>
+              </TabsContent>
+            </Tabs>
             </div>}
           </details>
         ))

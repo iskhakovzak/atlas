@@ -93,7 +93,7 @@ export function CheckoutSnapshotFacts({snapshot, locale}: {snapshot?: CheckoutSn
   </div>;
 }
 
-export function OrderCheckoutBreakdown({order, entries, locale}: {order: Order; entries: readonly Entry[]; locale: Locale}) {
+export function OrderCheckoutBreakdown({order, entries, locale, embedded = false}: {order: Order; entries: readonly Entry[]; locale: Locale; embedded?: boolean}) {
   const [open, setOpen] = useState(false);
   const words = copy[locale];
   const store = order.storeShippingSettlement, carrier = order.settlement, customs = order.customsSettlement;
@@ -105,9 +105,7 @@ export function OrderCheckoutBreakdown({order, entries, locale}: {order: Order; 
   ];
   const cancellationCredit = credit('cancel');
 
-  return <details className="order-documents checkout-review-panel" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{words.title}<ChevronDown size={18} aria-hidden="true"/></summary>
-    {open && <>
+  const body = (open || embedded) && <>
       <CheckoutSnapshotFacts snapshot={order.checkoutSnapshot} locale={locale}/>
       <section className="checkout-review-group">
         <h4>{words.settlement}</h4>
@@ -126,6 +124,9 @@ export function OrderCheckoutBreakdown({order, entries, locale}: {order: Order; 
         </dl>
       </section>
       <p className="micro checkout-review-note">{words.demo}</p>
-    </>}
+    </>;
+  if(embedded)return <section className="checkout-review-panel ops-quote"><h3>{words.title}</h3>{body}</section>;
+  return <details className="order-documents checkout-review-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{words.title}<ChevronDown size={18} aria-hidden="true"/></summary>{body}
   </details>;
 }

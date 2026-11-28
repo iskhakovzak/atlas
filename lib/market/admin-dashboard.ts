@@ -83,7 +83,7 @@ export function orderFunnel(accounts: DashboardAccount[]): FunnelStage[] {
 
 // ---------- Needs attention ----------
 export type AttentionKind = "pending-payment" | "paid-not-bought" | "warehouse-stale" | "topup-unanswered" | "ticket-open" | "cart-price-change" | "fx-stale" | "catalog-error" | "staff-invited";
-export type AttentionItem = { kind: AttentionKind; title: string; detail: string; href: string; at: number; accountId?: string; orderId?: string };
+export type AttentionItem = { id: string; kind: AttentionKind; title: string; detail: string; href: string; at: number; accountId?: string; orderId?: string; orderStatus?: Order["status"] };
 export const attentionKindLabels: Record<AttentionKind, string> = {
   "pending-payment": "Ожидают оплаты",
   "paid-not-bought": "Оплачены, не выкуплены",
@@ -124,43 +124,49 @@ export function pendingTopup(order: Order): string | null {
 }
 export function attentionItems(input: AttentionInput): AttentionItem[] {
   const now = input.now ?? Date.now(), t = (input.settings ?? defaultAdminSettings).attention, items: AttentionItem[] = [];
+  const add = (entityId: string, item: Omit<AttentionItem, "id">) => {
+    items.push({ ...item, id: JSON.stringify([item.kind, item.accountId ?? "", entityId, item.at]) });
+  };
   const orderHref = (order: Order) => `/operations#${encodeURIComponent(order.id)}`;
   for (const account of input.accounts) {
     for (const order of account.state.orders) {
       if (order.cancelled) continue;
       const base = { accountId: account.id, orderId: order.id, href: orderHref(order) };
       if (order.status === 0 && order.payment?.status === "pending" && now - order.createdAt >= t.pendingPaymentDays * dayMs)
-        items.push({ ...base, kind: "pending-payment", title: `${order.id} · ${account.name}`, detail: `Ожидает оплаты ${daysText(daysAgo(order.createdAt, now))}`, at: order.createdAt });
+        add(order.id, { ...base, kind: "pending-payment", title: `${order.id} · ${account.name}`, detail: `Ожидает оплаты ${daysText(daysAgo(order.createdAt, now))}`, at: order.createdAt });
       if (order.status === 0 && order.payment?.status === "paid" && now - order.payment.updatedAt >= t.paidNotBoughtDays * dayMs)
-        items.push({ ...base, kind: "paid-not-bought", title: `${order.id} · ${account.name}`, detail: `Отмечен оплаченным ${daysText(daysAgo(order.payment.updatedAt, now))} назад, выкуп не отмечен`, at: order.payment.updatedAt });
+        add(order.id, { ...base, kind: "paid-not-bought", title: `${order.id} · ${account.name}`, detail: `Отмечен оплаченным ${daysText(daysAgo(order.payment.updatedAt, now))} назад, выкуп не отмечен`, at: order.payment.updatedAt });
       if ((order.status === 2 || order.status === 3) && now - lastHistoryAt(order) >= t.warehouseDays * dayMs)
-        items.push({ ...base, kind: "warehouse-stale", title: `${order.id} · ${account.name}`, detail: `${statuses[order.status]} уже ${daysText(daysAgo(lastHistoryAt(order), now))}`, at: lastHistoryAt(order) });
+        add(order.id, { ...base, kind: "warehouse-stale", orderStatus: order.status, title: `${order.id} · ${account.name}`, detail: `${statuses[order.status]} уже ${daysText(daysAgo(lastHistoryAt(order), now))}`, at: lastHistoryAt(order) });
       const topup = pendingTopup(order);
       if (topup && now - lastHistoryAt(order) >= t.topupDays * dayMs)
-        items.push({ ...base, kind: "topup-unanswered", title: `${order.id} · ${account.name}`, detail: `Без ответа клиента: ${topup}, ${daysText(daysAgo(lastHistoryAt(order), now))}`, at: lastHistoryAt(order) });
+        add(order.id, { ...base, kind: "topup-unanswered", title: `${order.id} · ${account.name}`, detail: `Без ответа клиента: ${topup}, ${daysText(daysAgo(lastHistoryAt(order), now))}`, at: lastHistoryAt(order) });
     }
     for (const ticket of account.state.supportTickets as SupportTicket[]) {
       if (ticket.status === "open" && now - ticket.updatedAt >= t.ticketDays * dayMs)
-        items.push({ kind: "ticket-open", title: `${ticket.subject} · ${account.name}`, detail: `Без ответа ${daysText(daysAgo(ticket.updatedAt, now))}`, href: "/admin?tab=support", at: ticket.updatedAt, accountId: account.id });
+        add(ticket.id, { kind: "ticket-open", title: `${ticket.subject} · ${account.name}`, detail: `Без ответа ${daysText(daysAgo(ticket.updatedAt, now))}`, href: "/admin?tab=support", at: ticket.updatedAt, accountId: account.id });
     }
     const changed = account.state.cart.filter((item) => item.priceChange);
     if (changed.length) {
       const latest = Math.max(...changed.map((item) => item.priceChange!.at));
-      items.push({ kind: "cart-price-change", title: account.name, detail: `${changed.length} поз. в корзине: ${changed.map((item) => `${item.product.name} ${item.priceChange!.previousPrice} → ${item.priceChange!.price} ${item.priceChange!.currency}`).join("; ").slice(0, 240)}`, href: `/admin?tab=customers&customer=${encodeURIComponent(account.id)}`, at: latest, accountId: account.id });
+      add(account.id, { kind: "cart-price-change", title: account.name, detail: `${changed.length} поз. в корзине: ${changed.map((item) => `${item.product.name} ${item.priceChange!.previousPrice} → ${item.priceChange!.price} ${item.priceChange!.currency}`).join("; ").slice(0, 240)}`, href: `/admin?tab=customers&customer=${encodeURIComponent(account.id)}`, at: latest, accountId: account.id });
     }
   }
   const pricing = input.pricing;
   if (pricing && pricing.fxSource === "cbu" && now - (pricing.fxUpdatedAt ?? 0) >= t.fxStaleHours * 3_600_000)
-    items.push({ kind: "fx-stale", title: "Курс не обновлялся", detail: pricing.fxUpdatedAt ? `Последнее обновление ${new Date(pricing.fxUpdatedAt).toLocaleString("ru-RU")}${pricing.fxCbuDate ? ` (дата курса ${pricing.fxCbuDate})` : ""}` : "Курс ещё ни разу не читался с сайта ЦБ", href: "/admin?tab=system", at: pricing.fxUpdatedAt ?? 0 });
+    add("fx", { kind: "fx-stale", title: "Курс не обновлялся", detail: pricing.fxUpdatedAt ? `Последнее обновление ${new Date(pricing.fxUpdatedAt).toLocaleString("ru-RU")}${pricing.fxCbuDate ? ` (дата курса ${pricing.fxCbuDate})` : ""}` : "Курс ещё ни разу не читался с сайта ЦБ", href: "/admin?tab=system", at: pricing.fxUpdatedAt ?? 0 });
   for (const entry of input.catalogErrors ?? [])
-    items.push({ kind: "catalog-error", title: entry.name || entry.id, detail: entry.error.slice(0, 200), href: "/admin?tab=catalog", at: entry.at ?? 0 });
+    add(entry.id, { kind: "catalog-error", title: entry.name || entry.id, detail: entry.error.slice(0, 200), href: "/admin?tab=catalog", at: entry.at ?? 0 });
   for (const member of input.staff ?? []) if (member.status === "invited")
-    items.push({ kind: "staff-invited", title: member.displayName, detail: `${member.email} приглашён ${daysText(daysAgo(member.updatedAt, now))} назад, статус не «Активен»`, href: "/admin?tab=staff", at: member.updatedAt });
+    add(member.email, { kind: "staff-invited", title: member.displayName, detail: `${member.email} приглашён ${daysText(daysAgo(member.updatedAt, now))} назад, статус не «Активен»`, href: "/admin?tab=staff", at: member.updatedAt });
   return items.sort((a, b) => a.at - b.at);
 }
 /** Only the kinds the viewer's rights open. */
 export function attentionFor(items: AttentionItem[], can: (permission: Permission) => boolean) {
   return items.filter((item) => can(attentionKindPermissions[item.kind]));
+}
+export function splitAttention(items: AttentionItem[], dismissed: ReadonlySet<string>) {
+  return { attention: items.filter(item => !dismissed.has(item.id)), dismissed: items.filter(item => dismissed.has(item.id)) };
 }
 export function groupAttention(items: AttentionItem[]) {
   const groups = new Map<AttentionKind, AttentionItem[]>();

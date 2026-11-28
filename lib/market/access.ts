@@ -153,6 +153,7 @@ export const operationsKindPermissions: Record<string, Permission> = {
   'customer-note': 'customers.manage',
   'staff-deactivate': 'staff.manage',
   'admin-settings': 'system.manage',
+  'attention-dismissal': 'system.manage',
   'projection-rebuild': 'system.manage',
   'passport-scans-purge': 'system.manage',
 };
