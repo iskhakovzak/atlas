@@ -87,18 +87,22 @@ export type BotUpdate =
   /** Any other text: the bot does not read replies and points to support (at most once an hour per chat). */
   | { kind: 'text'; chatId: number; subject: string; lang: BotLanguage };
 
-const commands=['start','orders','tickets','help','settings','language','stop'] as const;
-const commandList=(descriptions:readonly [string,string,string,string,string,string,string]) =>
+// Owner, 29.11.2026: the parcel, link-estimate and cart shortcuts sit next to the orders; the same six actions are on
+// the persistent keyboard (lib/market/telegram-menu.ts replyKeyboard).
+const commands=['start','orders','parcel','link','cart','tickets','help','settings','language','stop'] as const;
+type Descriptions=readonly string[]&{length:typeof commands.length};
+const commandList=(descriptions:Descriptions) =>
   commands.map((command,index)=>({command,description:descriptions[index]}));
-const uzCommands=commandList(['Bosh menyu','Buyurtmalarim','Murojaatlarim','Yordam','Sozlamalar','Tilni o‘zgartirish','Buyurtma bildirishnomalarini o‘chirish']);
+const uzCommands=commandList(['Bosh menyu','Buyurtmalarim','Posilka qayerda','Havola bo‘yicha narx hisobi','Savat','Murojaatlarim','Yordam','Sozlamalar','Tilni o‘zgartirish','Buyurtma bildirishnomalarini o‘chirish']);
 export const botCommands = {
   default: uzCommands,
-  ru: commandList(['Главное меню','Мои заказы','Мои обращения','Помощь Atlas','Настройки','Сменить язык','Выключить уведомления о заказах']),
+  ru: commandList(['Главное меню','Мои заказы','Где посылка','Посчитать товар по ссылке','Корзина','Мои обращения','Помощь Atlas','Настройки','Сменить язык','Выключить уведомления о заказах']),
   uz: uzCommands,
   oz: uzCommands.map(item=>({...item,description:toCyrillic(item.description)})),
-  en: commandList(['Main menu','My orders','My support tickets','Atlas help','Settings','Change language','Turn off order notifications']),
+  en: commandList(['Main menu','My orders','Parcel status','Price a product link','Cart','My support tickets','Atlas help','Settings','Change language','Turn off order notifications']),
 };
-export const telegramMenuVersion=1;
+/** Bumped when the command list or the persistent keyboard changes: each chat gets them again once. */
+export const telegramMenuVersion=2;
 
 /** Telegram's public command locales use two-letter ISO codes. Uzbek Cyrillic is picked in a private chat. */
 export function telegramPublicCommandMenus() {

@@ -6,13 +6,14 @@ import Link from '@/components/site-link';
 import {withCyrillic,intlLocale} from '@/lib/market/uz-cyrl';
 import type {Locale} from '@/lib/market/i18n';
 import {responseTargetMs} from '@/lib/market/telegram-commerce';
-import {menuCopy, type TicketStatus, type TicketTopic} from '@/lib/market/telegram-menu';
+import {menuCopy, supportTemplates, templateCopy, type TicketStatus, type TicketTopic} from '@/lib/market/telegram-menu';
+import {isBotLanguage} from '@/lib/auth/telegram-bot';
 import {operatorCustomerPath} from '@/lib/market/operator-links';
 import {AdminTelegramContact} from './admin-telegram-contact';
 
 type Dialog={subject:string;name:string;username:string;pending_since:number|null};
 type Inbox={dialogs:Dialog[];waiting:number;ownerConnected:boolean};
-type Ticket={id:string;topic:TicketTopic;order_id:string|null;status:TicketStatus};
+type Ticket={id:string;topic:TicketTopic;order_id:string|null;status:TicketStatus;locale?:string};
 type Thread={dialog:Dialog;messages:Array<{id:string;author:'customer'|'operator'|'bot';text:string;at:number;delivery:'sent'|'queued'|'failed'|null}>;orders:Array<{order_id:string;account_id:string}>;accountId:string|null;tickets:Ticket[];selected:Ticket|null};
 
 const ticketCopy=withCyrillic({
@@ -137,10 +138,14 @@ export function AdminTelegram({locale,initialDialog,initialTicket,canSetup,canOp
           </li>)}</ol>:<p className="micro">{t.noMessages}</p>}
           {selected?.status==='closed'&&<p className="micro">{labels.closed}</p>}
           {selected&&selected.status!=='closed'&&<form onSubmit={event=>{event.preventDefault();void reply()}}>
-            {active.orders.length>0&&<div className="admin-telegram-templates">
-              <button type="button" className="btn secondary" onClick={()=>setText(t.cardText)}>{t.cards}</button>
-              <button type="button" className="btn secondary" onClick={()=>setText(t.receiptText)}>{t.receipt}</button>
-            </div>}
+            {/* The bot's quick replies (lib/market/telegram-menu.ts templateCopy), in the customer's language. */}
+            <div className="admin-telegram-templates">
+              {supportTemplates.map(key=><button key={key} type="button" className="btn secondary" onClick={()=>setText(templateCopy[isBotLanguage(selected.locale)?selected.locale:'ru'].texts[key])}>{templateCopy[locale].labels[key]}</button>)}
+              {active.orders.length>0&&<>
+                <button type="button" className="btn secondary" onClick={()=>setText(t.cardText)}>{t.cards}</button>
+                <button type="button" className="btn secondary" onClick={()=>setText(t.receiptText)}>{t.receipt}</button>
+              </>}
+            </div>
             <label className="field"><span>{t.reply}</span><textarea maxLength={3800} rows={3} value={text} onChange={event=>setText(event.target.value)} required/></label>
             <button type="submit" className="btn primary" disabled={!text.trim()||sending}>{sending?t.sending:t.send}<Send size={16} aria-hidden="true"/></button>
           </form>}
