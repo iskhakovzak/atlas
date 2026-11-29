@@ -79,7 +79,11 @@ if [[ $# -eq 0 && -s $attempt_file ]]; then
 fi
 
 df -Pk "$root" "$state" | awk 'NR > 1 && $4 < 12 * 1024 * 1024 { exit 1 }' || die 'less than 12 GiB of disk space'
-awk '/^MemAvailable:/ { exit !($2 >= 1572864) }' /proc/meminfo || die 'less than 1.5 GiB of available memory'
+check_memory() {
+    awk '/^MemAvailable:/ { exit !($2 >= 5 * 1024 * 1024) }' /proc/meminfo ||
+        die 'less than 5 GiB of available memory for candidate validation'
+}
+check_memory
 
 stage=$(mktemp -d "$state/build.XXXXXXXX")
 canary=
@@ -125,10 +129,12 @@ candidate_id=$(docker image inspect --format '{{.Id}}' "$image")
 [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$revision" ]] ||
     die 'candidate image has the wrong revision'
 
+check_memory
 echo "Testing Atlas candidate $revision"
-docker run --rm --network none --cpus 2 --memory 2g --pids-limit 256 \
-    --env NODE_ENV=test --env ATLAS_ENV_FILE= --env ATLAS_IMPORT_MONITOR=off "$image" \
-    sh -ec 'npm run lint && ./node_modules/.bin/tsc --noEmit --incremental false && node --experimental-strip-types --test --test-reporter=dot tests/*.test.mjs'
+docker run --rm --network none --cpus 2 --memory 4g --pids-limit 256 --ulimit core=0 \
+    --env NODE_ENV=test --env NODE_OPTIONS=--max-old-space-size=3072 \
+    --env ATLAS_ENV_FILE= --env ATLAS_IMPORT_MONITOR=off "$image" \
+    sh -ec 'npm run lint && ./node_modules/.bin/tsc --noEmit --incremental false && node --experimental-strip-types --test --test-concurrency=2 --test-reporter=dot tests/*.test.mjs'
 canary_name=atlas-main-canary-${revision:0:12}-$$
 canary=$(docker run --detach --rm --name "$canary_name" --cpus 1.5 --memory 1200m --pids-limit 160 \
     --publish 127.0.0.1::3000 --tmpfs /atlas-data:rw,nosuid,uid=1000,gid=1000,mode=0750,size=128m \
