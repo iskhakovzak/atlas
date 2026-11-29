@@ -1,4 +1,4 @@
-import {isEbayStoreHost} from './stores.ts';
+import {isEbayStoreHost, isSupportedStoreHost} from './stores.ts';
 
 /**
  * Query keys that only say where a click came from (ads, mail, social, store search). They never pick a product,
@@ -18,9 +18,15 @@ export function canonicalProductUrl(value: string) {
   url.hostname = url.hostname.toLowerCase().replace(/\.$/, '');
   url.hash = '';
   const amazon = /(^|\.)amazon\./.test(url.hostname);
+  const macys = macysProductId(url) !== undefined;
   // Raw pairs, not URLSearchParams: re-serialising would re-encode values (eBay's hash=item1dd4:g:abc) and change the URL.
   const name = (pair: string) => { const raw = pair.split('=')[0].replace(/\+/g, ' '); try { return decodeURIComponent(raw); } catch { return raw; } };
-  const pairs = url.search.slice(1).split('&').filter(pair => pair && !(trackingParam.test(name(pair)) || amazon && amazonSearchParam.test(name(pair))));
+  const pairs = url.search.slice(1).split('&').filter(pair => {
+    if (!pair) return false;
+    const key = name(pair);
+    // Macy's tdp describes the recommendation/navigation that led to the PDP. ID still selects the item.
+    return !(trackingParam.test(key) || amazon && amazonSearchParam.test(key) || macys && /^tdp$/i.test(key));
+  });
   url.search = pairs.map((pair, index) => ({pair, index, key: name(pair)}))
     .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : a.index - b.index).map(item => item.pair).join('&');
   return url.href;
@@ -51,6 +57,8 @@ export function sourceProductIds(value: string): Set<string> {
   const ids = new Set<string>();
   const add = (id?: string | null) => { if (id && id.length >= 3) ids.add(id.toLowerCase()); };
   add(path.match(patterns[host] ?? /$^/)?.[1]);
+  if (host === 'casio.com') add(casioUkWatchModel(url));
+  if (host === 'macys.com') add(macysProductId(url));
   if (host === 'shop.mango.com' || host === 'mango.com') {
     add(path.match(/_(\d+)\/?$/)?.[1] ?? path.match(/\/(\d{8})(?:\/|$)/)?.[1]);
   }
@@ -61,6 +69,20 @@ export function sourceProductIds(value: string): Set<string> {
   const terminal = path.split('/').filter(Boolean).at(-1)?.replace(/\.(?:html|p)$/i, '');
   if (terminal && (/\d/.test(terminal) || /^[A-Z0-9_-]+$/.test(terminal))) add(terminal);
   return ids;
+}
+
+/** Exact product route on Casio's British watch storefront. */
+export function casioUkWatchModel(url: URL) {
+  if (url.hostname !== 'www.casio.com' && url.hostname !== 'casio.com') return undefined;
+  return url.pathname.match(/^\/uk\/watches\/[a-z0-9-]+\/product\.([a-z0-9-]{1,64})\/?$/i)?.[1].toUpperCase();
+}
+
+/** Macy's item ID is separate from the marketing slug and recommendation context. */
+export function macysProductId(url: URL) {
+  if (url.hostname !== 'www.macys.com' && url.hostname !== 'macys.com') return undefined;
+  if (!/^\/shop\/product\/[^/]+\/?$/i.test(url.pathname)) return undefined;
+  const ids = [...url.searchParams.getAll('ID'), ...url.searchParams.getAll('id')];
+  return ids.length === 1 && /^\d{5,}$/.test(ids[0]) ? ids[0] : undefined;
 }
 
 /** Never silently import a different merchant or regional storefront. */
@@ -80,9 +102,53 @@ export function sameMerchantRedirect(source: URL, target: URL) {
   };
   if (source.hostname === 'ebay.us' && isEbayStoreHost(target.hostname)) return true;
   if (root(source) !== root(target)) return false;
+  const casioModel = casioUkWatchModel(source);
+  if (casioModel && casioModel !== casioUkWatchModel(target)) return false;
+  const macysId = macysProductId(source);
+  if (macysId && macysId !== macysProductId(target)) return false;
   const locale = (url: URL) => url.pathname.match(/^\/(?:[a-z]{2}[-_])?(us|es|de|gb|uk|fr|it|ro|cn|tr|jp|kr|ae|ca|au)(?:[-_/]|$)/i)?.[1].toLowerCase().replace(/^uk$/, 'gb')
     ?? (/^(?:us\.puma\.com|usa\.tommy\.com|us\.burberry\.com|us\.louisvuitton\.com|us\.nothing\.tech|us\.pandora\.net|www\.usa\.philips\.com)$/.test(url.hostname.toLowerCase()) ? 'us' : undefined);
   return !locale(source) || !locale(target) || locale(source) === locale(target);
+}
+
+// Approved stores can prefix a route with a region or a region and language (for example /us/en).
+const storefrontLocale = /^\/(?:[a-z]{2}[-_][a-z]{2}|ae|at|au|be|br|ca|ch|cn|cz|de|dk|en|es|eu|fi|fr|gb|hk|in|it|jp|kr|mx|nl|no|pl|pt|qa|ro|sa|se|sg|tr|uk|us)(?:\/(?:[a-z]{2}[-_][a-z]{2}|ar|de|en|es|fr|it|ja|ko|nl|pl|pt|tr|zh))?(?=\/|$)/;
+const homepageParam = /^(?:country|lang|language|locale|region|intl|tag|campid|mkcid|mkevt|gclsrc|cm_mmc\d*)$/i;
+
+// These are storefront routes, independent of the product formats used for catalog discovery below.
+const nonProductRoutes = new Map<string, RegExp>([
+  ['adidas.com', /^\/go\/scan(?:\/|$)/],
+  ['nike.com', /^\/w(?:\/|$)/],
+  ['walmart.com', /^\/browse(?:\/|$)/],
+  ['target.com', /^\/(?:c(?:\/|$)|s$)/],
+  ['zara.com', /-l\d+\.html$/],
+  ['hm.com', /^\/index\.html$/],
+  ['gap.com', /^\/browse\/(?:category|search)\.do$/],
+  ['bestbuy.com', /^\/site\/searchpage\.jsp$/],
+]);
+
+/** Recognize landing pages from their own routes. Product selectors in the query may make a root URL a product link. */
+export function isKnownNonProductImportUrl(url: URL) {
+  const host = url.hostname.replace(/^(?:www2?|shop)\./, '');
+  const supported = isSupportedStoreHost(url.hostname) && host !== 'ebay.us';
+  const pathname = url.pathname.toLowerCase().replace(/\/+$/, '');
+  const path = supported ? pathname.replace(storefrontLocale, '') : pathname;
+  if (!path) return [...url.searchParams.keys()].every(key => trackingParam.test(key) || homepageParam.test(key));
+  if (!supported) return false;
+  if (host === 'casio.com' && /^\/uk\/watches(?:\/|$)/.test(pathname)) return !casioUkWatchModel(url);
+
+  if (/^\/(?:search(?:-results(?:\.html)?)?|collections(?:\/[^/]+)?)$/.test(path)) return true;
+  if (isEbayStoreHost(host)) return /^\/(?:sch|str|b|deals)(?:\/|$)/.test(path);
+  if (host.startsWith('amazon.')) return /^\/(?:s|b|stores|gp\/search)(?:\/|$)|^\/gp\/browse\.html$/.test(path);
+  const family = host.endsWith('.gap.com') ? 'gap.com' : host;
+  return nonProductRoutes.get(family)?.test(path) ?? false;
+}
+
+export class ProductPageRequiredError extends Error {
+  constructor() {
+    super('Для импорта нужна прямая ссылка на карточку товара.');
+    this.name = 'ProductPageRequiredError';
+  }
 }
 
 /** Product discovery for operator collections; do not enqueue category pages. */
@@ -95,6 +161,7 @@ export function isMerchantProductUrl(url: URL) {
   if (host === 'bestbuy.com') return /\.p$/i.test(path) && /^\d{5,}$/.test(url.searchParams.get('skuId') ?? path.match(/\/(\d+)\.p$/)?.[1] ?? '');
   if (host === 'gap.com') return /\/browse\/product\.do$/i.test(path) && /^\d{5,}$/.test(url.searchParams.get('pid') ?? '');
   if (host === 'zara.com') return /-p\d+\.html$/i.test(path);
+  if (host === 'casio.com') return Boolean(casioUkWatchModel(url));
   if (host === 'hm.com') return /productpage\.\d+\.html$/i.test(path);
   if (host === 'uniqlo.com') return /\/products\/E\d+-\d+\//i.test(path);
   if (host === 'mango.com') return /\/p\//.test(path) && /(?:_\d{8}|\/\d{8}(?:\/\d+)*)\/?$/.test(path);

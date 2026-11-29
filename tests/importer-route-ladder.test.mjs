@@ -9,6 +9,15 @@ test('blocked and HTML challenge answers escalate to residential',async()=>{
  const calls=[];const f=withMerchantRoutes(['tashkent','us-vps','residential'].map((name,i)=>({name,fetch:async()=>{calls.push(name);return i===0?new Response('',{status:403}):i===1?new Response('<title>Access Denied</title>',{headers:{'content-type':'text/html'}}):new Response('{"product":true}',{headers:{'content-type':'application/json'}})}})));
  const r=await f('https://www.gap.com/');assert.deepEqual(calls,['tashkent','us-vps','residential']);assert.equal(r.headers.get('x-atlas-route'),'residential');assert.equal(await r.text(),'{"product":true}');
 });
+test('Amazon continue-shopping page advances to the next route despite HTTP 200',async()=>{
+ const f=withMerchantRoutes([
+  {name:'tashkent',fetch:async()=>new Response('<title>Amazon.com</title><p>Click the button below to continue shopping</p>',{headers:{'content-type':'text/html'}})},
+  {name:'us-vps',fetch:async()=>new Response('<title>Amazon.com: Product</title>',{headers:{'content-type':'text/html'}})},
+ ]);
+ const r=await f('https://www.amazon.com/dp/B09XS7JWHH');
+ assert.equal(r.headers.get('x-atlas-route'),'us-vps');
+ assert.equal(await r.text(),'<title>Amazon.com: Product</title>');
+});
 test('merchant routes preserve 404 and abort without trying another route',async()=>{
  let next=0;const second={name:'us-vps',fetch:async()=>{next++;return new Response('bad')}};
  const r=await withMerchantRoutes([{name:'tashkent',fetch:async()=>new Response('',{status:404})},second])('https://www.gap.com/');assert.equal(r.status,404);assert.equal(next,0);

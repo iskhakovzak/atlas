@@ -71,6 +71,10 @@ export async function deleteAccount(user:{userId:string;email:string;contact?:st
  const contacts=[...new Set([user.email,user.contact??'',...linked.map(row=>row.contact)].filter(Boolean))];
  const optional:Array<[string,string,unknown[]]>=[
   ['auth links','DELETE FROM market_auth_links WHERE user_id=? OR subject=?',[id,id]],
+  ['customer activity',`DELETE FROM market_customer_activity WHERE account_id IN (${inList})`,ids],
+  ['Telegram language preferences',`DELETE FROM market_telegram_preferences WHERE subject IN (${inList})`,ids],
+  ['Telegram contacts',`DELETE FROM market_telegram_contacts WHERE subject IN (${inList})`,ids],
+  ['Telegram conversations',`DELETE FROM market_telegram_dialogs WHERE subject IN (${inList}) AND NOT EXISTS (SELECT 1 FROM market_order_requests r WHERE r.telegram_subject=market_telegram_dialogs.subject)`,ids],
   // Browser push addresses of this account's devices (lib/market/push-server.ts): nothing is sent there any more.
   ['push subscriptions','DELETE FROM market_push_subscriptions WHERE user_id=?',[id]],
   // Promo uses keep counting under the pseudonym (the account ID names the e-mail or phone).

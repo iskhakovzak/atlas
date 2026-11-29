@@ -4,13 +4,13 @@ import { popHeart } from '@/lib/market/heart-pop';
 import { useId, type MouseEvent } from 'react';
 import { BadgeCheck, Check, Flame, Heart, Plus, ShoppingBag } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { price, storeShippingUsd, tariff, type DeliverySpeed, type Product } from '@/lib/market/domain';
+import { price, orderBill, storeOrderShippingUsd, tariff, type DeliverySpeed, type Product } from '@/lib/market/domain';
 import { catalogDeliverySpeed } from '@/lib/market/deals';
 import { officialBadgeLabel, officialListing, officialStoreBrand, officialStoreText } from '@/lib/market/official-stores';
 import { dealCopy } from '@/lib/market/deal-copy';
 import { catalogCopy, shortDate } from '@/lib/market/catalog-copy';
 import { InfoTip } from '@/components/info-tip';
-import { storeLabel, type CatalogItem } from '@/lib/market/catalog-query';
+import { catalogPriceSpread, storeLabel, type CatalogItem } from '@/lib/market/catalog-query';
 import type { Signal } from '@/lib/market/catalog-signals';
 import { formatPriceUsd, formatSum } from '@/lib/market/format';
 import { browserStorage, productPath, rememberPendingFavorite } from '@/lib/market/catalog-links';
@@ -19,6 +19,7 @@ import type { Locale } from '@/lib/market/i18n';
 import { brandForHost } from '@/lib/market/store-brands';
 import { departmentLabel, displayBrand, nameWithoutBrand, productTitle, upperFirst } from '@/lib/market/product-name';
 import { useMarket } from '@/lib/market/store';
+import { preloadCatalogProduct } from '@/lib/market/catalog-product-client';
 import { ProductImage } from './market-ui';
 import { Swatch } from './catalog-swatch';
 import { Money } from './money';
@@ -46,6 +47,8 @@ export function catalogFormatter(locale: Locale) {
 
 export type CatalogCardProps = {
   item: CatalogItem; locale: Locale; select: (product: Product) => void;
+  /** Language to carry when opening the product link without JavaScript or in a new tab. */
+  lang?: string;
   saved: boolean; canSave: boolean; saving: boolean; onSave: () => void;
   /** Chips from `signalsFor` (at most two, at most one coloured); none on the home teaser. */
   signals?: Signal[];
@@ -65,7 +68,7 @@ export type CatalogCardProps = {
  * One catalog product. The whole card opens the product sheet (an unconfirmed price too: the sheet says so and the
  * order flow fetches the price again); "В корзину" on a computer and the round "+" on a phone go to the variant choice.
  */
-export function CatalogCard({ item, locale, select, saved, canSave, saving, onSave, signals = [], inCart = false, speed = catalogDeliverySpeed, variant = 'full', guestSave = false, priority }: CatalogCardProps) {
+export function CatalogCard({ item, locale, lang, select, saved, canSave, saving, onSave, signals = [], inCart = false, speed = catalogDeliverySpeed, variant = 'full', guestSave = false, priority }: CatalogCardProps) {
   const { product, referenceUsd, discount } = item;
   const { pricing } = useMarket();
   const copy = dealCopy(locale), cc = catalogCopy[locale];
@@ -78,17 +81,22 @@ export function CatalogCard({ item, locale, select, saved, canSave, saving, onSa
   const hasRecordedPrice = needsPrice && product.sourcePrice !== undefined && Boolean(product.sourceCurrency);
   const category = cc.categories[product.category] ?? product.category;
   const costs = costsAt(item, speed, pricing);
-  const priceRange=new Set(product.sourceVariants?.filter(v=>v.available&&v.availabilityKnown!==false&&v.quantity!==0).map(v=>v.price).filter(v=>v!==undefined)).size>1;
+  const priceRange=catalogPriceSpread(product);
   const from=locale==='ru'?'от ':locale==='en'?'from ':'';
   const storePriceText = needsPrice ? (hasRecordedPrice ? fmt(product.sourcePrice!, product.sourceCurrency!) : cc.checkPrice) : (priceRange?from:'')+fmt(item.usd ?? product.usd, 'USD')+(priceRange&&locale!=='ru'&&locale!=='en'?' dan':'');
-  const open = () => select(product);
+  const open = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    select(product);
+  };
+  // The sheet asks for the full product (options, photos) when it opens; a press on the card starts that a moment earlier.
+  const preload = () => preloadCatalogProduct(product);
   // "+" and "В корзину" open the product page (colour, size and the sum are chosen there, redesign stage 5): the sheet
   // over the catalog, or the page itself where the link is opened in a new tab or without scripts.
-  const productHref = productPath(product.id);
+  const productHref = productPath(product.id, lang);
   const openFromLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    open();
+    open(event);
   };
   // The brand's own eBay store reads as such, not as "eBay" (owner, 30 October 2026); the eBay mark stays beside it.
   const official = officialStoreBrand({ ...product, store: item.store });
@@ -118,7 +126,7 @@ export function CatalogCard({ item, locale, select, saved, canSave, saving, onSa
 
   if (variant === 'compact') {
     // The whole card is one button (phrasing content only, so spans), with the heart beside it, not inside.
-    return <article className="find-card find-card-compact" data-saved={saved || undefined}>
+    return <article className="find-card find-card-compact" data-saved={saved || undefined} onPointerDown={preload}>
       <button type="button" className="find-compact" onClick={open} aria-label={cc.open(name)} aria-describedby={costs ? priceId : undefined}>
         <span className="find-visual"><span className="find-photo"><ProductImage product={product} decorative locale={locale} /></span>{storeBadge}</span>
         <span className="find-content">
@@ -144,7 +152,7 @@ export function CatalogCard({ item, locale, select, saved, canSave, saving, onSa
   // Only the shared-parcel note stays on the card (neutral): the allowance lives in the banner above the grid, the
   // size count on the colour line, an unconfirmed price in the "≈" and its date.
   const parcel = signals.find((signal) => signal.kind === 'parcel');
-  return <article className="pcard" data-stale={needsPrice || undefined} data-saved={saved || undefined}>
+  return <article className="pcard" data-stale={needsPrice || undefined} data-saved={saved || undefined} onPointerDown={preload}>
     <div className="pcard-visual">
       <span className="pcard-photo"><ProductImage product={product} decorative locale={locale} dims priority={priority} sizes={cardSizes} /></span>
       {storeBadge}
@@ -190,7 +198,10 @@ const cardSizes = '(min-width: 1600px) 20vw, (min-width: 1280px) 25vw, (min-widt
 function costsAt(item: CatalogItem, speed: DeliverySpeed, pricing = tariff): Costs | null {
   if (!item.costs) return null;
   if (speed === catalogDeliverySpeed || item.usd === undefined) return item.costs;
-  try { return price(item.usd, item.product.weight, 1, storeShippingUsd(item.product), pricing, speed); } catch { return item.costs; }
+  try {
+    const costs = price(item.usd, item.product.weight, 1, item.product.sourceUrl ? storeOrderShippingUsd(item.usd, pricing) : 0, pricing, speed);
+    return {...costs, ...orderBill(costs.total)};
+  } catch { return item.costs; }
 }
 
 /** Up to five colour dots and the number of sizes the store lists, on one line: what the card offers without opening it. */

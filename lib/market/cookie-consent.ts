@@ -2,7 +2,7 @@
  * Cookies and browser storage: what the visitor allowed (2 November 2026).
  *
  * Three categories. "Necessary" (session, security, cart, language and theme, drafts) always runs and is only
- * disclosed. "analytics" (our own page-speed beacon and its local summary) and "partners" (the Impact partner tag)
+ * disclosed. "analytics" (page-speed measurements and signed-in shopping activity) and "partners" (the Impact partner tag)
  * are optional: off until the visitor turns them on, and stopped again when they are turned off.
  *
  * The choice is kept on the device (localStorage, `cookieConsentKey`) and, for a signed-in customer, also in the
@@ -11,7 +11,7 @@
  * Bump `cookieConsentVersion` when the categories or what runs in them change: everybody is asked again.
  * Pure helpers over a Storage-like object, so tests run in node.
  */
-export const cookieConsentVersion = '2026-11-02';
+export const cookieConsentVersion = '2026-11-23';
 export const cookieConsentKey = 'atlas-cookie-consent';
 /** Earlier one-button notices (a single "I accept" for everything, Impact included); removed on the next choice. */
 export const legacyConsentKeys = ['atlas-consent-v1', 'atlas-storage-notice-v1'] as const;

@@ -52,6 +52,7 @@ export type SnapshotOptions = {
    * is and a confirmed delivery is compared only in its own currency. Otherwise the store's response decides it.
    */
   editorialShipping?: boolean;
+  fixedStoreShipping?: boolean;
 };
 
 export function compareProductSnapshot(product: Product, selectedLabel: string, extracted: Extracted, now = Date.now(), options: SnapshotOptions = {}): SnapshotCheck {
@@ -86,6 +87,7 @@ export function compareProductSnapshot(product: Product, selectedLabel: string, 
   };
   const change: SourcePriceChange = { previousPrice: product.sourcePrice, price, currency };
   let changed = !sameAmount(price, product.sourcePrice);
+  if (options.fixedStoreShipping) return changed ? { status: 'changed', product: next, change } : { status: 'same', product: next };
   // Store delivery is the server's call, never the request's. A delivery the store states decides the amount and the
   // currency and goes into the total; without one the line keeps (or gets) Atlas's unknown-delivery reserve, held
   // outside the total. Only the Atlas catalog's record (editorialShipping) stays as the operator set it.

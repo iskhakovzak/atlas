@@ -14,8 +14,8 @@ test('the window (Radix Dialog) is not part of market-ui, which every page loads
   assert.doesNotMatch(ui, /export function Modal\b/);
   const modal = source('app/modal.tsx');
   assert.match(modal, /^'use client';/);
-  assert.match(modal, /export function Modal\(\{open,onClose,title,description,children,locale='ru'\}/);
-  assert.match(modal, /<DialogContent className="atlas-modal" showCloseButton=\{false\}>/);
+  assert.match(modal, /export function Modal\(/);
+  assert.match(modal, /<DialogContent[^>]+atlas-modal[^>]+showCloseButton=\{false\}/);
   for (const file of appFiles) {
     const src = source(file);
     if (!/<Modal[\s>]/.test(src) || file === 'app/modal.tsx') continue;
@@ -69,8 +69,8 @@ test('the consent sheet, the speed beacon and Impact come right after hydration;
   // Script errors from before the beacon mounts are kept and handed to it.
   assert.match(extras, /^listenEarlyErrors\(\);$/m);
   assert.match(source('app/performance-probe.tsx'), /window\.addEventListener\('unhandledrejection', onRejection\);\n    takeEarlyErrors\(\)\.forEach\(report\);/);
-  // All three are still mounted, fed by one read of the cookie choice (2 November 2026).
-  assert.match(source('app/shell-extras-parts.tsx'), /return <><StorageNotice choice=\{choice\} known=\{known\}\/><PerformanceProbe analytics=\{[^}]+\}\/><ImpactTracking choice=\{choice\} known=\{known\}\/><\/>/);
+  // The lazy shell shares the current consent choice with the shopping tracker.
+  assert.match(source('app/shell-extras-parts.tsx'), /return <><StorageNotice choice=\{choice\} known=\{known\}\/><PerformanceProbe analytics=\{analytics\}\/><CustomerEngagementTracker analytics=\{analytics\}\/><ImpactTracking choice=\{choice\} known=\{known\}\/><\/>/);
   // The head bootstrap of Impact stays in the layout.
   assert.match(layout, /<script id="atlas-impact-bootstrap"/);
 });

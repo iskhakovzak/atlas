@@ -105,10 +105,10 @@ html[data-theme="dark"] .mobile-nav .shell-dot { box-shadow: 0 0 0 2px var(--bg)
 /* "Доставка" (an anchor on the home page, also in the footer) makes room for the field: up to 1365 px, and up to 1439 px
    in Uzbek, whose menu is the longest (Cyrillic «Ҳавола орқали харид · Етказиб бериш»). Measured signed in, 1.11.2026. */
 @media (max-width: 1365px) {
-  .shell-nav a[data-nav="tariffs"] { display: none; }
+  .shell-nav a[data-nav="delivery"] { display: none; }
 }
 @media (max-width: 1439px) {
-  html[lang^="uz"] .shell-nav a[data-nav="tariffs"] { display: none; }
+  html[lang^="uz"] .shell-nav a[data-nav="delivery"] { display: none; }
 }
 /* The field gives way to its icon; the menu keeps every other link. */
 @media (max-width: 1199px) {
@@ -187,10 +187,6 @@ html[data-theme="dark"] .mobile-nav .shell-dot { box-shadow: 0 0 0 2px var(--bg)
   :root .catalog-page:is([data-mode="catalog"], [data-mode="store"]) .catalog-sticky .catalog-facets-button > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
 }
 
-/* 360–379 px (Galaxy S24): the placeholder steps down to 14 px so «Товар или ссылка» stays whole. */
-@media (max-width: 379px) {
-  .shell-search input::placeholder { font-size: 14px; }
-}
 @media (max-width: 359px) {
   :root .site-header.shell-header { gap: 8px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
   :root .site-header.shell-header .wordmark { font-size: 22px !important; }

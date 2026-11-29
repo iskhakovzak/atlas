@@ -89,7 +89,7 @@ export type CartCopy = {
     issues: { currency: string; variant: string; price: string; unreachable: string; stock: string }; reload: string; checked: (time: string) => string;
   };
   /** `hint` says once that the services are outside the order total; the rows do not repeat it. */
-  services: { optional: string; hint: string; fixed: string; quote: string; /** A value-percent service (the safe-arrival guarantee, its own row of the parcel): the rate of the goods and delivery and the higher rate above the threshold; the amount stands beside it. */ percentRule: (rate: string, high: string | undefined) => string; highRule: (threshold: string, rate: string) => string; /** Under the guarantee: the most a loss of this parcel is compensated without it (claimLimit). */ uninsuredLimit: (limit: string) => string; quantity: string; required: string; units: { package: string; item: string; day: string; photo: string; 'half-hour': string } };
+  services: { optional: string; hint: string; fixed: string; quote: string; /** A value-percent service (the safe-arrival guarantee, its own row of the parcel): the rate of the goods and delivery and the higher rate above the threshold; the amount stands beside it. */ percentRule: (rate: string, high: string | undefined) => string; highRule: (threshold: string, rate: string) => string; /** "at least 25 000 soum per parcel" under a value-percent service with a minimum. */ minRule: (sum: string) => string; /** Under the guarantee: the most a loss of this parcel is compensated without it (claimLimit). */ uninsuredLimit: (limit: string) => string; quantity: string; required: string; units: { package: string; item: string; day: string; photo: string; 'half-hour': string } };
   summary: {
     title: string; balance: string; available: string; fromBalance: string; payable: string;
     assurance: string; continue: string; addByLink: string; outside: string;
@@ -154,7 +154,7 @@ export type AccountCopy = {
   documents: { title: string; passport: string; passportCount: (count: number) => string; missing: string; declarations: string; declarationsCount: (count: number) => string; note: string };
   support: {
     title: string; lead: string; telegram: string; waiting: string; answered: string; closed: string; messages: (count: number) => string; history: string;
-    team: string; you: string; replyPlaceholder: string; reply: string; none: string; newTicket: string; subject: string; question: string; send: string; sending: string; sent: string;
+    team: string; you: string; replyPlaceholder: string; reply: string; none: string; newTicket: string; showAll: (count: number) => string; showRecent: string; subject: string; question: string; send: string; sending: string; sent: string;
     aboutOrder: (id: string) => string;
   };
   settings: {
@@ -195,7 +195,7 @@ export const cartCopy: Record<Locale, CartCopy> = /*@__PURE__*/withCyrillic({
     services: {
       optional: 'по желанию',
       hint: 'Отметьте пожелания — в сумму заказа они не входят. Оператор проверит возможность после приёмки; услугу выполнят только после показа точной суммы и вашего согласия.',
-      percentRule: (rate, high) => `${rate} от стоимости товаров и доставки${high ? ` (${high})` : ''}`, highRule: (threshold, rate) => `дороже ${threshold} — ${rate}`,
+      percentRule: (rate, high) => `${rate} от стоимости товаров и доставки${high ? ` (${high})` : ''}`, highRule: (threshold, rate) => `дороже ${threshold} — ${rate}`, minRule: sum => `не меньше ${sum} за посылку`,
       uninsuredLimit: limit => `Для этой посылки — до ${limit}.`,
       fixed: 'Тариф', quote: 'Цену назовёт оператор', quantity: 'Количество', required: 'обязательно',
       units: { package: 'посылка', item: 'шт.', day: 'день', photo: 'фото', 'half-hour': '30 мин' },
@@ -251,7 +251,7 @@ export const cartCopy: Record<Locale, CartCopy> = /*@__PURE__*/withCyrillic({
     services: {
       optional: 'ixtiyoriy',
       hint: 'Istaklaringizni belgilang — ular buyurtma summasiga kirmaydi. Operator qabuldan keyin imkoniyatni tekshiradi; xizmat faqat aniq narx ko‘rsatilib, roziligingiz olingandan so‘ng bajariladi.',
-      percentRule: (rate, high) => `Tovarlar va yetkazish qiymatining ${rate}${high ? ` (${high})` : ''}`, highRule: (threshold, rate) => `${threshold} dan qimmat bo‘lsa — ${rate}`,
+      percentRule: (rate, high) => `Tovarlar va yetkazish qiymatining ${rate}${high ? ` (${high})` : ''}`, highRule: (threshold, rate) => `${threshold} dan qimmat bo‘lsa — ${rate}`, minRule: sum => `posilka uchun kamida ${sum}`,
       uninsuredLimit: limit => `Bu posilka uchun — ${limit} gacha.`,
       fixed: 'Tarif', quote: 'Narxni operator aytadi', quantity: 'Miqdor', required: 'majburiy',
       units: { package: 'posilka', item: 'dona', day: 'kun', photo: 'foto', 'half-hour': '30 daqiqa' },
@@ -307,7 +307,7 @@ export const cartCopy: Record<Locale, CartCopy> = /*@__PURE__*/withCyrillic({
     services: {
       optional: 'optional',
       hint: 'Choose preferences — they are not part of the order total. An operator checks feasibility after intake; work starts only after the exact price is shown and you approve it.',
-      percentRule: (rate, high) => `${rate} of the goods and delivery${high ? ` (${high})` : ''}`, highRule: (threshold, rate) => `over ${threshold}: ${rate}`,
+      percentRule: (rate, high) => `${rate} of the goods and delivery${high ? ` (${high})` : ''}`, highRule: (threshold, rate) => `over ${threshold}: ${rate}`, minRule: sum => `at least ${sum} per parcel`,
       uninsuredLimit: limit => `For this parcel — up to ${limit}.`,
       fixed: 'Rate', quote: 'Operator will quote', quantity: 'Quantity', required: 'required',
       units: { package: 'package', item: 'item', day: 'day', photo: 'photo', 'half-hour': '30 min' },
@@ -386,7 +386,7 @@ export const accountCopy: Record<Locale, AccountCopy> = /*@__PURE__*/withCyrilli
     support: {
       title: 'Поддержка', lead: 'Ответ придёт сюда и в уведомления.', telegram: 'Написать в Telegram', waiting: 'Ждём ответа', answered: 'Есть ответ', closed: 'Закрыто',
       messages: count => `${count} ${ruPlural(count, 'сообщение', 'сообщения', 'сообщений')}`, history: 'Открыть переписку', team: 'Поддержка Atlas', you: 'Вы',
-      replyPlaceholder: 'Ваш ответ', reply: 'Ответить', none: 'Обращений пока нет.', newTicket: 'Новое обращение', subject: 'Тема', question: 'Опишите вопрос',
+      replyPlaceholder: 'Ваш ответ', reply: 'Ответить', none: 'Обращений пока нет.', newTicket: 'Новое обращение', showAll: count => `Все обращения (${count})`, showRecent: 'Только последние три', subject: 'Тема', question: 'Опишите вопрос',
       send: 'Отправить', sending: 'Отправляем…', sent: 'Обращение отправлено.', aboutOrder: id => `Вопрос по заказу ${id}`,
     },
     settings: {
@@ -450,7 +450,7 @@ export const accountCopy: Record<Locale, AccountCopy> = /*@__PURE__*/withCyrilli
     support: {
       title: 'Yordam', lead: 'Javob shu yerga va bildirishnomalarga keladi.', telegram: 'Telegram’da yozish', waiting: 'Javob kutilmoqda', answered: 'Javob bor', closed: 'Yopilgan',
       messages: count => `${count} ta xabar`, history: 'Yozishmani ochish', team: 'Atlas yordami', you: 'Siz',
-      replyPlaceholder: 'Javobingiz', reply: 'Javob berish', none: 'Hali murojaatlar yo‘q.', newTicket: 'Yangi murojaat', subject: 'Mavzu', question: 'Savolingizni yozing',
+      replyPlaceholder: 'Javobingiz', reply: 'Javob berish', none: 'Hali murojaatlar yo‘q.', newTicket: 'Yangi murojaat', showAll: count => `Barcha murojaatlar (${count})`, showRecent: 'Oxirgi uchtasi', subject: 'Mavzu', question: 'Savolingizni yozing',
       send: 'Yuborish', sending: 'Yuborilmoqda…', sent: 'Murojaat yuborildi.', aboutOrder: id => `${id} buyurtma bo‘yicha savol`,
     },
     settings: {
@@ -514,7 +514,7 @@ export const accountCopy: Record<Locale, AccountCopy> = /*@__PURE__*/withCyrilli
     support: {
       title: 'Support', lead: 'Replies arrive here and in notifications.', telegram: 'Message us on Telegram', waiting: 'Waiting for reply', answered: 'Reply received', closed: 'Closed',
       messages: count => `${count} ${count === 1 ? 'message' : 'messages'}`, history: 'Open conversation', team: 'Atlas support', you: 'You',
-      replyPlaceholder: 'Your reply', reply: 'Reply', none: 'No tickets yet.', newTicket: 'New request', subject: 'Subject', question: 'Describe your question',
+      replyPlaceholder: 'Your reply', reply: 'Reply', none: 'No tickets yet.', newTicket: 'New request', showAll: count => `All requests (${count})`, showRecent: 'Show latest three', subject: 'Subject', question: 'Describe your question',
       send: 'Send', sending: 'Sending…', sent: 'Request sent.', aboutOrder: id => `Question about order ${id}`,
     },
     settings: {

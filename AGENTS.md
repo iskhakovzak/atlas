@@ -20,12 +20,12 @@ Before any work, read PROJECT_CONTEXT.md, ARCHITECTURE.md and TODO.md, then insp
 - Quote lines stay separate: item, service, buyout, conversion, merchant shipping, international shipping, delivery margin, international reserve and optional services. Preserve older optional fee fields with zero/default values.
 - International shipping weight is boxed weight + 0.3 kg packaging once per parcel (no extra safety allowance), rounded up to 10 g, at least 1 kg per merchant parcel; the warehouse weighs a store parcel once and keeps the 1 kg minimum.
 - International freight has a 1 kg minimum per merchant parcel. Cart lines from the same source host and dispatch country share one parcel allowance; the server recomputes and allocates that parcel quote across the lines.
-- Unknown merchant shipping gets an editable $10 reserve, taken once per store order (same store host and dispatch country) and waived from `pricing.storeShippingFreeFromUsd` ($50 by default) of items from that store. It is never shown as free shipping ("no reserve"), and a store that still charges is settled through `confirmStoreShipping` with the customer's approval for any extra.
-- Manager-confirmed merchant shipping below reserve credits balance; higher amount requires customer approval.
+- Store delivery to the warehouse costs $7.99 once per store order (same store host and dispatch country) below `pricing.storeShippingFreeFromUsd` ($100 by default). Orders at or above the threshold have zero store delivery. Old orders keep their stored reserve and settlement rules.
+- On older orders with a reserve, manager-confirmed merchant shipping below reserve credits balance; higher amount requires customer approval.
 - Warehouse actual/dimensional settlement also refunds or requests approval.
 - Warehouse service offers are server-owned in the versioned pricing settings; new cart/order service fields remain optional so old state still parses. Checkout selections are requests, not consent to a future charge or work. Snapshot the configured terms, require operator feasibility/price confirmation and the customer's explicit exact-price approval before any simulated completion, or record an operator unavailable reason; block weighing while requests remain unresolved.
 - Do not present warehouse-service rates or the completion flag as live commercial prices or physical fulfilment. Keep insurance disabled until insurer, coverage, exclusions and claims handling are verified; do not enable it through ordinary admin pricing edits.
-- Checkout requires customs consent.
+- Checkout requires customs consent. VAT is 12% of the bill after discounts and before internal balance and customs advances.
 - Zara adapter must retain selected colour, available sizes, price, photo and RON support.
 
 ## Completion

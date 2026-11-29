@@ -1,3 +1,7 @@
+import {telegramPublicProfile} from '../auth/telegram-contact.ts';
+import {operatorCustomerPath} from './operator-links.ts';
+import {ProductPageRequiredError} from '../importer/source-identity.ts';
+
 // Import monitor (owner, 30.10.2026): every live import that fails, and every link to a store Atlas does not
 // read, is told to the owner's Telegram at once, with the customer's name and contact so the owner can call back.
 // A store is marked down after 2 failures in a row (🔴) and up again on its next success (🟢); the gateway is
@@ -13,7 +17,7 @@ export type MonitorStatement = {
 export type MonitorDb = {prepare(sql: string): MonitorStatement};
 
 /** How to reach the customer: what the account has (name, phone, email, Telegram). */
-export type MonitorCustomer = {userId: string; name: string; phone?: string; email?: string; telegramId?: string};
+export type MonitorCustomer = {userId: string; name: string; phone?: string; email?: string; telegramId?: string; telegramUsername?: string};
 
 export type MonitorDeps = {
   db: MonitorDb;
@@ -67,6 +71,7 @@ const linkProblem = /не найдена|убрал карточку|Прове�
  * failures and give undefined. `diagnostic` is describeImportDiagnostic's line (HTTP status, protection, attempts).
  */
 export function classifyImportError(error: unknown, diagnostic = ''): Pick<ImportEvent, 'kind' | 'reason' | 'detail'> | undefined {
+  if (error instanceof ProductPageRequiredError) return {kind: 'link', reason: 'product-page-required', detail: error.message};
   const value = error as {name?: string; message?: string; reason?: string} | undefined;
   const message = String(value?.message ?? error ?? '').slice(0, 300);
   if (value?.name === 'ManualEntryFallbackError') {
@@ -100,12 +105,19 @@ function minutesText(ms: number) {
 /** The customer block: name and every way to reach them; a guest is said to be one. */
 export function customerLines(customer?: MonitorCustomer) {
   if (!customer) return 'Покупатель: не вошёл в аккаунт';
+  const telegram=telegramPublicProfile(customer.telegramUsername)
+    ?? (customer.telegramId&&/^\d{1,20}$/.test(customer.telegramId)?'tg://user?id='+customer.telegramId:null);
+  const profile=escapeHtml('https://atlasmarket.uz'+operatorCustomerPath(customer.userId));
   const ways = [
     customer.phone ? `📞 ${escapeHtml(customer.phone)}` : '',
     customer.email ? `✉️ ${escapeHtml(customer.email)}` : '',
-    customer.telegramId ? `<a href="tg://user?id=${customer.telegramId}">написать в Telegram</a>` : '',
+    telegram ? `<a href="${telegram}">написать в Telegram</a>` : '',
   ].filter(Boolean);
-  return `Покупатель: ${escapeHtml(customer.name || customer.userId)}` + (ways.length ? `\n${ways.join(' · ')}` : '\nКонтакта нет');
+  return [
+    `Покупатель: ${escapeHtml(customer.name || customer.userId)}`,
+    `<a href="${profile}">Открыть карточку клиента</a>`,
+    ways.length ? ways.join(' · ') : 'Контакта нет',
+  ].join('\n');
 }
 
 /** The message about one customer's attempt; firstToday marks a store nobody asked for earlier today. */
@@ -115,10 +127,13 @@ export function eventMessage(event: ImportEvent, firstToday = false) {
   const customer = customerLines(event.customer);
   if (event.kind === 'unsupported') {
     return [`${firstToday ? '🆕' : '🛍'} Хотели магазин, которого у нас нет: <b>${store}</b>${firstToday ? ' (сегодня впервые)' : ''}`,
-      link, customer, 'Можно предложить выкуп вручную. Покупателю открылась ручная форма.'].join('\n');
+      customer, link, 'Можно предложить выкуп вручную. Покупателю открылась ручная форма.'].join('\n');
   }
   const title = event.kind === 'link' ? `ℹ️ Ссылка не на товар — <b>${store}</b>` : `⚠️ Импорт не удался — <b>${store}</b>`;
-  return [title, `Что случилось: ${escapeHtml(event.detail ?? '')}`, link, customer, 'Покупателю открылась ручная форма.'].join('\n');
+  const guidance = event.reason === 'product-page-required'
+    ? 'Покупателю показана подсказка открыть карточку товара и скопировать ссылку.'
+    : 'Покупателю открылась ручная форма.';
+  return [title, customer, `Что случилось: ${escapeHtml(event.detail ?? '')}`, link, guidance].join('\n');
 }
 
 async function setting(db: MonitorDb, key: string) {
@@ -142,6 +157,11 @@ async function markUp(db: MonitorDb, host: string) {
 export async function recordImport(deps: MonitorDeps, event: ImportEvent) {
   const {db, send, now} = deps;
   try {
+    if (event.reason === 'product-page-required') {
+      // Search and QR URLs can contain user-entered or location parameters.
+      const page = new URL(event.url);
+      event = {...event, url: page.origin + page.pathname};
+    }
     if (event.replay) {
       if (!event.quiet && event.kind !== 'ok') await send(eventMessage(event));
       return;

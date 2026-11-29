@@ -1,15 +1,19 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowRight, BadgeCheck, Check, CircleHelp, ClipboardPaste, ExternalLink, PencilLine, Heart, Info, Link2, Loader2, Lock, LogIn, Minus, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Star, X } from "lucide-react";
+import { AlertCircle, ArrowRight, BadgeCheck, Check, CircleHelp, ClipboardPaste, ExternalLink, PencilLine, Heart, Info, Link2, Loader2, Lock, LogIn, MessageCircle, Minus, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Star, X } from "lucide-react";
 import Link from "@/components/site-link";
 import { toast } from "@/lib/market/toast";
 import { showCartAdded } from "./cart-toast";
 import { popHeart } from "@/lib/market/heart-pop";
 import { useMarket } from "@/lib/market/store";
+import { launchCopy } from "@/lib/market/launch-copy";
+import { telegramHelpUrl } from "@/lib/market/telegram-commerce";
 import { signInPath } from "@/lib/market/access";
 import { catalogOrderVariants, type MerchantFind } from "@/lib/market/catalog";
+import { singleCatalogColorLabel } from "@/lib/market/catalog-facets";
 import { catalogLinkSeed, catalogLinkPrice, catalogLinkWeight } from "@/lib/market/link-order-context";
+import { loadCatalogProduct } from "@/lib/market/catalog-product-client";
 import {
   browserStorage,
   choicesFromAction,
@@ -42,15 +46,17 @@ import {
   defaultDeliverySpeed,
   repriceCart,
   storeDiscount,
-  storeShippingReserves,
+  storeShippingEstimateUsd,
+  orderBill,
+  flatStoreShippingUsd,
+  tariff,
   unknownStoreShippingUsd,
-  validateSource,
   type CartItem,
   type Product,
 } from "@/lib/market/domain";
 import { calcCopy, type CalcCopy } from "@/lib/market/calc-copy";
 import { cartCustomsEstimate } from "@/lib/market/allowance";
-import { BlankBill, CustomsPanel, HoldNote, sumQuotes } from "./calc-summary";
+import { BlankBill, CustomsPanel, sumQuotes } from "./calc-summary";
 import { daysRangeFor, deliverySpeedCopy, fasterText } from "@/lib/market/delivery-speed";
 import { countries, currencies, currencyForCountry, toUsd, paddedWeight, packagingKg } from "@/lib/market/world";
 import { describeSingleColorway } from "@/lib/market/variant-colorway";
@@ -61,7 +67,7 @@ import { browserStorage as catalogStorage, catalogItemHref, rememberPendingFavor
 import { loginPath } from "@/lib/auth/return-to";
 import { dealCopy } from "@/lib/market/deal-copy";
 import { StoreBadge, StoreLogo } from "./store-logo";
-import { formCountries, formCountryOption, hasCountryTariff } from "@/lib/market/site-content";
+import { deliveryRegions, formCountries, formCountryOption, hasCountryTariff } from "@/lib/market/site-content";
 import { officialBadgeLabel, officialListing, officialStoreText } from "@/lib/market/official-stores";
 import { adidasMenSize } from "@/lib/market/adidas-size-chart";
 import {isOrderableVariant, isStockUnconfirmed} from '@/lib/importer/variant-normalization';
@@ -81,7 +87,8 @@ import {
 import { WasPrice } from "./market-ui";
 import { formatKg, formatPriceUsd, formatSum } from "@/lib/market/format";
 import { cartCopy, countryLabel, linkOrderCopy } from "@/lib/market/customer-copy";
-import { extractSharedLink } from "@/lib/market/shared-link";
+import { orderLinkIn } from "@/lib/market/clipboard-link";
+import { readClipboardAfterTap } from "@/lib/native/bridge";
 import {PasteButton} from '@/components/paste-button';
 import {useClipboardLink} from './use-clipboard-link';
 import { PhotoWait, ProductGallery } from "./product-gallery";
@@ -95,8 +102,8 @@ import {
 } from "@/lib/market/community-deals";
 import {uzText} from '@/lib/market/uz-cyrl';
 import { optionDisplay } from '@/lib/market/variant-display';
-import { axisLabel, axisOptionState, axisValue, hideClosedFrom, pickAxis, picksOf, resolveVariant, variantAxes, withOptionAxes, type AxisPicks } from '@/lib/market/variant-axes';
-import {isUzbek,type Locale} from '@/lib/market/i18n';
+import { axisLabel, axisOptionState, axisValue, displayProcessorName, hideClosedFrom, pickAxis, picksOf, resolveVariant, variantAxes, withOptionAxes, type AxisPicks } from '@/lib/market/variant-axes';
+import {importProductPageRequired,isUzbek,type Locale} from '@/lib/market/i18n';
 import {requestImport} from "@/lib/market/import-client";
 import {productDetailCopy} from "@/lib/market/product-detail-copy";
 import {DetailSection, SumBreakdown, SumHero, TrustRow} from "./product-detail";
@@ -198,17 +205,18 @@ function AxisPicker({ variants, chosen, k, tx, format, onChoose }: { variants: P
   return <div className="vp-axes">{axes.map(axis => {
     const [ru, uz, en] = axisLabel(axis.name);
     const label = tx(ru, uz, en);
+    const display = (value:string) => axis.name === 'Processor' ? displayProcessorName(value) : displayOptionValue(value, axis.kind);
     const states = axis.values.map(value => ({ value, open: axisOptionState(variants, axes, picks, axis.name, value) === "open" }));
     const shown = axis.values.length > hideClosedFrom ? states.filter(item => item.open || picks[axis.name] === item.value) : states;
     const segmented = axis.kind === "fit" && axis.values.length <= 4;
     const wide = shown.some(item => item.value.length > 6);
     const current = picks[axis.name];
     return <div className="variant-step vp-axis" key={axis.name} role="group" aria-label={label}>
-      <div className="vp-head"><b>{label}</b><span className={current ? undefined : "vp-hint"}>{current ? displayOptionValue(current, axis.kind) : (axis.kind === "size" ? tx("Выберите размер", "O‘lchamni tanlang", "Choose a size") : tx("Выберите", "Tanlang", "Choose"))}</span></div>
+      <div className="vp-head"><b>{label}</b><span className={current ? undefined : "vp-hint"}>{current ? display(current) : (axis.kind === "size" ? tx("Выберите размер", "O‘lchamni tanlang", "Choose a size") : tx("Выберите", "Tanlang", "Choose"))}</span></div>
       <div className={"variant-options " + (segmented ? "vp-seg" : "vp-chips" + (wide ? " vp-wide" : ""))}>{shown.map(item => {
         const only = variants.filter(option => axisValue(option, axis.name) === item.value);
         const lowest = only.map(option => option.price).filter((price): price is number => typeof price === "number" && price > 0).sort((a, b) => a - b)[0];
-        return <button type="button" key={item.value} title={item.value} aria-pressed={current === item.value} disabled={!item.open} aria-label={[displayOptionValue(item.value, axis.kind), item.open ? (lowest ? tx(`от ${format(lowest)}`, `${format(lowest)} dan`, `from ${format(lowest)}`) : "") : k.outOfStock].filter(Boolean).join(", ")} onClick={() => pick(axis.name, item.value)}><span>{displayOptionValue(item.value, axis.kind)}</span></button>;
+        return <button type="button" key={item.value} title={item.value} aria-pressed={current === item.value} disabled={!item.open} aria-label={[display(item.value), item.open ? (lowest ? tx(`от ${format(lowest)}`, `${format(lowest)} dan`, `from ${format(lowest)}`) : "") : k.outOfStock].filter(Boolean).join(", ")} onClick={() => pick(axis.name, item.value)}><span>{display(item.value)}</span></button>;
       })}</div>
     </div>;
   })}</div>;
@@ -295,7 +303,7 @@ export function GlobalLinkOrder() {
  * `inSheet`: inside the catalog's bottom sheet or side panel (the total bar sticks to the sheet, not the window).
  */
 export function ProductOrder({ mode = "link", product, inSheet = false, chosenVariant }: { mode?: "link" | "catalog"; product?: MerchantFind; inSheet?: boolean; chosenVariant?: string } = {}) {
-  const { ready, status, error: accountError, user, refresh, pricing, state, act, lastActionError, catalogProducts, loadCatalog } = useMarket();
+  const { ready, status, error: accountError, user, refresh, pricing, state, act, lastActionError, catalogProducts, loadCatalog, telegramBot } = useMarket();
   // Delivery is chosen only in the cart; estimates follow its current speed.
   const [previewSpeed, setPreviewSpeed] = useState<"express" | "standard">(defaultDeliverySpeed);
   // The heart beside a catalog item's name: the same favourites as in the catalog.
@@ -307,10 +315,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     return () => { active = false; };
   }, [ready, cartSpeed]);
   const lang=state.communication.language;
-  const freeFrom=`$${pricing.storeShippingFreeFromUsd??50}`;
+  const supportHref=telegramHelpUrl(telegramBot,lang);
+  const freeFrom=`$${pricing.storeShippingFreeFromUsd??tariff.storeShippingFreeFromUsd}`;
   // The store-delivery hold from the tariff constant, never typed into the copy.
-  const holdText=`$${unknownStoreShippingUsd}`;
-  const c=lang==='ru'?{over:'ПОКУПКИ СО ВСЕГО МИРА',choose:'Выберите свой вариант',order:'Заказ по ссылке',checkPrice:'Проверьте размер и цену перед добавлением.',paste:'Вставьте ссылку — Atlas заполнит доступные данные.',loading:'Загружаем цену и варианты из магазина…',selected:'Товар уже выбран. Проверьте вариант и добавьте его в корзину.',edit:'Изменить ссылку',linkStep:'Ссылка на товар',stores:'eBay, Zara, Mango, Amazon и другие магазины.',storePage:'Страница магазина',get:'Получаем данные…',load:'Загрузить товар',directory:'Магазины для заказа по ссылке',storeHint:'Выбирайте региональную витрину по ссылке. Atlas считает итог с доставкой.',search:'Магазин или категория',enhanced:'цена + варианты',otherMatches:'Другие совпадения',allStores:'Все остальные магазины',notFound:'Этого магазина нет в списке. Отправьте его оператору — он проверит магазин.',login:'Войдите в личный кабинет: автозагрузка защищена, а товар сохранится в вашей корзине.',original:'Открыть оригинал в магазине',loaded:'Что загрузилось и что нужно проверить',availability:'Проверьте наличие в магазине',availabilityHint:'Откройте страницу товара, проверьте выбранный размер или вариант и вернитесь с ответом.',openStore:'Открыть магазин',available:'Есть в наличии',unavailable:'Нет в наличии',openFirst:'Сначала откройте страницу магазина — после возврата кнопки ответа станут доступны.',thanks:'Спасибо. Можно проверить остальные данные и продолжить.',removed:'Товар не будет добавлен. Администратор получил сообщение для проверки.',dataStep:'Проверьте данные',name:'Название товара',namePlaceholder:'Название со страницы магазина',shipCountry:'Страна фактической отправки',countryLabel:'Страна отправки',currency:'Валюта магазина',otherCountry:'Укажите страну',price:'Цена товара',atlasShipping:'До склада Atlas',change:'изменить',useShipping:'Использовать доставку до склада Atlas',shippingNote:`Это доставка от магазина до склада Atlas. Если магазин её не указал, держим резерв ${holdText} отдельно от суммы к оплате — один на заказ из магазина и только при товарах из него на ${freeFrom} или меньше.`,category:'Категория',weight:'Вес товара с коробкой, кг',weightDetails:'Как уточняется вес доставки',forCalc:'для расчёта',variant:'Вариант товара',color:'Цвет',size:'Размер / модель',selectColor:'Выберите цвет',selectVariant:'Выберите вариант',selectSize:'Выберите размер',none:'Нет',photo:'Фото товара — автоматически или по ссылке',image:'Адрес изображения',verified:'Я проверил данные и выбранный вариант.',add:'В корзину',adding:'Добавляем в корзину…',gallery:'Фотографии магазина',uz:'Узбекистан',empty:'Ваш товар появится здесь',fresh:'Когда проверены данные',freshText:'Atlas автоматически сверяет цену, валюту и выбранный вариант с магазином.',declaration:'Черновик декларации',cost:'Состав стоимости',reserve:`${holdText} — резерв на доставку магазина, один на заказ из этого магазина; в сумму к оплате не входит. При товарах дороже ${freeFrom} резерва нет. Фактическую сумму менеджер подтвердит после оформления.`,subtotal:'Промежуточный итог',estimate:'Итого с доставкой',emptyQuote:'Вставьте ссылку или заполните цену и вес.'}:{over:isUzbek(lang)?uzText(lang, 'DUNYODAN XARIDLAR'):'SHOP THE WORLD',choose:isUzbek(lang)?uzText(lang, 'Variantni tanlang'):'Choose your option',order:isUzbek(lang)?uzText(lang, 'Havola orqali buyurtma'):'Order by link',checkPrice:isUzbek(lang)?uzText(lang, 'Qo‘shishdan oldin o‘lcham va narxni tekshiring.'):'Check the size and price before adding.',paste:isUzbek(lang)?uzText(lang, 'Havolani kiriting — Atlas ma’lumotlarni to‘ldiradi.'):'Paste a link — Atlas will fill in the details.',loading:isUzbek(lang)?uzText(lang, 'Do‘kondan narx va variantlar yuklanmoqda…'):'Loading price and options from the store…',selected:isUzbek(lang)?uzText(lang, 'Tovar tanlandi. Variantni tekshirib savatga qo‘shing.'):'The item is selected. Check the option and add it to your cart.',edit:isUzbek(lang)?uzText(lang, 'Havolani o‘zgartirish'):'Change link',linkStep:isUzbek(lang)?uzText(lang, 'Tovar havolasi'):'Item link',stores:isUzbek(lang)?uzText(lang, 'eBay, Zara, Mango, Amazon va boshqa do‘konlar.'):'eBay, Zara, Mango, Amazon and more.',storePage:isUzbek(lang)?uzText(lang, 'Do‘kon sahifasi'):'Store page',get:isUzbek(lang)?uzText(lang, 'Ma’lumot olinmoqda…'):'Getting product data…',load:isUzbek(lang)?uzText(lang, 'Tovarni yuklash'):'Load item',directory:isUzbek(lang)?uzText(lang, 'Havola orqali buyurtma do‘konlari'):'Stores for link orders',storeHint:isUzbek(lang)?uzText(lang, 'Havola orqali mintaqaviy vitrinani tanlang. Atlas yetkazish bilan hisoblaydi.'):'Choose a regional storefront. Atlas calculates the total with delivery.',search:isUzbek(lang)?uzText(lang, 'Do‘kon yoki kategoriya'):'Store or category',enhanced:isUzbek(lang)?uzText(lang, 'narx + variantlar'):'price + options',otherMatches:isUzbek(lang)?uzText(lang, 'Boshqa moslar'):'Other matches',allStores:isUzbek(lang)?uzText(lang, 'Boshqa barcha do‘konlar'):'All other stores',notFound:isUzbek(lang)?uzText(lang, 'Bu do‘kon ro‘yxatda yo‘q. Uni operatorga yuboring — u do‘konni tekshiradi.'):'This store is not on the list. Send it to an operator — they will review the store.',login:isUzbek(lang)?uzText(lang, 'Kabinetga kiring: avtomatik yuklash himoyalangan va tovar savatda saqlanadi.'):'Sign in: automatic import is protected and the item will be saved to your cart.',original:isUzbek(lang)?uzText(lang, 'Do‘kondagi asl sahifani ochish'):'Open original store page',loaded:isUzbek(lang)?uzText(lang, 'Nimalar yuklandi va nimani tekshirish kerak'):'What loaded and what to check',availability:isUzbek(lang)?uzText(lang, 'Do‘kondagi mavjudlikni tekshiring'):'Check availability in the store',availabilityHint:isUzbek(lang)?uzText(lang, 'Tovar sahifasini oching, tanlangan o‘lcham yoki variantni tekshiring va javob bilan qayting.'):'Open the item page, check the selected size or option, and return with your answer.',openStore:isUzbek(lang)?uzText(lang, 'Do‘konni ochish'):'Open store',available:isUzbek(lang)?uzText(lang, 'Mavjud'):'In stock',unavailable:isUzbek(lang)?uzText(lang, 'Mavjud emas'):'Out of stock',openFirst:isUzbek(lang)?uzText(lang, 'Avval do‘kon sahifasini oching — qaytgach javob tugmalari yoqiladi.'):'Open the store page first; the answer buttons will unlock when you return.',thanks:isUzbek(lang)?uzText(lang, 'Rahmat. Qolgan ma’lumotlarni tekshirib davom eting.'):'Thanks. Check the remaining details to continue.',removed:isUzbek(lang)?uzText(lang, 'Tovar qo‘shilmaydi. Administrator tekshiradi.'):'The item will not be added. An administrator will review it.',dataStep:isUzbek(lang)?uzText(lang, 'Ma’lumotlarni tekshiring'):'Check the details',name:isUzbek(lang)?uzText(lang, 'Tovar nomi'):'Item name',namePlaceholder:isUzbek(lang)?uzText(lang, 'Do‘kon sahifasidagi nom'):'Name from the store page',shipCountry:isUzbek(lang)?uzText(lang, 'Haqiqiy jo‘natish mamlakati'):'Actual dispatch country',countryLabel:isUzbek(lang)?uzText(lang, 'Jo‘natish mamlakati'):'Dispatch country',currency:isUzbek(lang)?uzText(lang, 'Do‘kon valyutasi'):'Store currency',otherCountry:isUzbek(lang)?uzText(lang, 'Mamlakatni kiriting'):'Enter country',price:isUzbek(lang)?uzText(lang, 'Tovar narxi'):'Item price',atlasShipping:isUzbek(lang)?uzText(lang, 'Atlas omborigacha'):'To Atlas warehouse',change:isUzbek(lang)?uzText(lang, 'o‘zgartirish'):'edit',useShipping:isUzbek(lang)?uzText(lang, 'Atlas omborigacha yetkazishni ishlatish'):'Use delivery to Atlas warehouse',shippingNote:isUzbek(lang)?uzText(lang, `Bu do‘kondan Atlas omborigacha yetkazish. Do‘kon uni ko‘rsatmagan bo‘lsa, ${holdText} zaxirani to‘lov summasidan alohida ushlab turamiz — do‘kondan bitta buyurtmaga bir marta va faqat tovarlar ${freeFrom} yoki undan kam bo‘lsa.`):`This is store-to-Atlas delivery. If the store does not state it, we hold a ${holdText} reserve apart from the amount to pay — once per store order, and only when items from that store total ${freeFrom} or less.`,category:isUzbek(lang)?uzText(lang, 'Kategoriya'):'Category',weight:isUzbek(lang)?uzText(lang, 'Qutidagi og‘irlik, kg'):'Boxed weight, kg',weightDetails:isUzbek(lang)?uzText(lang, 'Yetkazish og‘irligi qanday aniqlanadi'):'How delivery weight is refined',forCalc:isUzbek(lang)?uzText(lang, 'hisoblash uchun'):'for calculation',variant:isUzbek(lang)?uzText(lang, 'Tovar varianti'):'Item option',color:isUzbek(lang)?uzText(lang, 'Rang'):'Color',size:isUzbek(lang)?uzText(lang, 'O‘lcham / model'):'Size / model',selectColor:isUzbek(lang)?uzText(lang, 'Rangni tanlang'):'Choose a color',selectVariant:isUzbek(lang)?uzText(lang, 'Variantni tanlang'):'Choose an option',selectSize:isUzbek(lang)?uzText(lang, 'O‘lchamni tanlang'):'Choose a size',none:isUzbek(lang)?uzText(lang, 'Yo‘q'):'Unavailable',photo:isUzbek(lang)?uzText(lang, 'Tovar surati — avtomatik yoki havola orqali'):'Product photo — automatic or by link',image:isUzbek(lang)?uzText(lang, 'Rasm manzili'):'Image URL',verified:isUzbek(lang)?uzText(lang, 'Ma’lumot va variantni tekshirdim.'):'I checked the details and selected option.',add:isUzbek(lang)?uzText(lang, 'Savatga'):'Add to cart',adding:isUzbek(lang)?uzText(lang, 'Savatga qo‘shilmoqda…'):'Adding to cart…',gallery:isUzbek(lang)?uzText(lang, 'Do‘kon rasmlari'):'Store photos',uz:isUzbek(lang)?uzText(lang, 'O‘zbekiston'):'Uzbekistan',empty:isUzbek(lang)?uzText(lang, 'Tovaringiz shu yerda paydo bo‘ladi'):'Your item will appear here',fresh:isUzbek(lang)?uzText(lang, 'Ma’lumot qachon tekshirildi'):'When the data was checked',freshText:isUzbek(lang)?uzText(lang, 'Atlas narx, valyuta va tanlangan variantni do‘kon bilan avtomatik solishtiradi.'):'Atlas automatically verifies the price, currency and selected option with the store.',declaration:isUzbek(lang)?uzText(lang, 'Deklaratsiya qoralamasi'):'Declaration draft',cost:isUzbek(lang)?uzText(lang, 'Narx tarkibi'):'Cost breakdown',reserve:isUzbek(lang)?uzText(lang, `${holdText} — do‘kon yetkazishi uchun zaxira, shu do‘kondan bitta buyurtmaga bir marta; to‘lov summasiga kirmaydi. Tovarlar ${freeFrom} dan qimmat bo‘lsa, zaxira yo‘q. Haqiqiy summani menejer rasmiylashtirilgach tasdiqlaydi.`):`${holdText} is the store-delivery reserve, once per order from this store, kept apart from the amount to pay. Over ${freeFrom} of items there is no reserve. A manager confirms the actual amount after checkout.`,subtotal:isUzbek(lang)?uzText(lang, 'Oraliq jami'):'Interim total',estimate:isUzbek(lang)?uzText(lang, 'Yetkazish bilan jami'):'Total with delivery',emptyQuote:isUzbek(lang)?uzText(lang, 'Havolani kiriting yoki narx va og‘irlikni to‘ldiring.'):'Paste a link or enter price and weight.'};
+  const holdText=`$${flatStoreShippingUsd}`;
+  const c=lang==='ru'?{over:'ПОКУПКИ СО ВСЕГО МИРА',choose:'Выберите свой вариант',order:'Заказ по ссылке',checkPrice:'Проверьте размер и цену перед добавлением.',paste:'Вставьте ссылку — Atlas заполнит доступные данные.',loading:'Загружаем цену и варианты из магазина…',selected:'Товар уже выбран. Проверьте вариант и добавьте его в корзину.',edit:'Изменить ссылку',linkStep:'Ссылка на товар',stores:'eBay, Zara, Mango, Amazon и другие магазины.',storePage:'Страница магазина',get:'Получаем данные…',load:'Загрузить товар',directory:'Магазины для заказа по ссылке',storeHint:'Выбирайте региональную витрину по ссылке. Atlas считает итог с доставкой.',search:'Магазин или категория',enhanced:'цена + варианты',otherMatches:'Другие совпадения',allStores:'Все остальные магазины',notFound:'Этого магазина нет в списке. Отправьте его оператору — он проверит магазин.',login:'Войдите в личный кабинет: автозагрузка защищена, а товар сохранится в вашей корзине.',original:'Открыть оригинал в магазине',loaded:'Что загрузилось и что нужно проверить',availability:'Проверьте наличие в магазине',availabilityHint:'Откройте страницу товара, проверьте выбранный размер или вариант и вернитесь с ответом.',openStore:'Открыть магазин',available:'Есть в наличии',unavailable:'Нет в наличии',openFirst:'Сначала откройте страницу магазина — после возврата кнопки ответа станут доступны.',thanks:'Спасибо. Можно проверить остальные данные и продолжить.',removed:'Товар не будет добавлен. Администратор получил сообщение для проверки.',dataStep:'Проверьте данные',name:'Название товара',namePlaceholder:'Название со страницы магазина',shipCountry:'Страна фактической отправки',countryLabel:'Страна отправки',currency:'Валюта магазина',otherCountry:'Укажите страну',price:'Цена товара',atlasShipping:'До склада Atlas',change:'изменить',useShipping:'Использовать доставку до склада Atlas',shippingNote:`Это доставка от магазина до склада Atlas. Если магазин её не указал, держим резерв ${holdText} отдельно от суммы к оплате — один на заказ из магазина и только при товарах из него дешевле ${freeFrom}.`,category:'Категория',weight:'Вес товара с коробкой, кг',weightDetails:'Как уточняется вес доставки',forCalc:'для расчёта',variant:'Вариант товара',color:'Цвет',size:'Размер / модель',selectColor:'Выберите цвет',selectVariant:'Выберите вариант',selectSize:'Выберите размер',none:'Нет',photo:'Фото товара — автоматически или по ссылке',image:'Адрес изображения',verified:'Я проверил данные и выбранный вариант.',add:'В корзину',adding:'Добавляем в корзину…',gallery:'Фотографии магазина',uz:'Узбекистан',empty:'Ваш товар появится здесь',fresh:'Когда проверены данные',freshText:'Atlas автоматически сверяет цену, валюту и выбранный вариант с магазином.',declaration:'Черновик декларации',cost:'Состав стоимости',reserve:`${holdText} — резерв на доставку магазина, один на заказ из этого магазина; в сумму к оплате не входит. При товарах от ${freeFrom} резерва нет. Фактическую сумму менеджер подтвердит после оформления.`,subtotal:'Промежуточный итог',estimate:'Итого с доставкой',emptyQuote:'Вставьте ссылку или заполните цену и вес.'}:{over:isUzbek(lang)?uzText(lang, 'DUNYODAN XARIDLAR'):'SHOP THE WORLD',choose:isUzbek(lang)?uzText(lang, 'Variantni tanlang'):'Choose your option',order:isUzbek(lang)?uzText(lang, 'Havola orqali buyurtma'):'Order by link',checkPrice:isUzbek(lang)?uzText(lang, 'Qo‘shishdan oldin o‘lcham va narxni tekshiring.'):'Check the size and price before adding.',paste:isUzbek(lang)?uzText(lang, 'Havolani kiriting — Atlas ma’lumotlarni to‘ldiradi.'):'Paste a link — Atlas will fill in the details.',loading:isUzbek(lang)?uzText(lang, 'Do‘kondan narx va variantlar yuklanmoqda…'):'Loading price and options from the store…',selected:isUzbek(lang)?uzText(lang, 'Tovar tanlandi. Variantni tekshirib savatga qo‘shing.'):'The item is selected. Check the option and add it to your cart.',edit:isUzbek(lang)?uzText(lang, 'Havolani o‘zgartirish'):'Change link',linkStep:isUzbek(lang)?uzText(lang, 'Tovar havolasi'):'Item link',stores:isUzbek(lang)?uzText(lang, 'eBay, Zara, Mango, Amazon va boshqa do‘konlar.'):'eBay, Zara, Mango, Amazon and more.',storePage:isUzbek(lang)?uzText(lang, 'Do‘kon sahifasi'):'Store page',get:isUzbek(lang)?uzText(lang, 'Ma’lumot olinmoqda…'):'Getting product data…',load:isUzbek(lang)?uzText(lang, 'Tovarni yuklash'):'Load item',directory:isUzbek(lang)?uzText(lang, 'Havola orqali buyurtma do‘konlari'):'Stores for link orders',storeHint:isUzbek(lang)?uzText(lang, 'Havola orqali mintaqaviy vitrinani tanlang. Atlas yetkazish bilan hisoblaydi.'):'Choose a regional storefront. Atlas calculates the total with delivery.',search:isUzbek(lang)?uzText(lang, 'Do‘kon yoki kategoriya'):'Store or category',enhanced:isUzbek(lang)?uzText(lang, 'narx + variantlar'):'price + options',otherMatches:isUzbek(lang)?uzText(lang, 'Boshqa moslar'):'Other matches',allStores:isUzbek(lang)?uzText(lang, 'Boshqa barcha do‘konlar'):'All other stores',notFound:isUzbek(lang)?uzText(lang, 'Bu do‘kon ro‘yxatda yo‘q. Uni operatorga yuboring — u do‘konni tekshiradi.'):'This store is not on the list. Send it to an operator — they will review the store.',login:isUzbek(lang)?uzText(lang, 'Kabinetga kiring: avtomatik yuklash himoyalangan va tovar savatda saqlanadi.'):'Sign in: automatic import is protected and the item will be saved to your cart.',original:isUzbek(lang)?uzText(lang, 'Do‘kondagi asl sahifani ochish'):'Open original store page',loaded:isUzbek(lang)?uzText(lang, 'Nimalar yuklandi va nimani tekshirish kerak'):'What loaded and what to check',availability:isUzbek(lang)?uzText(lang, 'Do‘kondagi mavjudlikni tekshiring'):'Check availability in the store',availabilityHint:isUzbek(lang)?uzText(lang, 'Tovar sahifasini oching, tanlangan o‘lcham yoki variantni tekshiring va javob bilan qayting.'):'Open the item page, check the selected size or option, and return with your answer.',openStore:isUzbek(lang)?uzText(lang, 'Do‘konni ochish'):'Open store',available:isUzbek(lang)?uzText(lang, 'Mavjud'):'In stock',unavailable:isUzbek(lang)?uzText(lang, 'Mavjud emas'):'Out of stock',openFirst:isUzbek(lang)?uzText(lang, 'Avval do‘kon sahifasini oching — qaytgach javob tugmalari yoqiladi.'):'Open the store page first; the answer buttons will unlock when you return.',thanks:isUzbek(lang)?uzText(lang, 'Rahmat. Qolgan ma’lumotlarni tekshirib davom eting.'):'Thanks. Check the remaining details to continue.',removed:isUzbek(lang)?uzText(lang, 'Tovar qo‘shilmaydi. Administrator tekshiradi.'):'The item will not be added. An administrator will review it.',dataStep:isUzbek(lang)?uzText(lang, 'Ma’lumotlarni tekshiring'):'Check the details',name:isUzbek(lang)?uzText(lang, 'Tovar nomi'):'Item name',namePlaceholder:isUzbek(lang)?uzText(lang, 'Do‘kon sahifasidagi nom'):'Name from the store page',shipCountry:isUzbek(lang)?uzText(lang, 'Haqiqiy jo‘natish mamlakati'):'Actual dispatch country',countryLabel:isUzbek(lang)?uzText(lang, 'Jo‘natish mamlakati'):'Dispatch country',currency:isUzbek(lang)?uzText(lang, 'Do‘kon valyutasi'):'Store currency',otherCountry:isUzbek(lang)?uzText(lang, 'Mamlakatni kiriting'):'Enter country',price:isUzbek(lang)?uzText(lang, 'Tovar narxi'):'Item price',atlasShipping:isUzbek(lang)?uzText(lang, 'Atlas omborigacha'):'To Atlas warehouse',change:isUzbek(lang)?uzText(lang, 'o‘zgartirish'):'edit',useShipping:isUzbek(lang)?uzText(lang, 'Atlas omborigacha yetkazishni ishlatish'):'Use delivery to Atlas warehouse',shippingNote:isUzbek(lang)?uzText(lang, `Bu do‘kondan Atlas omborigacha yetkazish. Do‘kon uni ko‘rsatmagan bo‘lsa, ${holdText} zaxirani to‘lov summasidan alohida ushlab turamiz — do‘kondan bitta buyurtmaga bir marta va faqat tovarlar ${freeFrom} dan kam bo‘lsa.`):`This is store-to-Atlas delivery. If the store does not state it, we hold a ${holdText} reserve apart from the amount to pay — once per store order, and only when items from that store cost less than ${freeFrom}.`,category:isUzbek(lang)?uzText(lang, 'Kategoriya'):'Category',weight:isUzbek(lang)?uzText(lang, 'Qutidagi og‘irlik, kg'):'Boxed weight, kg',weightDetails:isUzbek(lang)?uzText(lang, 'Yetkazish og‘irligi qanday aniqlanadi'):'How delivery weight is refined',forCalc:isUzbek(lang)?uzText(lang, 'hisoblash uchun'):'for calculation',variant:isUzbek(lang)?uzText(lang, 'Tovar varianti'):'Item option',color:isUzbek(lang)?uzText(lang, 'Rang'):'Color',size:isUzbek(lang)?uzText(lang, 'O‘lcham / model'):'Size / model',selectColor:isUzbek(lang)?uzText(lang, 'Rangni tanlang'):'Choose a color',selectVariant:isUzbek(lang)?uzText(lang, 'Variantni tanlang'):'Choose an option',selectSize:isUzbek(lang)?uzText(lang, 'O‘lchamni tanlang'):'Choose a size',none:isUzbek(lang)?uzText(lang, 'Yo‘q'):'Unavailable',photo:isUzbek(lang)?uzText(lang, 'Tovar surati — avtomatik yoki havola orqali'):'Product photo — automatic or by link',image:isUzbek(lang)?uzText(lang, 'Rasm manzili'):'Image URL',verified:isUzbek(lang)?uzText(lang, 'Ma’lumot va variantni tekshirdim.'):'I checked the details and selected option.',add:isUzbek(lang)?uzText(lang, 'Savatga'):'Add to cart',adding:isUzbek(lang)?uzText(lang, 'Savatga qo‘shilmoqda…'):'Adding to cart…',gallery:isUzbek(lang)?uzText(lang, 'Do‘kon rasmlari'):'Store photos',uz:isUzbek(lang)?uzText(lang, 'O‘zbekiston'):'Uzbekistan',empty:isUzbek(lang)?uzText(lang, 'Tovaringiz shu yerda paydo bo‘ladi'):'Your item will appear here',fresh:isUzbek(lang)?uzText(lang, 'Ma’lumot qachon tekshirildi'):'When the data was checked',freshText:isUzbek(lang)?uzText(lang, 'Atlas narx, valyuta va tanlangan variantni do‘kon bilan avtomatik solishtiradi.'):'Atlas automatically verifies the price, currency and selected option with the store.',declaration:isUzbek(lang)?uzText(lang, 'Deklaratsiya qoralamasi'):'Declaration draft',cost:isUzbek(lang)?uzText(lang, 'Narx tarkibi'):'Cost breakdown',reserve:isUzbek(lang)?uzText(lang, `${holdText} — do‘kon yetkazishi uchun zaxira, shu do‘kondan bitta buyurtmaga bir marta; to‘lov summasiga kirmaydi. Tovarlar ${freeFrom} yoki undan qimmat bo‘lsa, zaxira yo‘q. Haqiqiy summani menejer rasmiylashtirilgach tasdiqlaydi.`):`${holdText} is the store-delivery reserve, once per order from this store, kept apart from the amount to pay. From ${freeFrom} of items there is no reserve. A manager confirms the actual amount after checkout.`,subtotal:isUzbek(lang)?uzText(lang, 'Oraliq jami'):'Interim total',estimate:isUzbek(lang)?uzText(lang, 'Yetkazish bilan jami'):'Total with delivery',emptyQuote:isUzbek(lang)?uzText(lang, 'Havolani kiriting yoki narx va og‘irlikni to‘ldiring.'):'Paste a link or enter price and weight.'};
   const tx=(ru:string,uz:string,en:string)=>lang==='ru'?ru:isUzbek(lang)?uzText(lang, uz):en;
   const lc = linkOrderCopy[lang];
   const checkedText=tx('Atlas уже проверил цену и валюту в магазине.','Atlas narx va valyutani do‘konda tekshirib bo‘ldi.','Atlas has already checked the price and currency with the store.');
@@ -324,6 +333,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const catalogMode = mode === "catalog" && Boolean(product?.sourceUrl);
   const requestedUrl = catalogMode ? product!.sourceUrl! : searchParams.get("url") ?? "";
   const catalogId = catalogMode ? product!.id : searchParams.get("catalog") ?? "";
+  const autoLoadKey = `${catalogId}:${requestedUrl}`;
+  const catalogContextKey = !catalogMode && catalogId && requestedUrl ? autoLoadKey : "";
   const isSourcedFlow = Boolean(requestedUrl);
   // A community deal in the catalog keeps its deal options, as its old order link (findOrderUrl) did.
   const dealSeed = catalogMode
@@ -332,7 +343,10 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const dealOptions: ProductVariant[] = dealSeed ? communityFallbackOptions(dealSeed).map(item => ({ ...item, available: true })) : [];
   const dealBoxedWeight = dealSeed ? Math.max(0.1, communityEstimatedWeight(dealSeed) - 0.5) : undefined;
   /** The catalog card behind a link: the card itself in catalog mode, else the one `?catalog=` names (lib/market/link-order-context.ts). */
-  const seedFor = (link = requestedUrl): MerchantFind | undefined => catalogMode ? (link === requestedUrl ? product : undefined) : catalogLinkSeed(catalogProducts, catalogId, requestedUrl, link);
+  // A `?catalog=` link uses its full card or falls back to the catalog summary when the detail request fails.
+  const [linkCatalog, setLinkCatalog] = useState<{ key: string; full: MerchantFind | null } | null>(null);
+  const linkCatalogFull = linkCatalog?.key === catalogContextKey ? linkCatalog.full : null;
+  const seedFor = (link = requestedUrl): MerchantFind | undefined => catalogMode ? (link === requestedUrl ? product : undefined) : catalogLinkSeed(linkCatalogFull?.id === catalogId ? [linkCatalogFull] : catalogProducts, catalogId, requestedUrl, link);
   const seed = seedFor();
   const seedPrice = catalogLinkPrice(seed);
   const seedOptions: ProductVariant[] = seed ? catalogOrderVariants(seed) : [];
@@ -362,7 +376,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     [amount, setAmount] = useState(chosenSeed?.price !== undefined ? String(chosenSeed.price) : seedPrice ? String(seedPrice.amount) : dealSeed ? String(dealSeed.price) : ""),
     // The store's own "before the discount" price from the import (Shopify), in the store currency.
     [importReference, setImportReference] = useState<number | undefined>(undefined),
-    [shipping, setShipping] = useState(String(seed?.sourceShippingUsd ?? 10)),
+    [shipping, setShipping] = useState(String(seed?.sourceShippingEstimated === false ? seed.sourceShippingUsd ?? 0 : storeShippingEstimateUsd(seed?.sourceShippingUsd))),
     [shippingCurrency, setShippingCurrency] = useState(seed?.sourceShippingCurrency ?? "USD"),
     [shippingEstimated, setShippingEstimated] = useState(seed?.sourceShippingEstimated ?? true),
     [weight, setWeight] = useState(fallbackBoxedWeight ? String(fallbackBoxedWeight) : ""),
@@ -445,6 +459,19 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const draftDecided = useRef<string | null>(null);
   // Only the latest request to the store fills the form: an older answer arriving late is dropped.
   const loadSeq = useRef(0);
+  const importController = useRef<AbortController | null>(null);
+  const optionController = useRef<AbortController | null>(null);
+  const replacementAttempt = useRef(0);
+  const resumeEditedLink = useRef("");
+  const cancelImport = useCallback(() => {
+    loadSeq.current += 1;
+    importController.current?.abort();
+    optionController.current?.abort();
+  }, []);
+  useLayoutEffect(() => () => {
+    replacementAttempt.current += 1;
+    cancelImport();
+  }, [autoLoadKey, cancelImport]);
   // Option pages asked for their price (Amazon ASINs), so each is loaded once per link.
   const optionLoads = useRef(new Set<string>());
   const [optionPricing, setOptionPricing] = useState<string[]>([]);
@@ -466,14 +493,12 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     focusLinkField.current = false;
     document.getElementById("source-url")?.focus();
   }, [showSourceForm]);
-  const autoLoadKey=`${catalogId}:${requestedUrl}`;
   // A catalog card shown from its stored data has nothing to wait for (seedReady).
   const [autoLoadStarted,setAutoLoadStarted]=useState(()=>seedReady?autoLoadKey:"");
   // From the first frame until the store answers the page keeps its shape: the product stays, the rest waits in placeholders.
   const checking=busy||(Boolean(requestedUrl)&&autoLoadStarted!==autoLoadKey);
   // A store link already copied lights up "Вставить" and is fetched in the background (app/use-clipboard-link.ts).
   const clip = useClipboardLink(requestedUrl, !catalogMode);
-  const [catalogContextLoaded,setCatalogContextLoaded]=useState<string|null>(()=>catalogId&&!catalogMode?null:catalogId);
   // Drafts are kept per page address (link, catalog card or deal) on this device: lib/market/link-order-draft.ts.
   const dealId=dealSeed?.id??"";
   const draftKey=draftKeyFor({pageUrl:requestedUrl,catalogId,dealId});
@@ -486,12 +511,21 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // customer tried to add it (or an earlier try left one), so /order-by-link never brings back a card only browsed.
   const [addTriedFor,setAddTriedFor]=useState("");
 
-  useEffect(()=>{
-    let active=true;
-    // A catalog card brings its own data; the catalog list is still loaded for the rest of the site.
-    void loadCatalog().finally(()=>{if(active&&catalogId&&!catalogMode)setCatalogContextLoaded(catalogId)});
-    return()=>{active=false};
-  },[catalogId,catalogMode,loadCatalog]);
+  useEffect(() => {
+    if (!catalogContextKey) return;
+    let active = true;
+    async function loadContext() {
+      let full: MerchantFind | null = null;
+      try { full = await loadCatalogProduct(catalogId); }
+      catch {
+        // A list already loaded by the provider is reused. Only a failed detail request may need the list.
+        if (active) await loadCatalog();
+      }
+      if (active) setLinkCatalog({ key: catalogContextKey, full });
+    }
+    void loadContext();
+    return () => { active = false; };
+  }, [catalogContextKey, catalogId, loadCatalog]);
 
   // Opening the page without a link brings back the unfinished draft the customer was last working on, at its own address
   // (so back, forward and reload keep it), and says so. A link the customer started typing, or "Next item", clears that
@@ -577,6 +611,15 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const catalogCountryLocked=catalogProductFlow && Boolean(dealSeed || (currentCatalogSeed?.country && countries.includes(canonicalCountry(currentCatalogSeed.country)) && canonicalCountry(currentCatalogSeed.country)!=='Другая страна'));
   const variantsForColor = useMemo(() => selectedColor ? variants.filter(item => item.color === selectedColor) : variantColors.length===1 ? variants.filter(item => item.color === variantColors[0]) : variantColors.length ? [] : variants, [variants,selectedColor,variantColors]);
   const complexVariants=variantsForColor.some(v=>(v.options??[]).some(o=>!/colou?r|shade/i.test(o.name)&&o.name!==v.sizeLabel&&!(o.value===v.size&&/size/i.test(o.name))&&!(v.sizeAlternates??[]).some(a=>a.value===o.value)&&new Set(variantsForColor.flatMap(option=>(option.options??[]).filter(axis=>axis.name===o.name).map(axis=>axis.value))).size>1))||new Set(variantsForColor.map(v=>`${v.color??''}|${v.size??''}`)).size<variantsForColor.length;
+  const graphicsGroups = variants.some(item => item.color && item.options?.some(option => option.name === 'Graphics' && option.value === item.color));
+  const orderableConfigurations = graphicsGroups ? variantsForColor.filter(isOrderableVariant) : [];
+  const configDetails = graphicsGroups ? ['Processor', 'RAM', 'Screen'].flatMap(axis => {
+    const values = new Set(orderableConfigurations.map(item => item.options?.find(option => option.name === axis)?.value));
+    const value = [...values][0];
+    return values.size === 1 && value ? [{axis, value: axis === 'Processor' ? displayProcessorName(value) : value}] : [];
+  }) : [];
+  const configSpecs = configDetails.length > 0 && <dl className="lo-config-details">{configDetails.map(({axis,value}) =>
+    <div key={axis}><dt>{tx(...axisLabel(axis))}</dt><dd>{value}</dd></div>)}</dl>;
   // Sold-out sizes stay in the grid, struck out (one standard with the axis picker, 2 November 2026); a long run of sizes
   // leaves them out instead of a wall of struck chips.
   const variantSizes = useMemo(() => {
@@ -621,7 +664,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   function applyVariantChoice(item:ProductVariant|undefined,knownCurrency=true){
     if(!item){setVariant("");setSelectedSize("");return}
     setVariant(item.label);setSelectedColor(item.color??"");setSelectedSize(item.size??"");
-    if(item.price!==undefined&&knownCurrency)setAmount(String(item.price));else if(storeBasePrice!==undefined)setAmount(String(storeBasePrice));else if(variants.some(value=>value.price!==undefined))setAmount("");
+    if(item.price!==undefined&&knownCurrency)setAmount(String(item.price));else if(priceLoadable(item))setAmount("");else if(storeBasePrice!==undefined)setAmount(String(storeBasePrice));else if(variants.some(value=>value.price!==undefined))setAmount("");
     const ownGallery=variantGallery(item,colorwayImages,source);
     if(ownGallery.length){setImages(ownGallery);setImage(ownGallery[0]);}
   }
@@ -656,40 +699,53 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // The option being looked at (or already chosen) has no price on this page but has its own store page: load it,
   // and take its price, stock and sizes into the options on screen. One page at a time, each once per link.
   useEffect(()=>{
-    if(!source||optionPricing.length)return;
+    if(!source||checking||optionPricing.length)return;
     const browsed=variants.find(item=>item.label===variant)??(selectedColor&&selectedSize?variants.find(item=>item.color===selectedColor&&item.size===selectedSize):undefined);
     const ofColor=selectedColor?variants.filter(item=>item.color===selectedColor):[];
     const target=[browsed,...Object.keys(picked).map(label=>variants.find(item=>item.label===label)),!ofColor.some(item=>item.price!==undefined)?ofColor[0]:undefined]
       .find(item=>priceLoadable(item,source)&&!optionLoads.current.has(item!.sourceUrl!));
     if(!target?.sourceUrl)return;
     const url=target.sourceUrl,seq=loadSeq.current;
+    const checkedAsin=/^https:\/\/www\.amazon\.com\/dp\/([A-Z0-9]{10})(?:[/?#]|$)/.exec(url)?.[1];
+    const controller=new AbortController();
+    optionController.current=controller;
     optionLoads.current.add(url);setOptionPricing([url]);
     void (async()=>{
       try{
-        const response=await requestImport({url},{isCancelled:()=>seq!==loadSeq.current,maxWaitMs:30_000});
+        const response=await requestImport({url},{signal:controller.signal,maxWaitMs:30_000});
+        if(seq!==loadSeq.current)return;
         const data=response.ok?await response.json() as {currency?:string;variants?:ProductVariant[]}:undefined;
         if(seq!==loadSeq.current)return;
-        if(data&&Array.isArray(data.variants)&&(!data.currency||data.currency===currency))setVariants(current=>mergeLoadedVariants(current,data.variants!));
+        if(data&&Array.isArray(data.variants)&&(!data.currency||data.currency===currency))setVariants(current=>mergeLoadedVariants(current,data.variants!,{checkedId:checkedAsin}));
       }catch{/* The option stays without a price: the add button says so. */}
-      finally{if(seq===loadSeq.current)setOptionPricing([]);}
+      finally{
+        if(optionController.current===controller)optionController.current=null;
+        if(seq===loadSeq.current)setOptionPricing([]);
+      }
     })();
-  },[source,variants,variant,selectedColor,selectedSize,picked,optionPricing.length,currency]);
+  },[source,checking,variants,variant,selectedColor,selectedSize,picked,optionPricing.length,currency]);
   function selectColorway(color:string){
     setFormIssue("");
     const choices=variants.filter(item=>item.color===color);
-    const first=choices.find(item=>item.available)??choices[0];
+    const orderableChoices=choices.filter(isOrderableVariant);
+    const first=orderableChoices[0]??choices[0];
+    const single=orderableChoices.length===1&&!choices.some(item=>item.size)?orderableChoices[0]:undefined;
     // The chosen color tapped again picks its only option back (after "add to cart" or removing it from the list).
     if(color===selectedColor){
-      if(first&&!choices.some(item=>item.size)&&!picked[first.label]){applyVariantChoice(first);setPicked(current=>manyMode?{...current,[first.label]:1}:{[first.label]:1})}
+      if(single&&!picked[single.label]){applyVariantChoice(single);setPicked(current=>manyMode?{...current,[single.label]:1}:{[single.label]:1})}
       return;
     }
-    const gallery=colorwayImages.find(item=>item.color===color)?.images??[];
-    const nextImages=gallery.length?gallery:first?.image?[first.image]:[];
+    const nextImages=variantGallery(first,colorwayImages,source);
     setSelectedColor(color);setSelectedSize('');setVariant('');
     setImages(nextImages);
-    setImage(first?.image&&nextImages.includes(first.image)?first.image:nextImages[0]??'');
+    setImage(nextImages[0]??'');
+    setAdded(null);setGoneOptions([]);setChoiceNote("");
     if(choices.some(item=>item.price!==undefined||priceLoadable(item)))setAmount('');
-    if(!choices.some(item=>item.size)&&first){applyVariantChoice(first);setPicked(current=>manyMode?{...current,[first.label]:current[first.label]??1}:{[first.label]:current[first.label]??1})}
+    if(single)applyVariantChoice(single);
+    setPicked(current=>{
+      if(single)return manyMode?{...current,[single.label]:current[single.label]??1}:{[single.label]:1};
+      return manyMode?current:{};
+    });
   }
   /** What the customer has chosen now, to apply again after a reload. */
   function currentChoices():DraftChoices{
@@ -754,11 +810,9 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     // `applyChoices` reads the product just loaded; this runs once per finished load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[loadsDone]);
-  async function load(value = url) {
-    let link: string;
-    try {
-      link = validateSource(value);
-    } catch {
+  async function load(value = url, reuseRecent = false) {
+    const link = orderLinkIn(value);
+    if (!link) {
       setLinkError(invalidLinkText);
       setShowSourceForm(true);
       reapply.current=null;
@@ -771,12 +825,18 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     const linkFallbackOptions:ProductVariant[]=linkSeed?catalogOrderVariants(linkSeed):linkDealSeed?communityFallbackOptions(linkDealSeed).map(item=>({...item,available:true})):[];
     const linkSeedImages=linkSeed?dedupeSafeImages([linkSeed.image,...(linkSeed.sourceImages??[])],linkSeed.sourceUrl??link):linkDealSeed?.image?[linkDealSeed.image]:[];
     const linkBoxedWeight=catalogLinkWeight(linkSeed)??(linkDealSeed?Math.max(.1,communityEstimatedWeight(linkDealSeed)-.5):undefined);
-    const seq=++loadSeq.current;
+    cancelImport();
+    const seq=loadSeq.current;
+    const controller=new AbortController();
+    importController.current=controller;
+    const snapshot: {media?: NonNullable<Awaited<ReturnType<typeof readImportCachePreview>>>} = {};
     let freshSettled=false;
     setLinkError("");
     setUrl(link);
     setBusy(true);
     setSource(link);
+    optionLoads.current.clear();
+    setOptionPricing([]);
     setManualConfirmed(false);
 
     setSourceCheckStatus('checking');
@@ -787,7 +847,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     setAmount(linkSeedPrice ? String(linkSeedPrice.amount) : linkDealSeed ? String(linkDealSeed.price) : "");
     setImportReference(undefined);
     setCurrency(linkSeedPrice?.currency ?? "USD");
-    setShipping(String(linkSeed?.sourceShippingUsd ?? 10));
+    setShipping(String(linkSeed?.sourceShippingEstimated === false ? linkSeed.sourceShippingUsd ?? 0 : storeShippingEstimateUsd(linkSeed?.sourceShippingUsd)));
     setShippingCurrency("USD");
     setShippingEstimated(linkSeed?.sourceShippingEstimated ?? true);
     setImage(linkSeed?.image ?? linkDealSeed?.image ?? "");
@@ -811,25 +871,26 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     setFoundShipping(null);
     setImportProblem(null);
     if (!linkSeed && !linkDealSeed) {
-      void readImportCachePreview(link).then(preview => {
+      void readImportCachePreview(link, undefined, controller.signal).then(preview => {
         if (!preview || freshSettled || seq !== loadSeq.current) return;
         const previewImages=dedupeSafeImages(preview.images,link);
+        snapshot.media={...preview,images:previewImages};
         setName(preview.title ?? "");
         setBrand(preview.brand ?? "");
         setImage(previewImages[0] ?? "");
         setImages(previewImages);
       });
     }
+    let errorMessage=tx("Не удалось загрузить товар. Повторите попытку.", "Tovarni yuklab bo‘lmadi. Qayta urinib ko‘ring.", "Couldn’t load the item. Try again.");
     try {
-      // A product opened for ordering is checked against the merchant now;
-      // the short cache remains for batch imports and repeat browsing only.
+      // The first open may consume a just-finished check for this exact link. An explicit retry always checks again.
       // Walmart may answer "still collecting" (202): the page says so and asks again by itself.
-      const response = await requestImport({ url: link, fresh: true }, {
-        isCancelled: () => seq !== loadSeq.current,
+      const response = await requestImport({ url: link, fresh: true, ...(reuseRecent ? {reuseRecent: true} : {}) }, {
+        signal: controller.signal,
         onPending: (pending) => { if (seq === loadSeq.current && pending.message) setNote(pending.message); },
       });
       freshSettled=true;
-      if (response.status === 202) return;
+      if (seq !== loadSeq.current || response.status === 202) return;
       const data: Extracted & {
         error?: string;
         manualEntryAvailable?: boolean;
@@ -837,8 +898,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         manualStore?: boolean;
         /** The owner was told about this attempt (lib/market/import-monitor.ts); the form says so. */
         monitored?: boolean;
-        /** The link points at a missing product: the store's words are shown instead of the general note. */
-        errorKind?: 'link';
+        /** A missing listing or a known landing page that needs a different URL. */
+        errorKind?: 'link' | 'product-page-required';
         /** The store could not answer: the customer fills the form in and orders by hand, as for a store Atlas never reads. */
         orderByHand?: boolean;
         fetchedAt?: number;
@@ -846,7 +907,17 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         cached?: boolean;
       } = await response.json();
       if (seq !== loadSeq.current) return;
+      if (!response.ok && data.errorKind === 'product-page-required') {
+        setSource("");
+        setSourceCheckStatus("idle");
+        setNote("");
+        setLinkError(importProductPageRequired(lang));
+        setShowSourceForm(true);
+        reapply.current = null;
+        return;
+      }
       if (!response.ok && data.manualEntryAvailable) {
+        const media = data.errorKind === 'link' ? undefined : snapshot.media;
         const partialImages=dedupeSafeImages([data.image,...(data.images??[])].filter(Boolean) as string[],link);
         const allPartialGalleries=cleanColorwayGalleries(data.colorwayImages,data.sourceUrl??link);
         const partialGalleries=data.selectedVariantColor
@@ -855,10 +926,10 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         const partialCountry=canonicalCountry((linkIsCatalogFlow&&linkSeed?linkSeed.country??data.country??inferStorefrontCountry(link,data.currency):data.country??inferStorefrontCountry(link,data.currency))??"Другая страна");
         const partialCurrency=currencies.includes(data.currency??"")?data.currency!:currencyForCountry(partialCountry);
         setSource(data.sourceUrl??link);
-        setName(linkIsCatalogFlow&&linkSeed?linkSeed.name:data.title??linkSeed?.name??linkDealSeed?.title??"");
-        setBrand(data.brand??linkSeed?.brand??linkDealSeed?.store??new URL(link).hostname.replace(/^www\./,''));
-        setImage(partialImages[0]??linkSeed?.image??linkDealSeed?.image??"");
-        setImages(partialImages.length?partialImages:linkSeedImages);
+        setName(linkIsCatalogFlow&&linkSeed?linkSeed.name:data.title??linkSeed?.name??linkDealSeed?.title??media?.title??"");
+        setBrand(data.brand??linkSeed?.brand??linkDealSeed?.store??media?.brand??new URL(link).hostname.replace(/^www\./,''));
+        setImage(partialImages[0]??linkSeed?.image??linkDealSeed?.image??media?.images[0]??"");
+        setImages(partialImages.length?partialImages:(media?.images??linkSeedImages));
         setColorwayImages(partialGalleries);
         setImportReference(typeof data.referencePrice==='number'?data.referencePrice:undefined);
         if(data.price!==undefined&&currencies.includes(data.currency??"")){setAmount(String(data.price));setCurrency(data.currency!)}
@@ -871,7 +942,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         const partialVariants=variantsForSourceColor(receivedPartialVariants,data.selectedVariantColor,data.sourceUrl??link,data.variantScope);
         const partialSelected=partialVariants.find(item=>item.id&&(item.id===data.selectedVariantId||item.id===data.sku));
         setVariants(partialVariants.filter(isOrderableVariant));
-        setStoreSoldOut(optionStock(partialVariants)==='sold-out');
+        setStoreSoldOut(Boolean(data.variants?.length)&&optionStock(partialVariants)==='sold-out');
         setVariant(partialSelected?.label??(partialVariants.length===1?partialVariants[0].label:""));
         setPicked(partialVariants.length===1?{[partialVariants[0].label]:1}:{});
         const partialColor=selectedImportedColor(data,partialVariants,partialGalleries);
@@ -898,18 +969,23 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         setShowSourceForm(false);
         return;
       }
-      if (!response.ok)
-        throw Error(data.error ?? tx("Магазин не ответил. Повторите или заполните данные товара вручную.", "Do‘kon javob bermadi. Qayta urining yoki tovar ma’lumotlarini qo‘lda kiriting.", "The store didn’t respond. Try again or fill in the item details manually."));
+      if (!response.ok) {
+        errorMessage=typeof data.error==='string'?data.error:errorMessage;
+        if (data.errorKind === 'link') snapshot.media=undefined;
+        throw Error(errorMessage);
+      }
+      if (typeof data.sourceUrl !== 'string' || !orderLinkIn(data.sourceUrl) || !Array.isArray(data.warnings)) throw Error(errorMessage);
       setSource(data.sourceUrl);
-      setName(linkIsCatalogFlow&&linkSeed?linkSeed.name:data.title ?? linkSeed?.name ?? linkDealSeed?.title ?? "");
-      setBrand(data.brand ?? linkSeed?.brand ?? linkDealSeed?.store ?? new URL(data.sourceUrl).hostname);
-      setImage(data.image ?? linkSeed?.image ?? linkDealSeed?.image ?? "");
+      const loadedName=linkIsCatalogFlow&&linkSeed?linkSeed.name:data.title??linkSeed?.name??linkDealSeed?.title??"";
+      setName(loadedName||snapshot.media?.title||"");
+      setBrand(data.brand ?? linkSeed?.brand ?? linkDealSeed?.store ?? snapshot.media?.brand ?? new URL(data.sourceUrl).hostname);
       const importedImages=dedupeSafeImages([data.image,...(data.images??[])].filter(Boolean) as string[],data.sourceUrl);
-      setImages(importedImages.length?importedImages:linkSeedImages);
+      const displayImages=importedImages.length?importedImages:(snapshot.media?.images??linkSeedImages);
+      setImage(displayImages[0]??"");
+      setImages(displayImages);
       const allImportedColorwayGalleries=cleanColorwayGalleries(data.colorwayImages,data.sourceUrl);
       const importedColorwayGalleries=variantsForSourceColor(allImportedColorwayGalleries,data.selectedVariantColor,data.sourceUrl,data.variantScope);
       setColorwayImages(importedColorwayGalleries);
-      if(importedImages.length&&!data.image)setImage(importedImages[0]);
       const nextCategory = linkIsCatalogFlow&&linkSeed
         ? canonicalCategory(linkSeed.category)
         : canonicalCategory(data.category ?? linkSeed?.category ?? inferProductCategory(data.title ?? "", data.brand ?? ""));
@@ -929,14 +1005,14 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         : receivedVariants.length
           ? receivedVariants
           : linkFallbackOptions;
+      const hasFreshOptions = allImportedVariants === receivedVariants;
       const importedVariants = variantsForSourceColor(allImportedVariants,data.selectedVariantColor,data.sourceUrl,data.variantScope);
       const safeVariants = knownCurrency ? importedVariants : importedVariants.map(item => ({...item, price: undefined}));
       
       const selectableVariants=safeVariants.filter(isOrderableVariant).filter(item=>{const value=item.price??(data.variantScope==='group'?undefined:data.price);return typeof value==='number'&&Number.isFinite(value)&&value>0||knownCurrency&&priceLoadable(item,data.sourceUrl);});
-      optionLoads.current=new Set();setOptionPricing([]);
       setVariants(selectableVariants);
       // Every option the store lists at this link is sold out: said as such, not as a price still to come.
-      setStoreSoldOut(optionStock(safeVariants)==='sold-out');
+      setStoreSoldOut(hasFreshOptions&&optionStock(safeVariants)==='sold-out');
       const sourceParams = new URL(data.sourceUrl).searchParams;
       const selectedIds = [data.selectedVariantId, data.sku, sourceParams.get('variant'), sourceParams.get('var')].filter((value): value is string => Boolean(value));
       const selectedVariant = selectableVariants.find(item => item.id && selectedIds.includes(item.id))
@@ -980,12 +1056,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       setImportedAt(data.fetchedAt ?? Date.now());
       setSourceExpiresAt(data.expiresAt);
       const productPriceKnown=typeof data.price==='number'&&Number.isFinite(data.price)&&data.price>0;
-      const sourceHasPrice=knownCurrency&&Boolean(selectableVariants.length)&&(productPriceKnown||selectableVariants.some(v=>typeof v.price==='number'&&v.price>0));
+      const sourceHasPrice=hasFreshOptions&&knownCurrency&&Boolean(selectableVariants.length)&&(productPriceKnown||selectableVariants.some(v=>typeof v.price==='number'&&v.price>0));
       setSourceCheckStatus(sourceHasPrice?'verified':'failed');
       // What Atlas got from the store is locked on the page, the price and its currency always: each option costs its own
       // price or, without one, the product price, exactly as the server checks it (lib/importer/verify.ts).
       setBasePrice(sourceHasPrice&&productPriceKnown?data.price:undefined);
-      const loadedName=linkIsCatalogFlow&&linkSeed?linkSeed.name:data.title??linkSeed?.name??linkDealSeed?.title??"";
       setAtlasLocks(sourceHasPrice?{name:Boolean(loadedName.trim()),price:true,shipping:true,country:nextCountry!=="Другая страна",category:true,weight:true}:null);
       setShowSourceForm(false);
       // Shipping may depend on destination/session; require explicit confirmation even if found.
@@ -1032,17 +1107,19 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
           .filter(Boolean)
           .join(" "),
       );
-    } catch (e) {
+    } catch {
       freshSettled=true;
       if (seq !== loadSeq.current) return;
-      setNote((e as Error).message);
-      setName(linkSeed?.name??linkDealSeed?.title??"");
-      setBrand(linkSeed?.brand??linkDealSeed?.store??new URL(link).hostname.replace(/^www\./,''));
-      setImage(linkSeed?.image??linkDealSeed?.image??"");
-      setImages(linkSeedImages);
+      const media = snapshot.media;
+      setNote(errorMessage);
+      setSource(link);
+      setName(linkSeed?.name??linkDealSeed?.title??media?.title??"");
+      setBrand(linkSeed?.brand??linkDealSeed?.store??media?.brand??new URL(link).hostname.replace(/^www\./,''));
+      setImage(linkSeed?.image??linkDealSeed?.image??media?.images[0]??"");
+      setImages(media?.images??linkSeedImages);
       setAmount(linkSeedPrice?String(linkSeedPrice.amount):linkDealSeed?String(linkDealSeed.price):"");
       setCurrency(linkSeedPrice?.currency??"USD");
-      setShipping(String(linkSeed?.sourceShippingUsd??unknownStoreShippingUsd));setShippingCurrency("USD");setShippingEstimated(linkSeed?.sourceShippingEstimated??true);
+      setShipping(String(linkSeed?.sourceShippingEstimated === false ? linkSeed.sourceShippingUsd ?? 0 : storeShippingEstimateUsd(linkSeed?.sourceShippingUsd)));setShippingCurrency("USD");setShippingEstimated(linkSeed?.sourceShippingEstimated??true);
       setVariants(linkFallbackOptions);
       setColorwayImages([]);
       setVariant(linkFallbackOptions.length===1?linkFallbackOptions[0].label:"");
@@ -1054,58 +1131,84 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       setShowSourceForm(false);
     } finally {
       freshSettled=true;
+      if (importController.current === controller) importController.current=null;
+      controller.abort();
       if (seq === loadSeq.current) {
         setBusy(false);
         setLoadsDone(count=>count+1);
       }
     }
   }
+  function stopChecking() {
+    cancelImport();
+    setBusy(false);
+    setOptionPricing([]);
+  }
+  function changeLinkInput(value: string) {
+    replacementAttempt.current += 1;
+    resumeEditedLink.current = "";
+    stopChecking();
+    automaticallyLoaded.current = autoLoadKey;
+    setAutoLoadStarted(autoLoadKey);
+    forgetLastDraft(browserStorage());
+    setAdded(null); setResumedFrom(""); setFormIssue(""); setLinkError(""); setUrl(value); setSource("");
+    setSourceCheckStatus("idle"); setNote(""); setImportProblem(null); setShowSourceForm(true);
+  }
   /** A link typed in the form becomes the page address (?url=…), so back, forward and reload keep it; a new link starts clean. */
   function openLink(value = url) {
-    let link: string;
-    try { link = validateSource(value); }
-    catch { setLinkError(invalidLinkText); setShowSourceForm(true); return; }
+    replacementAttempt.current += 1;
+    const link = orderLinkIn(value);
+    if (!link) { setLinkError(invalidLinkText); setShowSourceForm(true); return; }
+    resumeEditedLink.current = "";
     setLinkError("");
+    setUrl(link);
     if (link === requestedUrl) { void load(link); return; }
+    stopChecking();
+    forgetLastDraft(browserStorage());
     removeDraft(browserStorage(), draftKeyFor({ pageUrl: link }));
-    setAdded(null); setResumedFrom("");
+    setAdded(null); setResumedFrom(""); setFormIssue(""); setSource("");
+    setName(""); setBrand(""); setImage(""); setImages([]); setColorwayImages([]);
+    setSourceCheckStatus("idle"); setNote(""); setImportProblem(null);
     // The address change loads it, even when the same link was open before "Next item".
     automaticallyLoaded.current = null;
     window.history.replaceState(window.history.state, "", draftAddress({ pageUrl: link }, window.location.search));
   }
   /** "Изменить ссылку": an empty field for the new link. The product stays below until another link is opened; Esc goes back. */
   function editLink() {
+    replacementAttempt.current += 1;
+    if (checking) {
+      resumeEditedLink.current = requestedUrl || source;
+      stopChecking();
+      automaticallyLoaded.current = autoLoadKey;
+      setAutoLoadStarted(autoLoadKey);
+      setSource(""); setSourceCheckStatus("idle"); setNote(""); setImportProblem(null);
+    }
     // Focused once the field is drawn: after the clipboard read a timer can fire before that.
     focusLinkField.current = true;
     setUrl(""); setLinkError(""); setShowSourceForm(true);
   }
   /** "Заменить ссылку": the link last copied replaces this one. The same link, no link or a refused clipboard open the empty field. */
   async function replaceLink() {
-    let text = "";
-    try { text = (await navigator.clipboard.readText()).trim(); } catch { /* denied or unsupported: paste by hand */ }
-    // A link shared from an app often comes with its title around it.
-    const found = extractSharedLink(text) || text;
-    let link = "";
-    try { link = found ? validateSource(found) : ""; } catch { link = ""; }
+    const attempt = ++replacementAttempt.current;
+    const address = window.location.href;
+    const link = orderLinkIn(await readClipboardAfterTap());
+    if (attempt !== replacementAttempt.current || window.location.href !== address) return;
     // The store may answer with its own address for the product, so the link that was opened counts as the same too.
-    let opened = "";
-    try { opened = requestedUrl ? validateSource(requestedUrl) : ""; } catch { opened = ""; }
+    const opened = orderLinkIn(requestedUrl);
     if (!link || link === source || link === opened) { editLink(); return; }
-    setUrl(link);
     openLink(link);
   }
   /** "Next item" and "Start with a new link": an empty link form at /order-by-link that does not bring this draft back. */
   function startNewLink() {
-    forgetLastDraft(browserStorage());
+    changeLinkInput("");
     automaticallyLoaded.current = null; setAutoLoadStarted("");
-    setAdded(null); setResumedFrom(""); setFormIssue(""); setLinkError(""); setUrl(""); setSource(""); setSourceCheckStatus("idle"); setShowSourceForm(true);
     window.history.replaceState(window.history.state, "", draftAddress({ pageUrl: "" }, window.location.search));
     window.setTimeout(() => document.getElementById("source-url")?.focus(), 0);
   }
   useEffect(() => {
     const loadKey=autoLoadKey;
     // After this page's saved draft was looked at: a fresh one is shown as it was, any other is reloaded with the choice.
-    if (!requestedUrl || (catalogId&&catalogContextLoaded!==catalogId) || draftDecidedFor !== draftKey || automaticallyLoaded.current === loadKey) return;
+    if (!requestedUrl || (catalogContextKey && linkCatalog?.key !== catalogContextKey) || draftDecidedFor !== draftKey || automaticallyLoaded.current === loadKey) return;
     setAutoLoadStarted(loadKey);
     // A catalog card shown from its stored data is not asked again on opening; an earlier choice from this device is
     // applied to its options at once (the effect above, on a finished "load").
@@ -1123,13 +1226,13 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     automaticallyLoaded.current = loadKey;
     setUrl(requestedUrl);
     setShowSourceForm(false);
-    void load(requestedUrl);
+    void load(requestedUrl, true);
     // `load` intentionally reads the current form state; this effect runs once per requested product.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestedUrl, catalogId, catalogContextLoaded, draftDecidedFor, draftKey, seedReady, datedCatalog]);
+  }, [requestedUrl, catalogContextKey, linkCatalog?.key, draftDecidedFor, draftKey, seedReady, datedCatalog]);
   // The options the customer chose, with quantities: from the option buttons, or the typed option.
   const picks: [string, number][] = variants.length
-    ? Object.entries(picked).filter(([label]) => variants.some(item => item.label === label))
+    ? Object.entries(picked).filter(([label]) => variants.some(item => item.label === label && isOrderableVariant(item)))
     : variant.trim() ? [[variant.trim(), manualQuantity]] : [];
   const pickedVariant = (label: string) => variants.find(item => item.label === label);
   // An option whose price is still to be loaded from its own page never borrows another option's price.
@@ -1151,12 +1254,6 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const previewItems = previewFor(picks);
   const previewSums = previewItems.length ? sumQuotes(previewItems.map(item => item.quote)) : null;
   const previewWeight = Math.round(previewItems.reduce((sum, item) => sum + item.quote.weight, 0) * 100) / 100;
-  const previewHold = storeShippingReserves(previewItems, pricing)[0];
-  const storeShippingState: "stated" | "free" | "hold" | "none" = !shippingEstimated ? (Number(shipping) > 0 ? "stated" : "none") : !previewItems.length ? "none" : previewHold?.reserveUsd ? "hold" : "free";
-  // Unknown store delivery is free by Atlas's rule once the items cost more than the threshold: a line, not a field.
-  // Decided by the amount, not by an empty or zero field, so clearing the field to type a new value keeps the field.
-  const shippingFree = shippingEstimated && Boolean(previewHold) && previewHold!.subtotalUsd > (pricing.storeShippingFreeFromUsd ?? 50);
-  // Sent with the item: what the customer typed, or the usual $10 hold when the rule made it free and nothing valid was typed.
   const shippingTyped = shipping !== "" && Number.isFinite(Number(shipping)) && Number(shipping) >= 0;
   const sendShipping = shippingTyped ? Number(shipping) : unknownStoreShippingUsd, sendShippingCurrency = shippingTyped ? shippingCurrency : "USD";
   const primaryProfile = state.deliveryProfiles.find(profile => profile.primary) ?? state.deliveryProfiles[0];
@@ -1172,7 +1269,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // "men"/"women" leave the shown title and join the brand line as a label (owner, 2 November 2026).
   const departmentText = (() => { const text = departmentLabel({ name, brand, facets: seed?.facets }, lang === "ru" || lang === "en" ? lang : "uz"); return lang === "oz" ? uzText(lang, text) : text; })();
   // Recased for display ("ADIDAS CRAZY LITE" → "Crazy Lite"); the stored name and the order keep the store's text.
-  const shownName = productTitle(name, brand);
+  const color = mode === "catalog" ? singleCatalogColorLabel(product?.facets, lang) : undefined;
+  const shownName = productTitle(name, brand, { color });
   const brandLine = [brandShown && brandShown !== storeName ? brandShown : "", storeName, departmentText].filter(Boolean).join(" · ");
   // The store plate before the brand line, as on the catalog card; the verified mark only for the brand's own store.
   const officialMark = sourceHost ? officialListing({ store: sourceHost, brand, sourceUrl: source || undefined, sourceVariants: variants.map((variant) => ({ ...variant, sellerId: variant.sellerId })) as Product["sourceVariants"] }, hostBrand) : undefined;
@@ -1212,6 +1310,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   }
   // A guest's "add to cart" is sent once after sign-in, when this product is on screen again (app/pending-cart-add.ts).
   const pendingAdd = usePendingCartAdd(!checking && !adding && Boolean(source) && draftDecidedFor === draftKey, (result: PendingCartAddResult) => {
+    if (result.pending.draftKey !== draftKey || !source) return;
     if (result.status === "added") {
       finishAdd(result.pending.lines, result.pending.units, lc.pending.added(result.pending.units) + (result.speedKept ? " " + lc.pending.speedKept : ""));
       return;
@@ -1303,13 +1402,13 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       target?.focus({ preventScroll: true });
     }, 0);
   }
-  // The delivery speed the total uses (the cart's, express by default) with its window in business days; the other speed
-  // is chosen in the cart. No price difference here: the cart compares the speeds (owner, 14 October 2026).
-  const speedRange = country === "Другая страна" ? null : daysRangeFor(pricing, [country], previewSpeed);
-  const speedFaster = previewSpeed === "standard" && country !== "Другая страна" ? fasterText(pricing, [country], lang) : "";
+  // The transit window uses the same speed as the quote. Unknown dispatch countries have no published window.
+  const hasDeliveryWindow = deliveryRegions.some(region => region.countries.includes(country));
+  const speedRange = hasDeliveryWindow && orderable && !nothingToChoose && !soldOutAtStore ? daysRangeFor(pricing, [country], previewSpeed) : null;
+  const speedFaster = previewSpeed === "standard" && hasDeliveryWindow ? fasterText(pricing, [country], lang) : "";
   const speedLine = <p className="lo-speed">
     <span className="lo-speed-label">{lc.speedLabel}</span>
-    <span className="lo-speed-chip">{deliverySpeedCopy[lang].names[previewSpeed]}{previewSpeed === "express" && <Star size={14} className="speed-option-star" aria-hidden="true" />}{/* The window in days is said once, in the trust row (TrustRow). */}</span>
+    <span className="lo-speed-chip">{deliverySpeedCopy[lang].names[previewSpeed]}{previewSpeed === "express" && <Star size={14} className="speed-option-star" aria-hidden="true" />}</span>
     <small>{previewSpeed === "express" ? lc.standardInCart : speedFaster ? `${speedFaster} — ${lc.expressInCart}` : tx("Скорость доставки выберете в корзине.", "Yetkazish tezligini savatda tanlaysiz.", "Choose delivery speed in your cart.")}</small>
   </p>;
   // The field the shown message under the add button is about; a newer message (or none) unmarks it.
@@ -1332,9 +1431,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const dataNote = dataMode === "manual" ? lc.locked.manualNote + (importProblem?.known && !importProblem.retry && sourceCheckStatus === "manual" ? " " + ownerKnows : "") : (dataMode === "atlas" ? lc.locked.note(checkedTime) : lc.locked.catalogNote) + (allLocked ? "" : " " + lc.locked.partNote);
   // The locked price is the chosen option's; with several options at different prices, each is shown in the list above.
   const lockedPriceText = displayPrices.length ? storePriceText : pickPrices.length > 1 ? lc.locked.byOption : pickPrices.length === 1 ? sourceFormat(pickPrices[0]) : Number(amount) > 0 ? storePriceText : storeBasePrice ? sourceFormat(storeBasePrice) : variants.some(item => item.price !== undefined) ? lc.locked.byOption : "—";
-  const lockedShippingText = shippingFree || (shippingEstimated && storeShippingState === "free") ? k.lines.free : !shippingEstimated ? typedMoney(shipping, shippingCurrency) : lc.locked.reserve(typedMoney(shipping, shippingCurrency));
   const weightText = String(weight).replace(".", lang === "en" ? "." : ",");
-  const dataSummary = [countryText, amount ? typedMoney(amount, currency) : "", validBoxedWeight(weight) !== undefined ? `${formatKg(validBoxedWeight(weight)!, lang)} ${lc.kg}` : "", shippingEstimated ? (storeShippingState === "free" ? lc.storeShipping(k.lines.free.toLowerCase()) : `${lc.shippingReserve} ${typedMoney(shipping, shippingCurrency)}`) : lc.storeShipping(typedMoney(shipping, shippingCurrency))].filter(Boolean).join(" · ");
+  const dataSummary = [countryText, amount ? typedMoney(amount, currency) : "", validBoxedWeight(weight) !== undefined ? `${formatKg(validBoxedWeight(weight)!, lang)} ${lc.kg}` : ""].filter(Boolean).join(" · ");
   // The colour buttons: in the option card, and on wide screens also beside the photo, where the card hides its own.
   const colourPhoto = (color: string) => colorwayImages.find(g => g.color === color)?.images[0] ?? variants.find(v => v.color === color && v.image)?.image;
   // One picture for every colour tells nothing: the buttons then show names only.
@@ -1359,7 +1457,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // Up to six colours with their own photos: tiles whose photo fills the tile, the name under it, filling the width.
   // More: the same tiles in one row that scrolls sideways, the chosen one kept in view. No photos: name chips.
   const colourMode = !colourPhotosDiffer ? "names" : variantColors.length > 6 ? "rail" : "tiles";
-  const colourHeading = ((colourMode === "rail" && colourPeek) || selectedColor) ? displayOptionValue(((colourMode === "rail" && colourPeek) || selectedColor) as string, "color") : c.selectColor;
+  const colourHeading = ((colourMode === "rail" && colourPeek) || selectedColor) ? displayOptionValue(((colourMode === "rail" && colourPeek) || selectedColor) as string, "color") : graphicsGroups ? tx("Выберите видеокарту","Videokartani tanlang","Choose a graphics card") : c.selectColor;
   // Sizes with a fit word ("M Tall", "XL Short") fall into labelled rows — Regular, Short, Tall — whose tiles carry
   // the size only, so "3XL Short" no longer has to fit a phone tile (29 October 2026). One fit: a single grid.
   const sizeGroups = (() => {
@@ -1389,7 +1487,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     const items = previewFor([[tx("Вариант уточним", "Variant aniqlanadi", "Option to confirm"), 1]]);
     return items.length ? sumQuotes(items.map(item => item.quote)) : null;
   })();
-  const heroTotal = nothingToChoose ? null : previewSums ? previewSums.total : fromSums ? fromSums.total : datedSums ? datedSums.total : null;
+  const heroAmounts = previewSums ?? fromSums ?? datedSums;
+  const heroTotal = nothingToChoose || !heroAmounts ? null : orderBill(heroAmounts.total - heroAmounts.customsDuty, heroAmounts.customsDuty).total;
   const heroFrom = !nothingToChoose && !previewSums && Boolean(fromSums);
   const checkDated = () => { setFormIssue(""); void load(requestedUrl); };
   const catalogCheckedAt = seed?.sourceCheckedAt ?? (seed?.observedOn ? Date.parse(seed.observedOn) || undefined : undefined);
@@ -1428,28 +1527,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
           </fieldset>
           <fieldset className="lo-block">
             <legend>{k.blocks.storeShipping}</legend>
-            {/* Unknown delivery from a store order above the threshold is free: a rule, shown as a line, not a field. */}
-            {locks.shipping || shippingFree ? <>
-              <LockedFacts rule={!locks.shipping} hint={locks.shipping ? lc.locked.value : ""} rows={[{ id: "shipping", label: k.storeShippingAmount, value: lockedShippingText }]} />
-              {storeShippingState !== "free" && <p className="lo-block-state">{shippingEstimated ? k.storeShippingUnknown : k.storeShippingStated}</p>}
-            </> : <div className="lo-block-row">
-              <div className="field">
-                <label htmlFor="shipping">{k.storeShippingAmount}</label>
-                <span className="lo-unit-input"><input id="shipping" {...issueProps('shipping')} type="number" inputMode="decimal" required min="0" step=".01" value={shipping} onChange={(e) => { setShipping(e.target.value); setShippingEstimated(true);  }} /><span aria-hidden="true">{shippingCurrency}</span></span>
-              </div>
-              <p className="lo-block-state">{shippingEstimated ? k.storeShippingUnknown : k.storeShippingStated}</p>
-            </div>}
-            <small className="micro">{catalogProductFlow && !shippingEstimated ? tx("Сумма доставки подтверждена Atlas при добавлении товара.","Yetkazish summasi tovar qo‘shilganda Atlas tomonidan tasdiqlangan.","Atlas confirmed this shipping amount when adding the item.") : k.storeShippingRule(freeFrom)}</small>
-            {foundShipping && shippingEstimated && !locks.shipping && <button type="button" className="btn secondary lo-found-shipping" onClick={() => {
-              if (!currencies.includes(foundShipping.currency)) {
-                toast.error(tx("Валюта ", "Valyuta ", "Currency ") + foundShipping.currency + tx(" не поддерживается: укажите эквивалент в поддерживаемой валюте.", " qo‘llanmaydi: qo‘llab-quvvatlanadigan valyutada ekvivalent kiriting.", " is not supported: enter an equivalent in a supported currency."));
-                return;
-              }
-              setShipping(String(foundShipping.amount));
-              setShippingCurrency(foundShipping.currency);
-              setShippingEstimated(false);
-
-            }}>{k.useStated}: {foundShipping.amount} {foundShipping.currency}{foundShipping.destination ? " · " + foundShipping.destination : ""}</button>}
+            <p className="micro">{k.storeShippingRule(freeFrom, holdText)}</p>
           </fieldset>
           <fieldset className="lo-block">
             <legend>{k.blocks.country}</legend>
@@ -1513,10 +1591,15 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     <div className={"lo-page" + ((source || isSourcedFlow) && !showSourceForm ? " lo-page-loaded" : "") + (catalogMode ? " pd-page" : "") + (inSheet ? " pd-in-sheet" : "")}>
       {!catalogMode && <header className="orders-head"><div><h1>{lc.title}</h1><p>{(source || isSourcedFlow) && !showSourceForm ? lc.leadLoaded : lc.lead}</p></div></header>}
 
-      {(showSourceForm || (!requestedUrl && resumeChecked)) && <form className="lo-link" onSubmit={(e) => { e.preventDefault(); openLink(); }} aria-busy={busy} noValidate>
+      {(showSourceForm || (!requestedUrl && resumeChecked)) && <form className="lo-link" action="/order-by-link" method="get" onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy) openLink(String(new FormData(e.currentTarget).get("url") ?? ""));
+      }} aria-busy={busy} noValidate>
+        <input type="hidden" name="lang" value={lang} />
         <label className="sr-only" htmlFor="source-url">{lc.label}</label>
         <span className="lo-link-field"><Link2 size={20} aria-hidden="true" /><input
           id="source-url"
+          name="url"
           type="url"
           inputMode="url"
           autoComplete="off"
@@ -1527,34 +1610,32 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
           disabled={busy}
           aria-invalid={!!linkError}
           aria-describedby={linkError ? "source-url-error" : undefined}
-          onChange={(e) => {
-            // A new link is being started: opening the page later does not bring the previous draft back.
-            forgetLastDraft(browserStorage());
-            setResumedFrom("");
-            setUrl(e.target.value);
-            setLinkError("");
-            setSource("");
-            setSourceCheckStatus('idle');
-
-            setShowSourceForm(true);
-          }}
+          onInput={(e) => changeLinkInput(e.currentTarget.value)}
           // Back to the loaded product when "Изменить ссылку" was opened by mistake and nothing was typed yet.
-          onKeyDown={(e) => { if (e.key === "Escape" && source && !url) { e.preventDefault(); setShowSourceForm(false); } }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || url || (!source && !resumeEditedLink.current)) return;
+            e.preventDefault();
+            const interrupted = resumeEditedLink.current;
+            resumeEditedLink.current = "";
+            setUrl(requestedUrl || source);
+            setShowSourceForm(false);
+            if (interrupted) void load(interrupted);
+          }}
           // A pasted store link starts the calculation at once: no second tap on "Рассчитать", and the store is asked
           // while the customer would still be reaching for the button. Anything else pastes as usual.
           onPaste={(e) => {
-            const text = e.clipboardData.getData('text').trim();
-            try { validateSource(text); } catch { return; }
+            const link = orderLinkIn(e.clipboardData.getData('text'));
+            if (!link) return;
             e.preventDefault();
-            forgetLastDraft(browserStorage()); setResumedFrom(''); setFormIssue(''); setLinkError(''); setUrl(text); setSource(''); setSourceCheckStatus('idle');
-            openLink(text);
+            clip.used();
+            openLink(link);
           }}
           placeholder={lc.placeholder}
         /><PasteButton targetId="source-url" locale={lang} disabled={busy} ready={clip.ready && !source} onPaste={text => {
           clip.used();
-          forgetLastDraft(browserStorage()); setResumedFrom(''); setFormIssue(''); setLinkError(''); setUrl(text); setSource(''); setSourceCheckStatus('idle'); setShowSourceForm(true);
-          // The "Вставить" button is the same intent: a valid store link is opened right away.
-          try { validateSource(text); openLink(text); } catch { /* not a link: it stays in the field */ }
+          const link = orderLinkIn(text);
+          if (link) openLink(link);
+          else changeLinkInput(text);
         }}/></span>
         <button className="btn primary lo-link-submit" disabled={busy}>{busy ? <Loader2 className="spin" size={18} aria-hidden="true" /> : null}{busy ? c.get : lc.calculate}</button>
       </form>}
@@ -1655,7 +1736,6 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
                 {id:'variant',invalid:picks.some(([label])=>priceLoadable(pickedVariant(label))),message:optionPricing.length?tx('Уточняем у магазина цену выбранного варианта — пара секунд.','Do‘kondan tanlangan variant narxini aniqlayapmiz — bir necha soniya.','Checking the chosen option’s price with the store, a few seconds.'):tx('Магазин не назвал цену этого варианта. Выберите другой или вставьте ссылку на него со страницы магазина.','Do‘kon bu variant narxini aytmadi. Boshqasini tanlang yoki do‘kon sahifasidagi havolasini qo‘ying.','The store gave no price for this option. Choose another or paste its link from the store page.')},
                 {id:'other-country',invalid:country==='Другая страна'&&!otherCountry.trim(),message:tx('Укажите страну фактической отправки.','Haqiqiy jo‘natish mamlakatini kiriting.','Enter the actual dispatch country.')},
                 {id:'amount',invalid:picks.length?picks.some(([label])=>!(priceOf(label)>0)):!(Number(amount)>0),message:tx('Укажите цену товара больше нуля.','Tovar narxini noldan katta kiriting.','Enter an item price greater than zero.')},
-                {id:'shipping',invalid:!shippingFree&&!shippingTyped,message:tx('Укажите доставку магазина до склада Atlas; 0 — только если она бесплатная.','Do‘kondan Atlas omborigacha yetkazishni kiriting; 0 faqat bepul bo‘lsa.','Enter store-to-Atlas shipping; use 0 only when it is free.')},
                 {id:'weight',invalid:validBoxedWeight(weight)===undefined,message:tx('Укажите вес товара с коробкой от 0,01 до 49,5 кг.','Qadoq bilan vaznni 0,01–49,5 kg oralig‘ida kiriting.','Enter boxed weight from 0.01 to 49.5 kg.')},
                 {id:'manual-confirm',invalid:sourceCheckStatus==='manual'&&!manualConfirmed,message:tx('Подтвердите, что сверили название, цену, вариант и доставку со страницей магазина.','Nomi, narxi, varianti va yetkazishni do‘kon sahifasi bilan solishtirganingizni tasdiqlang.','Confirm that you checked the name, price, option and shipping against the store page.')},
               ].find(field=>field.invalid);
@@ -1760,7 +1840,13 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
                 return;
               }
               setAdding(true);
+              const addSeq = loadSeq.current;
               const ok = await act(action);
+              // The cart write may finish after another link has been opened. Finish its draft without touching the new form.
+              if (addSeq !== loadSeq.current) {
+                if (ok) markDraftDone(browserStorage(), draftKey);
+                return;
+              }
               // The cart keeps what is already there; the customer can add more from this or another link.
               if (ok) {
                 finishAdd(picks.length, units);
@@ -1792,7 +1878,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
               </div>
               {checking && <LoadStage url={requestedUrl || url} locale={lang} />}
               {checking && name && <p className="lo-note">{tx("Название и фото предварительные. Сверяем данные с магазином.", "Nom va surat dastlabki. Ma’lumotlarni do‘kon bilan tekshiryapmiz.", "The name and photo are preliminary. Checking details with the store.")}</p>}
-              {(checking || heroTotal !== null) && <SumHero total={heroTotal} from={heroFrom} approx={Boolean(datedSums)} pending={checking} locale={lang} id="pd-sum" />}
+              {(checking || heroTotal !== null) && <SumHero total={heroTotal} from={heroFrom} approx={Boolean(datedSums)} pending={checking} days={speedRange} locale={lang} id="pd-sum" />}
               {checking
                 ? <p className="pd-usd">{lc.storePrice}: <span className="lo-skel lo-skel-price" aria-hidden="true" /></p>
                 : sourceCheckStatus === "manual" && !(Number(amount) > 0) ? null : <p className="pd-usd lo-reveal">{lc.storePrice}: <b>{storePriceText}</b>{discount && <WasPrice was={discount.was} percent={discount.percent} format={sourceFormat} />}</p>}
@@ -1810,9 +1896,10 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
               {variants.length===1 ? <div className="single-variant-selection lo-single-option">
                 <span><small>{k.onlyOption}</small><b>{variants[0].label==='Выбранный вариант'||variants[0].label==='Объявление eBay'?name||variants[0].label:variantColors.length===1&&!variants[0].size?describeSingleColorway(variantColors[0]).primary:variants[0].label}</b>{stockText(variants[0],k)&&<em className="lo-stock">{stockText(variants[0],k)}</em>}</span>
                 <Stepper value={picked[variants[0].label]??1} max={maxFor(variants[0])} label={k.quantity} k={k} onChange={value=>setPickQuantity(variants[0].label,value)}/>
+                {configSpecs}
                 <input id="variant" value={variant} readOnly required className="sr-only" aria-label={c.variant}/>
               </div> : variants.length && (variantColors.length||variantSizes.length) ? <>
-                {variantColors.length>0&&<div className={"variant-step"+(variantColors.length>1?" lo-colours-main":"")}><div className="vp-head"><b>{variantColors.length===1?tx('Расцветка по ссылке','Havoladagi rang','Linked colorway'):c.color}</b>{variantColors.length!==1&&<span className={selectedColor||colourPeek?undefined:"vp-hint"}>{colourHeading}</span>}</div>{variantColors.length===1?<><div className="single-variant-selection"><span>{displayOptionValue(describeSingleColorway(variantColors[0]).primary, "color")}</span><small>{tx('Одна расцветка по этой ссылке','Bu havolada bitta rang varianti','One colorway in this link')}</small></div><p className="single-colorway-note">{tx('Для другого цвета нужна ссылка на соответствующий артикул магазина.','Boshqa rang uchun do‘kondagi tegishli artikl havolasi kerak.','Another color requires a link to its separate store item.')}</p><details className="single-colorway-source"><summary>{tx('Полное название расцветки в магазине','Do‘kondagi rangning to‘liq nomi','Full store colorway name')}</summary><span>{variantColors[0]}</span></details></>:colourOptions}</div>}
+                {variantColors.length>0&&<div className={"variant-step"+(variantColors.length>1?" lo-colours-main":"")}><div className="vp-head"><b>{graphicsGroups?tx('Видеокарта','Videokarta','Graphics card'):variantColors.length===1?tx('Расцветка по ссылке','Havoladagi rang','Linked colorway'):c.color}</b>{(graphicsGroups||variantColors.length!==1)&&<span className={selectedColor||colourPeek?undefined:"vp-hint"}>{colourHeading}</span>}</div>{graphicsGroups?variantColors.length>1&&colourOptions:variantColors.length===1?<><div className="single-variant-selection"><span>{displayOptionValue(describeSingleColorway(variantColors[0]).primary, "color")}</span><small>{tx('Одна расцветка по этой ссылке','Bu havolada bitta rang varianti','One colorway in this link')}</small></div><p className="single-colorway-note">{tx('Для другого цвета нужна ссылка на соответствующий артикул магазина.','Boshqa rang uchun do‘kondagi tegishli artikl havolasi kerak.','Another color requires a link to its separate store item.')}</p>{describeSingleColorway(variantColors[0]).components.length>1&&<details className="single-colorway-source"><summary>{tx('Полное название расцветки в магазине','Do‘kondagi rangning to‘liq nomi','Full store colorway name')}</summary><span>{variantColors[0]}</span></details>}</>:colourOptions}{configSpecs}</div>}
                 {(variantColors.length===0||selectedColor)&&!complexVariants&&variantSizes.length>0&&<div className="variant-step"><div className="vp-head"><b>{variantSizeLabel||c.size}</b><span className={selectedSize?undefined:"vp-hint"}>{selectedSize?(sizeDisplay(selectedSize)):sizeStep?c.selectSize:c.selectVariant}</span></div>{(adidasSizes||nikeSizeSystem)&&<div className="variant-options lo-size-formats" role="group" aria-label={tx("Формат размера","O‘lcham formati","Size format")}><span className="lo-size-seg">{(["us","eu","uk","cm"] as const).map(format=><button type="button" key={format} aria-pressed={sizeFormat===format} onClick={()=>setSizeFormat(format)}>{format==="cm"?tx("СМ","SM","CM"):format.toUpperCase()}</button>)}</span>{nikeSizeSystem&&<button type="button" className="lo-size-help" aria-expanded={sizeChartOpen} aria-controls="nike-size-chart" aria-label={tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')} title={tx('Таблица размеров Nike','Nike o‘lcham jadvali','Nike size chart')} onClick={()=>setSizeChartOpen(open=>!open)}><CircleHelp size={18} aria-hidden="true"/></button>}{adidasSizes&&<a className="lo-size-chart" href="https://www.adidas.com/us/help/size_charts/men-shoes" target="_blank" rel="noopener noreferrer">{tx("Таблица adidas","adidas jadvali","adidas chart")}<ExternalLink size={14} aria-hidden="true"/></a>}{sizeFormat==="cm"&&<small>{adidasSizes?tx("Длина стопы, см","Oyoq uzunligi, sm","Foot length, cm"):tx("CM/JP по таблице Nike","Nike jadvali bo‘yicha CM/JP","CM/JP by Nike's chart")}</small>}</div>}{sizeGroups.length>1?<div className="lo-size-groups">{sizeGroups.map(group=><div className="lo-size-group" key={group.fit||"regular"}><small>{group.fit||tx("Обычные","Oddiy","Regular")}</small><div className="variant-options sizes vp-chips">{group.sizes.map(item=>sizeTile(item.size,item.base))}</div></div>)}</div>:<div className="variant-options sizes vp-chips">{variantSizes.map(size=>sizeTile(size))}</div>}{nikeSizeSystem&&sizeChartOpen&&<div className="nike-size-guide" id="nike-size-chart">
                   {selectedNikeSize&&<p className="nike-selected-size">{tx('Выбранный размер','Tanlangan o‘lcham','Selected size')}: <strong>US {selectedNikeSize.us}</strong><span>EU {selectedNikeSize.eu}</span><span>UK {selectedNikeSize.uk}</span><span>CM/JP {selectedNikeSize.cmLabel}</span><span>{tx('Стопа','Oyoq','Foot')} {selectedNikeSize.footLengthCm===undefined?'—':selectedNikeSize.footLengthCm} {tx('см','sm','cm')}</span></p>}
                   <div className="nike-size-chart"><b>{tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')}</b>
@@ -1846,7 +1933,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
                   quantity appears in the "several" mode (owner, 12 October 2026). */}
               {picks.length > 0 && <ul className={"lo-picks" + (manyMode ? "" : " single")} aria-label={k.chosen}>{picks.map(([label, quantity]) => {
                 const option = pickedVariant(label);
-                const optionPrice = option?.price ?? Number(amount);
+                const optionPrice = priceOf(label);
                 const shown = pickText(option, label);
                 return <li key={label}>
                   <Check className="lo-pick-tick" size={18} aria-hidden="true"/>
@@ -1872,8 +1959,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
               : fromSums && !nothingToChoose ? <><SumBreakdown sums={fromSums} locale={lang} pricing={pricing} speed={previewSpeed} /><p className="micro lo-from-note">{lc.fromNote}</p></>
               : datedSums ? <SumBreakdown sums={datedSums} locale={lang} pricing={pricing} speed={previewSpeed} />
               : awaitingCheck ? null : <p className="cabinet-empty pd-empty">{soldOutAtStore || nothingToChoose ? noStockText : picks.length ? lc.emptyTotal : sourceCheckStatus === "manual" && !variants.length ? lc.manualTotal : tx("Выберите вариант, и мы покажем итог.", "Variantni tanlang, jamini ko‘rsatamiz.", "Choose an option to see the total.")}</p>}
-            {!checking && !nothingToChoose && previewSums && previewSums.storeShippingHold > 0 && <div className="pd-hold"><HoldNote amount={previewSums.storeShippingHold} locale={lang} pricing={pricing}/></div>}
-            {!checking && orderable && <TrustRow checked={trustChecked} days={speedRange} locale={lang} />}
+            {!checking && orderable && <TrustRow checked={trustChecked} locale={lang} />}
             {/* The add button on wide pages; phones and the catalog sheet use the bar pinned to the bottom. */}
             {!checking && orderable && <section className="lo-confirm pd-confirm">
             {formIssue && <p id="link-form-issue" className="basket-consent-error" role="alert">{formIssue}</p>}
@@ -1888,6 +1974,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
             {/* For a guest, right under the button it explains: the item goes to the cart by itself after sign-in. */}
             {isGuest && <p className="lo-guest"><LogIn size={16} aria-hidden="true" /><span>{canKeep ? lc.guest : lc.guestNoKeep}</span></p>}
             </section>}
+            {!checking && supportHref && <a className="btn secondary pd-telegram-help" href={supportHref} target="_blank" rel="noopener noreferrer"><MessageCircle size={18} aria-hidden="true" />{launchCopy[lang].help}</a>}
           </div>
           {/* "О товаре" and "Доставка", stacked, no tabs: under the photos on wide screens, so neither column runs empty. */}
           <div className="pd-more">

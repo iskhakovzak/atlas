@@ -1,3 +1,169 @@
+## НДС в пути заказа · 29 ноября 2026
+
+- [x] Включить подтверждённые 12% в итог заявки и зафиксировать налог в исходной смете.
+- [ ] Перед подключением фискализации оформить порядок корректировки НДС для доплат и возвратов после оформления.
+
+## Путь заказа после регистрации · 28 ноября 2026
+
+- [x] Повторить сценарий от входа через Telegram до открытия заявки через «Мои заказы» в Edge и эмуляции iPhone на стенде.
+- [x] Устранить перекрытия баннером в кабинете, корзине и оформлении, исправить выход меню профиля за правый край и перепроверить релиз на atlasmarket.uz.
+
+## Casio UK и фото Chanel · 26 ноября 2026
+
+- [ ] Поддерживать доступность браузерного шлюза. При недоступности Casio сохраняет ручной расчёт с моделью.
+
+## Импорт Casio UK и другие браузерные магазины · 26 ноября 2026
+
+- [x] Воспроизвести и проверить точные ссылки H&M, Farfetch, Macy’s, Chanel.
+- [x] Выпустить исправления Casio UK, Farfetch и Macy’s и проверить исходные ссылки.
+- [x] Получить цену GBP и фото Casio UK из официальной карточки через шлюз.
+- [ ] Повторно замерить H&M, Farfetch и Macy’s при отключённом шлюзе.
+
+## Chanel US · 26 ноября 2026
+
+- [x] Направить карточки Chanel US в браузерный шлюз с первой попытки.
+- [ ] Браузерный шлюз зависит от работы компьютера в Ташкенте. Подтвердить постоянный источник товарных данных, доступный при отключении компьютера.
+
+## Проверка пути покупателя · 26 ноября 2026
+
+- [x] Опубликовать исправления покупательского интерфейса на atlasmarket.uz и повторить проверки после переключения.
+- [x] Восстановить подтверждение сохранённой заявки после разрыва связи и обновления страницы.
+- [x] Открывать старые обращения, переносить длинные ссылки и возвращать покупателя к нужному содержимому после ввода телефона.
+- [ ] Перед оценкой поведения на физическом iPhone проверить системную клавиатуру и возврат из установленного Telegram. Браузерный стенд использует WebKit и имитатор перехода.
+
+## Покупательский вход через Telegram — 25 ноября 2026
+
+- [x] Добавить с рабочего входа переход ко входу покупателей и проверить создание аккаунта при первом входе через Telegram.
+
+## Ошибки импорта и покупатель в Telegram — 25 ноября 2026
+
+- [x] Сохранять подтверждённого покупателя в уведомлении при совместном импорте и вести из меню бота через вход Atlas.
+- [x] Направить Target US через проверенный маршрут Contabo.
+- [ ] Подтвердить стабильность браузерного маршрута H&M, когда компьютер шлюза выключен или теряет соединение.
+- [ ] Проверить официальный источник данных MediaMarkt DE. Магазин возвращает HTTP 403, доступна ручная форма.
+
+## Мобильный вход в управление — 25 ноября 2026
+
+- [x] Открывать рабочие разделы и переход из профиля для подтверждённой сессии сотрудника без обязательного покупательского телефона. Добавить смену аккаунта с возвратом в нужный раздел.
+
+## Очередь заказов — 24 ноября 2026
+
+- [x] Вынести отметку об оплате заявки и трек к основным действиям, добавить поиск по трек-номеру и показывать точный этап посылки в карточке клиента.
+
+## Прямая ссылка на товар — 24 ноября 2026
+
+- [x] Расширить подсказку на главные страницы, поиск и категории, включая подтверждённые разметкой коллекции и подходящие перенаправления.
+
+## Импорт Adidas — 24 ноября 2026
+
+- [x] Показать подсказку о прямой ссылке для QR-страниц, главной и поиска Adidas и различать такой ввод и сбой магазина в Telegram.
+- [ ] При повторении ошибки на прямой ссылке Adidas сохранить статус ответа магазина для уточнения причины `unknown`. В историческом журнале есть одна такая запись с адресом вида карточки.
+
+## Товарные страницы в поиске — 24 ноября 2026
+
+- [ ] После нового обхода проверить статус второй страницы каталога и обновление примеров `soft 404` в Search Console.
+- [x] Согласовать canonical, hreflang и sitemap для узбекских страниц. Сверить отдельные варианты adidas и показать сохранённый цвет в заголовке карточки и разметке.
+- [ ] После нового обхода Google сравнить выбор canonical для главной и двух действующих узбекских карточек. Отдельно проверить красную и белую футболки adidas.
+
+## Видимость Atlas Market в поиске — 23 ноября 2026
+
+- [x] Подтвердить статус ресурса в Search Console. Карта обработана 23 ноября 2026 года, выявлено 1 628 страниц, главная в индексе.
+- [ ] Сверить отображение имени Atlas Market и обновлённого сниппета после переобхода.
+
+## Релиз с ручным подтверждением заявки — 22 ноября 2026
+
+- [ ] После появления рабочих обращений подтвердить доставку ответа и напоминания через Telegram при реальной нагрузке.
+- [ ] Измерить долю ответов оператора за три минуты при рабочей нагрузке. На сайте и в боте три минуты указаны как ориентир.
+- [ ] Отдельно заполнить реквизиты оператора в редакторе контента и утвердить оферту перед приёмом фактических оплат. В боте доступны подсказки FAQ, модель ИИ пока не подключена.
+- [ ] Если нужен просмотр файлов из веб-кабинета, добавить приватную выдачу. Сейчас владелец открывает вложения в личном чате Telegram из нужного тикета.
+- [ ] Сохранять согласованный способ оплаты в заказе и отдельно выводить согласованные заказы с оплатой при получении в очередь выкупа. Сейчас оператор сообщает этот способ вручную в диалоге.
+
+
+## Доступность источников импорта — 22 ноября 2026
+
+- [ ] Amazon US периодически показывает экран «Continue shopping» и на ташкентском шлюзе, и на американском Contabo. Для стабильного импорта проверить возможность подключения официального канала данных Amazon.
+- [ ] Проверить или вывести из эксплуатации старый шлюз UpCloud: адрес `85-9-196-196.sslip.io` не отвечает с Contabo. Amazon US на VPS использует отдельный резервный маршрут.
+- [x] Устранить пропуск браузерного маршрута H&M после временного сбоя и использовать рабочий публичный Shopify-маршрут Oh Polly US. Снятая с витрины карточка Darla возвращает 404.
+- [x] Объединить фото и подтверждённые сочетания размера и полноты для ссылок New Balance US на модель и точный SKU.
+
+## Мобильный путь импорта и оформления — 22 ноября 2026
+
+- [ ] После подключения рабочего способа оплаты проверить на физическом телефоне возврат с Google и Telegram в оформление и полное подтверждение платежа на стенде провайдера.
+
+## Подготовка к выкупу с одним авансом — 22 ноября 2026
+
+- [x] В тестовом оформлении сохранять редакцию условий выкупа и подтверждённый расчёт, проверять точную сумму на сервере.
+- [x] Сохранять смету заказа, сверять резервы и данные по факту в CRM, вести версии рабочих оценок НДС.
+- [ ] Подтвердить учёт международной перевозки, принадлежность курсовой наценки и базу по каждой услуге. Для боевого учёта согласовать налоговую периодизацию и сверку по документам. [Рабочая модель](docs/ATLAS_COMMERCE_ACCOUNTING.md)
+- [ ] В реестре перевозчика определить источник начислений и распределение пошлины по позициям одной декларации. Обработать объединение и разделение посылки на этапе перевозки.
+- [ ] При выпуске применить миграции 0019–0020 по обычной процедуре с серверной копией. Если приложение оформляло заказы до применения 0019, сверить проекцию с исходными снимками.
+- [ ] Согласовать модель одного аванса, корпоративный договор Globbing, пункт выдачи и отдельный учёт товара, доставки и комиссий. Получить подтверждение порядка чека, налогов и возврата. [Схема и вопросы запуска](docs/ABLY_ATLAS_LAUNCH.md)
+- [ ] Подключить PSP, фискализацию и обработку возврата в тестовой среде. Для реальных платежей требовать подтверждение редакции и хранить версии оферты, принять решение о локальном хранении документов. До включения провести закрытый сквозной пилот в согласованном порядке.
+
+- [ ] Проверить шапку оператора на ширине 1280 px. Общий браузерный аудит обнаружил выход элементов за границы.
+- [x] Увеличить область нажатия комментария и действий корзины на сенсорных экранах, восстановить фокус в каталоге и уплотнить плитки личного кабинета.
+
+## Следующий замер первого экрана — 21 ноября 2026
+
+- На мобильной ширине до изменения главная загружала весь каталог ради восьми карточек: 55 886 байт сжатого ответа. Короткий ответ сокращает этот запрос. Следующий отдельный замер нужен для CSS, JavaScript и отрисовки первого экрана на медленной сети.
+- Американская витрина Oh Polly проверена на карточке с подтверждёнными остатками через публичный Shopify API. Второй товар в повторном прямом прогоне получил 429. Проверять проблемные ссылки отдельно и фиксировать ограничение магазина. Неподтверждённое наличие остаётся неизвестным.
+
+## Оплата в два этапа, наличные, «цена не вырастет» — план владельца, 3 ноября 2026 (не начато)
+Основание: ответы банков (ANOR BANK № 0/121116, Ипак Йули № 37/26325), ЦБ № 13-18/660 и разбор в `outputs/legal/`. Реальной оплаты пока нет; это план к запуску после регистрации ООО и подключения эквайринга. Отказ у двери владелец готов списывать в расход, но **товар всегда оплачивается до покупки агентом**: если ООО покупает на свои, а клиент платит потом, ООО выглядит продавцом и импортёром (НДС со всей суммы).
+- [ ] **Этап 1 — при заказе:** товар + сбор Atlas. Картой онлайн (эквайринг банка) или **наличными через терминалы платёжных организаций** (Paynet / Click / Payme — пополнение баланса Atlas, чек выдаёт платёжная организация). Условия подключения поставщиком услуг не проверены.
+- [ ] **Этап 2 — при получении:** международная доставка по фактическому весу (+ пошлина, если есть). QR-код ООО в пункте выдачи (у ANOR — AnorCheck), карта, или наличные в пункте выдачи, если пункт (Globbing, Uzum или другой) по договору принимает оплату за Atlas. Посылка выдаётся только после оплаты. Договоров с пунктами выдачи нет.
+- [ ] **«Цена не вырастет»:** при заказе показываем «Сейчас: X» и «При получении: не больше Y». Y — доставка по расчётному весу + запас (ниже). Факт меньше — платят меньше; факт больше Y — разница за счёт Atlas. Обещание «без сюрпризов» — на оплате, в оферте и в рекламе.
+- [ ] **Запас веса для потолка Y** (решение владельца: чем тяжелее, тем больше запас). Запас = больше из «минимума по типу товара» и «процента от расчётного веса», с округлением вверх до 0,1 кг:
+  - минимум по типу: одежда, обувь, косметика, аксессуары — **0,3 кг**; техника и электроника — **0,5 кг**; крупное и тяжёлое (мебель, спорт, инструменты) — **1 кг**;
+  - процент от веса: до 10 кг включительно — 15 %; свыше 10 кг — 20 %;
+  - примеры: вещь 0,5 кг → +0,3 кг; техника 0,5 кг → +0,5 кг; 3 кг → +0,5 кг; 5 кг → +0,8 кг; 10 кг → +1,5 кг; 30 кг → +6 кг; 50 кг → +10 кг.
+  - Проценты — предложение, владелец подтвердил только минимумы 0,3 / 0,5 кг и принцип «больше вес — больше запас». Запас — только для потолка Y, к упаковке 0,3 кг на посылку (инвариант AGENTS.md) не добавляется дважды.
+- [ ] **Баланс и бонус:** переплата → баланс, по запросу возврат на ту же карту. Оставил деньги на балансе — бонус на следующий заказ (предложено 1 %, владелец не подтвердил). Деньги клиента и бонусы учитывать раздельно; бонусы не выводятся. Держать деньги клиентов на балансе без лицензии — ждём ответ ЦБ (дополнительный запрос, вопрос 2.6); бонусы как скидка — вопрос 8.8 в обращении в Налоговый комитет.
+- [ ] **Чек из двух строк:** «деньги на покупку товара — за агента-нерезидента (его ID-номер)» и «услуга Atlas» (ИКПУ «Посреднические услуги» 10716001001000000 по письму ANOR, не сверено с каталогом ГНК). Без ID-номера агента вся сумма попадёт в выручку ООО. Ждём ответ Налогового комитета (вопрос 5.3).
+- [ ] **«Ответственность Atlas за посылку»** вместо «Гарантии сохранности»: оформить в оферте как ответственность исполнителя, не страхование. Уровни: «Стандарт» — без доплаты, в пределах возмещения перевозчика ($15/кг утеря, $3/кг порча); «Полная ответственность» — **3,9 % от товара и доставки для всех посылок, минимум 25 000 сумов за посылку** (решение владельца 3.11; градация по типу товара отложена до своей статистики претензий через 2–3 месяца — тогда пересмотреть ставку для техники и хрупкого). Одна ставка вместо нынешних 2,9 % / 3,9 % выше $200 — сменить `valuePercent`, добавить минимум и убрать порог в `lib/market/domain.ts` (`shipping-insurance`) и в версионных настройках тарифов, тексты «?» и оферты.
+- [ ] **Паспорта и ПИНФЛ — на сервере в Узбекистане** до запуска реальных заказов (банку нужен реестр с ПИНФЛ получателя). По ст. 27¹ Закона «О персональных данных» в ред. ЗРУ-1125 обязательно в РУз только биометрия, генетика, абоненты связи; паспорт и ПИНФЛ за рубежом — только при условиях статьи; локальное хранение снимает вопрос.
+- [ ] Остаток лимита и пошлина: калькулятор считает сам; запрос API в Таможенный комитет (обращение 05, `outputs/legal/2026-10-29-zaprosy-elektronno/`) и вопрос Globbing о данных экспресс-деклараций.
+
+## Скорость: brotli, время API, бюджет — открытое (3 ноября 2026, perf/static-br-api-timing)
+- Выкатка: образ собрать из `deploy/vps/Dockerfile` как обычно (precompress идёт внутри `npm run build` при `ATLAS_DEPLOY_TARGET=vps`, `check-vps-build.mjs` проверяет `.br`). После выката проверить `curl -sI -H 'Accept-Encoding: br' https://atlasmarket.uz/_next/static/<файл>.js` → `content-encoding: br`, `cache-control: …immutable`. Caddy менять не нужно.
+- Время `/api/*` — только до возврата ответа и только в памяти процесса: сбрасывается при перезапуске контейнера; потоковые ответы (если появятся) считаются до заголовков. Нужна долговременная статистика — отдельная задача (без записи на каждый запрос, например сброс сводки раз в N минут).
+- Бюджет Lighthouse задан от локальной сборки; на проде (TLS, реальная задержка) цифры будут другими — после выката прогнать `npm run perf:budget -- https://atlasmarket.uz --runs 3` один раз и при необходимости завести отдельные пороги для прода. Главный остаток по скорости — FCP ~4,8 с в мобильной симуляции (85 файлов JS/CSS на главной, CSS 279 КБ без сжатия).
+- Проверка ревьюером 3.11.2026: один прогон Lighthouse по `/catalog` на пустой локальной базе дал CLS 0,722 (повтор — 0,000). Если всплеск повторится с реальным каталогом, бюджет начнёт падать на CLS: разобрать, что сдвигается при холодной загрузке каталога. `npm run dev` с плагином Cloudflare в рабочей папке, где `node_modules` — ссылка на другую папку, падает на `Denied ID …woff2?url` (файл шрифта вне корня проекта; на `main` не сравнивалось, изменения ветки шрифты не трогают); dev с `ATLAS_DEPLOY_TARGET=vps` работает, замер API в нём проверен.
+- `.css` из `_next/static/css/<имя>.<хеш>.css` получают ETag по времени файла (у vinext хеш ищется только после «-»); на кэш не влияет (`immutable`), но 304 после пересборки не будет.
+
+## Безопасность и данные — 3 ноября 2026 (feat/security-privacy-hygiene, по аудиту советов из рилсов)
+
+## 3.11.2026 — после аварии сервера
+
+- **Funded Lime (его сессия).** Redis `prop-deskos-redis-1` остановлен, в нём 66 ключей примерно на 10 ГБ. Запущенный контейнер был создан до ADR-0066: без `mem_limit` и `maxmemory`. Нужно почистить данные, пересоздать контейнер по `compose.yml` и вернуть `--restart`. У всех контейнеров `prop-deskos-*` нет лимита памяти, сторож напоминает об этом раз в сутки.
+- **Уведомления сторожа и монитора импорта.** Владельцу нужно привязать Telegram к аккаунту оператора или задать `ATLAS_MONITOR_TELEGRAM`. Сейчас адрес не находится, поэтому уведомления не уходят.
+- [x] Убрать повторное копирование и разбор каталога для `GET /api/catalog/<id>`, списка и первых страниц. Теперь публичная проекция переиспользуется до смены снимка, курсов или срока актуальности.
+- [ ] Разобрать первый показ главной на мобильной сети отдельно от ответа каталога. В замере Lighthouse до оптимизации серверных чтений FCP главной составил 6,1 с.
+
+- [x] Неиспользуемые `components/ui/*` и их 12 пакетов удалены; `npm audit fix` без `--force` (lockfile без node_modules, `npm ci --dry-run` и `npm ls` проходят).
+- [x] Срабатывания лимитов входа (429) и 5 неверных кодов подряд — в `market_operational_errors` (area `auth`) и в Telegram владельца через монитор импорта (не чаще раза в час).
+- [x] «Скачать мои данные» — `GET /api/account/export` и кнопка в настройках; упоминание в политике (ru).
+- [x] Регрессионные тесты: покупатель → 403 на операторских API, CSRF, лимиты входа (`tests/security-regression.test.mjs` на `tests/support/route-harness.mjs`).
+- [x] gitleaks по всей истории: утечек нет, 3 ложных срабатывания в `.gitleaksignore`.
+- [x] `public/third-party-notices.txt` генерируется при сборке, ссылка в подвале и на `/legal`.
+- [x] axe-core и контраст (светлая и тёмная тема) в `npm run smoke:ui`; локально находок нет. Пункт «Полный аудит контраста и экранного диктора» ниже остаётся открытым в части экранного диктора.
+- [x] `/.well-known/security.txt`.
+- [ ] **Владельцу:** задать почту поддержки (или Telegram поддержки) в Админ → Контент сайта — тогда security.txt назовёт её; сейчас Contact — страница `/support` с пометкой «Placeholder».
+- [ ] **Владельцу:** решить, нужна ли выгрузка полного номера паспорта и ПИНФЛ (сейчас — только маска, полные данные по запросу в поддержку); решить с юристом, поднимать ли редакцию политики (`consentVersion` не менялся).
+- [ ] next 16.2.6 (critical), sharp/postcss через next, zod 3 (high) и vinext 1.0.0-beta.5 остаются в `npm audit --omit=dev`: обновлять отдельным PR со сборкой VPS и e2e.
+- [ ] В приложении (Capacitor WebView) скачивание blob-файла «Скачать мои данные» не проверялось: на Android WebView без обработчика загрузок файл может не сохраниться — проверить на эмуляторе, при необходимости открыть ссылку в системном браузере.
+- [x] `staffNotes` и `assignment` заказа (заметки с почтой сотрудника, команда и приоритет) больше не приходят покупателю: `customerState` (`lib/market/customer-state.ts`) в `GET /api/account`, `POST /api/actions` (200 и оба 409), переключателе Telegram и выгрузке; в D1 остаются, оператор видит их через `/api/operations` (`tests/customer-state.test.mjs`).
+- [ ] `issueCase` заказа (внутренний разбор проблемы: категория, статус, предложенная сумма возврата) по-прежнему приходит покупателю — в его интерфейсе не показывается, но влияет на вкладки «Требует внимания»/«Завершённые» (`orderNeedsOperatorAttention`, фильтр `done` в `app/order-workspace.tsx`); решить, вырезать ли и чем заменить для вкладок.
+- [ ] Полный `npm run smoke:ui` на пустой локальной D1 падает на «catalog category filter» (в демо-каталоге нечего фильтровать) — прогнать на базе с каталогом.
+## CSP в режиме блокировки — открытое (3 ноября 2026, feat/csp-enforce)
+- [ ] **После выкатки** несколько дней смотреть Администрирование → Система, область `csp`: записи без « (report-only)» — реально заблокированное. При поломке — `ATLAS_CSP_REPORT_ONLY=1` в `/opt/atlas/config/environment.json` и перезапуск `atlas-web` (без пересборки образа).
+- [ ] **Скрипты без `'unsafe-inline'`:** nonce на RSC-поток vinext, скрипт темы, `atlas-impact-bootstrap` и JSON-LD (vinext умеет брать nonce из заголовка CSP — `getScriptNonceFromHeaderSources`), затем `'strict-dynamic'`. Учесть, что Capacitor на Android вставляет свой мост в HTML встроенным скриптом.
+- [ ] **Тег Impact локально отвечает 403** (ORB блокирует ответ), поэтому домены, к которым он обращается после загрузки, не проверены вживую; если появятся отчёты `connect-src`/`script-src` с его хостами — добавить точечно.
+- [ ] **Виджет Telegram без `data-onauth`** проверен только до отрисовки iframe (локально бот не привязан к домену). Проверить вход и привязку Telegram через виджет на проде, если бот не подключён (обычно вход идёт через бота).
+- [ ] **`report-to`/Reporting API** не добавлены: Chrome при наличии `report-to` перестаёт слать `report-uri`, а `/api/telemetry` разбирает только `application/csp-report`. Добавлять вместе с разбором `application/reports+json`.
+- [ ] Отказ от cookies у оператора отдельно не проверен: выбор хранится в аккаунте, и обход оператора шёл с ранее принятым выбором.
+- [ ] **Dev-сервер тоже блокирует** (политика одна для `npm run dev` и сборки), а React в dev вызывает `eval` для стеков серверных компонентов (`createFakeFunction` в `react-server-dom`, внутри try/catch). Ожидаемо: в консоли dev сообщения «Refused to evaluate…» и строки `csp` в локальном журнале, стеки владельцев в dev беднее; на работу страниц не влияет. Вживую в dev не проверено (в worktree с `node_modules`-ссылкой dev не стартует). Если мешает — добавить `'unsafe-eval'` только для dev, проверив, что сборка его не получает.
+- [ ] **Распознавание паспорта (`app/passport-ocr.ts`, tesseract.js) не подключено ни к одной странице**, и CSP его заблокирует: WebAssembly без `'wasm-unsafe-eval'` и worker из `blob:` (по умолчанию `workerBlobURL: true`). Возвращать OCR вместе с `'wasm-unsafe-eval'` и `workerBlobURL: false`; тест `tests/security-hardening.test.mjs` упадёт, если модуль импортируют без этого.
 ## Обновление зависимостей 3 ноября 2026 — открытое (chore/next-vinext-upgrade)
 - [ ] **zod 3 → 4.** `npm audit --omit=dev` оставляет 1 high: GHSA-mrhx-c7xc-m3w5 (память при проверке большого массива без `.max()`), исправлено только в zod 4.6.6, для 3.x патча нет. Миграция затрагивает ~29 файлов со схемами (`lib/market/actions.ts`, `domain.ts`, импорт, каталог). До неё: проверить, что все массивы из недоверенного ввода ограничены `.max()`, и ограничить размер тела запросов API.
 - [ ] **Локальные инструменты Cloudflare** (`wrangler` 4.92, `@cloudflare/vite-plugin` 1.37 → miniflare/undici/ws/sharp/esbuild, high): исправление — `@cloudflare/vite-plugin` 1.67 + `wrangler` 4.156 (miniflare 5 beta). В прод (VPS, `vinext start`) не попадают; обновить отдельно и проверить `npm run dev` / `npm start`.
@@ -287,7 +453,7 @@
   - [ ] **После обновления `@fontsource-variable/manrope`** запустить `node scripts/wordmark-font.mjs` и посмотреть знак глазами. Свой разбор WOFF2 проверен только на текущей версии.
 - [x] **Хостинг: кеш `/_next/static/*`** — 11.10.2026: DNS перенесён в Cloudflare (регистратор webname.uz), сайт остаётся Sites. JS/CSS HTTP200 кешируются на год с immutable и brotli; ответы400–599 не сохраняются, Browser TTL Respect origin. Проверены MISS→HIT и повторные404/BYPASS/no-store; настройки и откат — ARCHITECTURE.md, «Cloudflare перед Sites». Защита старых вкладок из PR63 опубликована в Sites166 вместе с PR64.
 - [ ] HSTS `includeSubDomains` и `preload` — только когда все поддомены atlasmarket.uz отвечают по HTTPS; preload трудно отменить.
-- [ ] CSP пока `Report-Only`. Домены Impact (`utt.impactcdn.com`, `*.impactradius-event.com`) добавлены в `script-src`/`connect-src` 11.10.2026, иначе блокировка выключила бы трекинг. Перевести в блокирующий режим после того, как журнал ошибок (Администрирование → Система) несколько дней не показывает новых нарушений `CSP …`.
+- [x] ~~CSP пока `Report-Only`.~~ 3.11.2026: включена блокировка (`lib/security/csp.ts`, ветка `feat/csp-enforce`), откат — `ATLAS_CSP_REPORT_ONLY=1` и перезапуск контейнера; открытое — в разделе «CSP в режиме блокировки». Домены Impact (`utt.impactcdn.com`, `*.impactradius-event.com`) добавлены в `script-src`/`connect-src` 11.10.2026, иначе блокировка выключила бы трекинг.
 - [ ] **Тег Impact не грузится**: `https://utt.impactcdn.com/P-A7926226-1901-4a82-b369-ac46d499149f1.js` отвечает 403 Access denied (11.10.2026, с Referer сайта тоже). Учёт партнёрских переходов и показов сейчас не работает. Проверить в кабинете Impact, что сайт одобрен и тег опубликован, или взять оттуда актуальную ссылку; адрес — `lib/market/impact-tracking.ts`.
 - [ ] Лабораторный LCP на телефоне завышают ~70 JS-чанков (около 30 — иконки по 0,5 КБ) и 46 SVG бегущей строки, запрошенные до первой отрисовки; в реальном браузере LCP = FCP (водяной знак «atlas» рисуется вместе с первым кадром).
   - 14.10.2026: маски строки вне экрана запрашиваются после гидратации (J8), окно, «?» и помощники оболочки вынесены из ранней загрузки (J2, J3, J7). Общий чанк иконок (J4) отменён по замеру — см. пункт J4 в «JS первой загрузки» выше. Ранняя загрузка главной: 80 файлов / 289,5 КБ gzip → 74 / 249,4.
@@ -464,7 +630,6 @@ Sites154 опубликован: source e96dc890af3ba8a3b658e7e9ef41f2451ee8f73f
 
 # Atlas TODO and known limitations
 
-
 ## Общая механика импорта — 9 октября 2026
 
 Подготовлен релиз поверх опубликованной версии 152: optional точные product/seller/offer/color IDs, native дочерние ссылки, независимые параметры, галереи и полнота группы. Клиент и сервер сохраняют цену конкретного предложения; новые добавления из поддерживаемых магазинов не обходят проверку ручным флагом. Неизвестное наличие и нулевые остатки не допускаются. Админский пакетный импорт автоматически публикует только полные подтверждённые группы и сохраняет неполные в очереди повторной проверки; скрытие останавливает автоматическое управление.
@@ -487,13 +652,11 @@ Sites154 опубликован: source e96dc890af3ba8a3b658e7e9ef41f2451ee8f73f
 
 The reported group had no photos in the version-149 import response. Image extraction now supports thumbnail images and primary group photo fields, and creates exact-child colour galleries. Customer loading retains all eBay galleries when the original link selects one colour. Each chosen cart line rewrites var to its own sourceVariantId while preserving affiliate parameters; stock/price/identity checks remain. adidas men's US footwear offers US/UK/EU display using the official adidas chart, preserving the original seller size/ID and not applying Nike, women's or unrecognized charts. Existing optional schemas and D1 remain unchanged. 742 tests, lint (existing unused Choice warning), TypeScript and Worker build passed. Regression covers gallery colour separation, affiliate URL rewriting and brand/gender size gates. Verify actual colour photographs after publication; a sparse missing-image log records only field keys/types and image hostnames, never credentials or upstream bodies. Native runtime, accounts and orders are unchanged.
 
-
 ## Full eBay group for customer and operator — 8 October 2026
 
 The user requested every in-stock colour/size from a seller group in both customer link ordering and admin catalog import. Official Browse group JSON now has a separate finite 8 MB body budget; OAuth/single-item limits remain unchanged at 32 KB/1 MB. Existing timeouts, exact group identity, 250-variant limit and safe images remain. Unknown-stock, known-unavailable and explicit zero-quantity variants are excluded from selectable eBay groups. Each returned option retains its ID, seller dimensions, price, photo and stock data. An explicit var selects its child by selectedVariantId; customer source-colour filtering exempts exact supported eBay hosts, so sibling colours remain selectable. Other stores retain their colour-bound links. Operator importDraft already preserves the shared group's full variant matrix.
 
 The preceding exact-child fix remains a fail-safe if a group request cannot be read; normal groups are always requested first. The initial 9eb2eaf source/archive was prepared but not saved/deployed; this broader group release replaces it. No migration, pricing formula, secret or real order changes. Tests include >1 MB successful colour/size group, operator draft preservation, customer eBay colour exposure versus Nike/lookalike hosts, unknown/sold-out/zero-quantity exclusion, and an oversized >8 MB fail-safe that never substitutes a parent child. 739 tests pass; complete final lint, TypeScript/build and deployed actual-user-link checks before claiming production success.
-
 
 ## eBay explicit variation / group failure fix — 8 October 2026
 
@@ -501,11 +664,9 @@ User listing 157751149633?var=459304625551 (including affiliate parameters) repr
 
 Regression tests cover an oversized group with an explicit matching child and rejection of a parent with the same oversized group. All 738 tests pass; final lint, TypeScript/build and a fresh deployed check of the actual user URL remain required before claiming fixed. No account/order/D1/environment changes. Deploy with the Sites hosting workflow from this current release checkout and preserve Impact and current features. This preparation snapshot does not itself confirm publication; root handoff records final deployment evidence.
 
-
 ## Impact head verification follow-up — 8 October 2026
 
 The user explicitly requested the partner tracking code in the main homepage head for Impact Add Website verification. RootLayout now emits script#atlas-impact-bootstrap in the server-rendered head with the exact partner script URL and both requested commands. This defines atlasStartImpactTracking; current consent still controls its invocation and external loading, and native shells remain excluded. The original queue-style bootstrap gains only a duplicate-load ID. Existing client bootstrap calls the head initializer when available and retains its earlier fallback. A new VM regression verifies static URL visibility, no load on head evaluation, both commands after start and no duplicate load. All 736 tests pass; final lint (zero errors; one existing unused Choice warning), TypeScript and Worker build passed before this follow-up publishes. Version 147 remains the last confirmed deployed version until the next successful deployment is recorded.
-
 
 ## Import33 / Impact release — 8 October 2026
 
@@ -515,7 +676,6 @@ The user explicitly requested the partner tracking code in the main homepage hea
 - [ ] Publish the prepared release and record the succeeded deployment/version/source; final lint/build required.
 - [ ] Repair the older audit-ui synthetic guest-navigation harness timeout; targeted release flows pass but the broad audit does not.
 - [ ] Obtain reliable approved merchant data for blocked US pages and missing prices; 17 representative public-page merchants plus eBay API are confirmed, not all 33. Unknown stock remains unconfirmed. Test further live product/variant coverage and authenticated hosted operator/customer flows without changing real orders.
-
 
 
 ## Кабинет, вход и скорость — 7 октября 2026
@@ -773,9 +933,9 @@ The user explicitly requested the partner tracking code in the main homepage hea
 - [x] Removed the `import-legacy` action (a customer could write their own balance, paid orders and staff fields).
 - [x] Rate limits on `/api/actions` (60 a minute; 40 store checks per 10 minutes) and passport uploads (20 a day per account).
 - [x] Order numbers have 12 hex digits; the operational tables and books never overwrite another customer's order with the same number.
-- [x] `X-Frame-Options: DENY` while the CSP is report-only.
+- [x] `X-Frame-Options: DENY` while the CSP is report-only (kept for older browsers after the CSP was enforced on 3 November 2026).
 - [x] Administration → Система warns when `ATLAS_AUTH_SECRET` is not set.
-- [ ] Enforce the CSP (now report-only) once nonces replace the inline scripts; then `frame-ancestors` takes over from `X-Frame-Options`.
+- [x] Enforce the CSP — done 3 November 2026 with `'unsafe-inline'` kept for scripts; nonces are still open (section «CSP в режиме блокировки»).
 - [ ] `/api/actions` still returns the text of internal exceptions to the customer as a 400 message; map them to stable codes.
 - [x] Staff roles in `market_staff_directory` grant nothing: only `ATLAS_OPERATOR_EMAIL` is an operator. — Сделано 6 октября 2026: роли дают права с серверной проверкой (`lib/market/access.ts`, `STAFF_ROLES.md`).
 - [ ] `payment-demo` lets a customer mark their own order paid, and the books count it as paid; remove it when a payment provider is connected.
@@ -888,7 +1048,7 @@ Checked `main` at `fedd1e7` (the squash of #8), then fixed the findings on `fix/
 - [x] `/customs` and `/legal` render their text in place in the server HTML (each page now passes its view to the shell; no hidden Suspense copy, duplicated `h1` or ids).
 - [x] `/analytics` light theme: the attention card keeps its dark background (`.surface.attention-report`).
 - [x] Security headers from the Worker (`next.config.ts`): `nosniff`, referrer policy, `Permissions-Policy`, HSTS; CSP and `frame-ancestors` report-only, with reports in the operator error log.
-- [ ] Enforce the CSP (switch to `Content-Security-Policy`) once production shows no unexpected `csp` reports under Administration → System; first confirm that nothing legitimate (for example a Sites dashboard preview) frames the site.
+- [x] Enforce the CSP (switch to `Content-Security-Policy`) — done 3 November 2026 after a local crawl found no violation (the Telegram widget eval was fixed); the site is not hosted on Sites any more, nothing legitimate frames it.
 - [x] Contrast reaches WCAG AA in both themes (`--night-faint` raised to `#88938d`, light-theme floor in `customer.css`); the dark header favourites icon; 24 px tap targets for breadcrumbs and text links; long store names wrap on phones.
 - [ ] `/legal` still shows "Заполнить до запуска" in eight places and the documents exist only in Russian: needs the company details and a reviewed Uzbek version.
 - [x] `smoke:ui` follows the redesigned home (and checks the 404 page); `smoke:auth` skips the live import with `ATLAS_SMOKE_SKIP_LIVE_IMPORT=1` and says so.
@@ -1439,10 +1599,20 @@ Regional warning made neutral: a first Tashkent request does not imply US was ra
 - ECH: на проверенном подключении запрос с профилем Chrome 119 и ECH завершается сбросом TLS, а тот же профиль с `ECH=false` отвечает 200. Chrome 116 и Safari также отвечают 200. Контрольный тест 31 октября с остановленной службой Cloudflared дал те же результаты; служба восстановлена, шлюз ответил 415 на пустой POST. Cloudflare Radar отобразил страницу из своей сети. Зона Cloudflare Free публикует ECH; интерфейс отключения на этом тарифе отсутствует. Требуется проверить доступность с других сетей и согласовать решение, не ослабляя TLS и не меняя DNS без решения владельца. Импортный туннель `gw` не обслуживает главную страницу.
 - Разобрать периодические ошибки обновления курса ЦБ и отдельные 404 старых JS-файлов, видимые в рабочих журналах. Главная и основные страницы с проверенного подключения отвечали 200, проверка с другого источника была недоступна; причина жалоб пока не установлена.
 
-
 ## После переключения на VPS — 31 октября 2026
 - Перенос завершён: боевой Node runtime, пустая база, ключи, DNS/HTTPS и автозапуск настроены; старые демоданные и R2 Sites удалены, доступ Sites закрыт. Экспорт прежних данных больше не требуется по решению владельца.
 - Согласовать постоянное владение общим Caddy с Funded Lime. Служба atlas-edge.service уже восстанавливает Atlas-маршруты после пересоздания общего edge, но краткие его рестарты затрагивают оба проекта.
 - Проверить вручную полный Google-вход владельца и отображение администратора ishakovzakir0@gmail.com. Redirect/PKCE/callback и существующие тесты ролей проверены; email OTP/phone/Apple не настроены.
 - Настроить резервные копии вне VPS. Сейчас есть только ежедневные локальные root-private копии SQLite, объектов и конфигурации с хранением 7 дней; для строгой согласованности объектов при восстановлении нужна пауза записи документов.
 - Новые релизы направлять на VPS по deploy/vps/README.md. Не возвращать боевой домен к пустой закрытой копии Sites и не использовать /app как корень сборки Linux.
+
+## После аудита PR #130
+- [x] Исправить откат языка после обновления ?lang= и потерю товара/return_to при смене языка.
+- [x] Дождаться return_to до перенаправления уже вошедшего посетителя.
+- [x] Сохранять заказ, запись скидки и счётчик промокода одной транзакцией. Проверить повтор запроса и сбой записи.
+- [x] Показывать размер в конце длинного варианта корзины на узком экране.
+- [x] Сохранять фильтры и адрес товара при переходе по ссылкам языка в подвале.
+- [x] Уменьшить карточку cookies на экранах до 380 px.
+- [ ] Повторить проверки на физическом iPhone/Safari; Chromium-эмуляция 320/440 px не заменяет WebKit. Итоговый охват: docs/SITE_AUDIT.md.
+- [x] Учитывать явное отсутствие всех вариантов eBay при проверке уже опубликованной карточки.
+- [ ] После первого суточного цикла `atlas-catalog-stock.timer` проверить охват старых карточек, долю подтверждённого наличия и случаи, оставшиеся на ручной проверке.

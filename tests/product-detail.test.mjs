@@ -6,6 +6,8 @@ import { productPath } from '../lib/market/catalog-links.ts';
 import { productLd } from '../lib/seo/structured-data.ts';
 import { productMetadata } from '../app/route-metadata.ts';
 import { productDetailCopy } from '../lib/market/product-detail-copy.ts';
+import { singleCatalogColorLabel } from '../lib/market/catalog-facets.ts';
+import { productTitle } from '../lib/market/product-name.ts';
 
 // Redesign stage 5 (1 November 2026): one product page for the catalog sheet, /catalog/p/[id] and /order-by-link.
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -42,7 +44,9 @@ test('the product page address, its metadata and its JSON-LD', () => {
   assert.equal(ld.offers.price, 649196);
   assert.equal(ld.offers.availability, undefined, 'stock is never promised');
   assert.equal(ld.aggregateRating, undefined);
-  assert.equal(productLd({ id: 'x', name: 'X', images: [] }, 'uz').offers, undefined);
+  const alias = productLd({ id: 'x', name: 'X', images: [] }, 'uz');
+  assert.equal(alias.offers, undefined);
+  assert.equal(alias.url, 'https://atlasmarket.uz/catalog/p/x');
   // Without a requested language the address is the canonical one, without ?lang; a photo is listed once.
   const plain = productLd({ id: 'find-1', name: 'Matte Lip Kit', images: ['https://cdn.example/a.jpg', 'https://cdn.example/a.jpg', 'https://cdn.example/b.jpg'], totalSoum: 1 });
   assert.equal(plain['@id'], 'https://atlasmarket.uz/catalog/p/find-1');
@@ -50,12 +54,33 @@ test('the product page address, its metadata and its JSON-LD', () => {
   assert.deepEqual(plain.image, ['https://cdn.example/a.jpg', 'https://cdn.example/b.jpg']);
 });
 
+test('single-color catalog listings have distinct visible and search titles', () => {
+  const variant = { id: 'find-red', name: 'adidas men Mexico DNA T-Shirt', brand: 'adidas' };
+  const red = { v: 1, colors: ['red'] };
+  const white = { v: 1, colors: ['white'] };
+  assert.deepEqual(['ru', 'uz', 'oz', 'en'].map((locale) => singleCatalogColorLabel(red, locale)), ['Красный', 'Qizil', 'Қизил', 'Red']);
+  assert.equal(singleCatalogColorLabel(undefined, 'en'), undefined);
+  assert.equal(singleCatalogColorLabel({ v: 1, colors: ['red', 'white'] }, 'en'), undefined);
+  const redLabel = singleCatalogColorLabel(red, 'en');
+  const whiteLabel = singleCatalogColorLabel(white, 'en');
+  assert.match(productTitle(variant.name, variant.brand, { color: redLabel }), / · Red$/);
+  assert.equal(productTitle('Red shoes', undefined, { color: redLabel }), 'Red shoes');
+  assert.match(productMetadata({ ...variant, color: redLabel }, undefined, 'en').title, / · Red$/);
+  assert.match(productMetadata({ ...variant, id: 'find-white', color: whiteLabel }, undefined, 'en').title, / · White$/);
+  assert.equal(productLd({ ...variant, color: redLabel, images: [] }, 'en').color, 'Red');
+  assert.equal(productLd({ ...variant, images: [] }, 'en').color, undefined);
+});
+
 test('the product page copy exists in every language, Uzbek "dan" after the sum', () => {
   for (const locale of ['ru', 'uz', 'oz', 'en']) {
     const t = productDetailCopy[locale];
     for (const key of ['toTashkent', 'breakdown', 'item', 'service', 'total', 'about', 'deliveryTitle', 'checkout', 'checkPrice']) assert.ok(t[key], `${locale}.${key}`);
     assert.ok(t.noDuty('$200').includes('$200'));
+    assert.match(t.deliveryWindow(7, 12), /7–12/);
   }
+  assert.match(productDetailCopy.ru.deliveryWindow(5, 9), /зарубежного склада.*5–9/);
+  assert.match(productDetailCopy.en.deliveryWindow(5, 9), /5–9 business days from the overseas warehouse/);
+  assert.doesNotMatch(productDetailCopy.ru.toTashkent, /всё включено/);
   assert.equal(productDetailCopy.uz.from, '');
   assert.equal(productDetailCopy.uz.fromAfter, 'dan');
   assert.match(productDetailCopy.oz.toTashkent, /[А-Яа-яЎўҚқҒғҲҳ]/, 'oz is Cyrillic');
@@ -82,7 +107,9 @@ test('wiring: the catalog opens the shared product page in place, without asking
   assert.match(source('app/product-detail.tsx'), /<details className="pd-breakdown" open>/);
   const sheet = source('app/product-sheet.tsx');
   // The shown product stays on the sheet while it slides away (2 November 2026).
-  assert.match(sheet, /<ProductOrder key=\{[^}]+\} mode="catalog" product=\{view as MerchantFind\} chosenVariant=\{variant\} inSheet\/>/);
+  // A list card is completed from GET /api/catalog/<id> first (3 November 2026); the page's frame waits meanwhile.
+  assert.match(sheet, /const \{full,failed,retry\}=useFullCatalogProduct\(view as MerchantFind\|null\);/);
+  assert.match(sheet, /\{full\n\s+\? <ProductOrder key=\{[^}]+\} mode="catalog" product=\{full as MerchantFind\} chosenVariant=\{variant\} inSheet\/>\n\s+: <ProductWaiting product=\{view\} failed=\{failed\} retry=\{retry\}/);
   assert.match(sheet, /const view=product\?\?shown;/);
   assert.doesNotMatch(sheet, /Tabs/);
   const card = source('app/catalog-card.tsx');

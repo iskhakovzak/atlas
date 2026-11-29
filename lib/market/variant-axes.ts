@@ -58,7 +58,12 @@ function dimensions(item: AxisVariant): Map<string, string> {
   const size = clean(item.size);
   if (size && ![...out.values()].includes(size)) {
     const name = clean(item.sizeLabel) || 'Size';
-    out.set(out.has(name) && out.get(name) !== size ? `${name} ` : name, size);
+    // Shopify also supplies a combined display label such as "S / Lined".
+    // Keep its native Size and Style axes when they already express that combination.
+    const parts = name.split(' / ');
+    const represented = parts.length > 1 && parts.every(part => out.has(part))
+      && parts.map(part => out.get(part)).join(' / ') === size;
+    if (!represented) out.set(out.has(name) && out.get(name) !== size ? `${name} ` : name, size);
   }
   dimensionCache.set(item, out);
   return out;
@@ -191,6 +196,8 @@ const axisNames: Record<string, [string, string, string]> = {
   'shoe size': ['Размер обуви', 'Poyabzal o‘lchami', 'Shoe size'],
   'style': ['Стиль', 'Uslub', 'Style'], 'material': ['Материал', 'Material', 'Material'],
   'width': ['Ширина', 'Kenglik', 'Width'], 'shoe width': ['Ширина', 'Kenglik', 'Width'],
+  'graphics': ['Видеокарта', 'Videokarta', 'Graphics card'], 'processor': ['Процессор', 'Protsessor', 'Processor'],
+  'ram': ['ОЗУ', 'Operativ xotira', 'RAM'], 'screen': ['Экран', 'Ekran', 'Display'],
   'length': ['Длина', 'Uzunlik', 'Length'], 'skirt length': ['Длина', 'Uzunlik', 'Length'], 'inseam': ['Длина по шаговому шву', 'Ichki chok uzunligi', 'Inseam'],
   'waist': ['Талия', 'Bel', 'Waist'], 'waist size': ['Талия', 'Bel', 'Waist'],
   'fit': ['Посадка', 'Bichim', 'Fit'],
@@ -211,4 +218,9 @@ const axisNames: Record<string, [string, string, string]> = {
 export function axisLabel(name: string): [string, string, string] {
   const key = name.replace(/\s+/g, ' ').trim().toLowerCase();
   return axisNames[key] ?? [name.trim(), name.trim(), name.trim()];
+}
+
+/** Use Intel's display spelling while keeping the native value as the variant's identifier. */
+export function displayProcessorName(value: string): string {
+  return value.replace(/\b(Intel Core (?:Ultra )?[3579])-(?=\d{3}[a-z]\b)/i, '$1 ');
 }

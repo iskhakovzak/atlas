@@ -1,22 +1,26 @@
 'use client';
 import {Suspense,lazy,useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {ArrowRight,ArrowUpRight,Check,ChevronDown,Link2,Loader2,ReceiptText,Scale,Search,SearchCheck,ShieldCheck} from 'lucide-react';
+import {launchCopy} from '@/lib/market/launch-copy';
+import {telegramHelpUrl} from '@/lib/market/telegram-commerce';
+import {ArrowRight,ArrowUpRight,Check,ChevronDown,Link2,Loader2,MessageCircle,ReceiptText,Scale,Search,SearchCheck,ShieldCheck} from 'lucide-react';
 import {useRouter} from 'next/navigation';
 import Link from '@/components/site-link';
 import {PasteButton} from '@/components/paste-button';
 import {InfoTip} from '@/components/info-tip';
 import {useClipboardLink} from './use-clipboard-link';
 import {useMarket} from '@/lib/market/store';
-import {deliveryPerKgUsdFor,deliverySpeeds,price,validateSource} from '@/lib/market/domain';
+import {calcCopy} from '@/lib/market/calc-copy';
+import {deliveryPerKgUsdFor,deliverySpeeds,orderBill,price,storeOrderShippingUsd} from '@/lib/market/domain';
+import {orderLinkIn} from '@/lib/market/clipboard-link';
 import {atlasServiceBreakdown} from '@/lib/market/quote-presentation';
 import {courierAllowanceUsd} from '@/lib/market/customs';
 import {combinedShipmentWeight,packagingKg} from '@/lib/market/world';
 import {homeCopy} from '@/lib/market/home-copy';
 import {formatKg,formatPercent,formatPriceUsd,formatSum,formatUsd,groupDigits} from '@/lib/market/format';
 import {expressLead,factPrice,speedDaysRange,speedPriceRange,tariffRows} from '@/lib/market/home-facts';
-import {catalogSearchFor,looksLikeLink,normalizeProductLink,storeNamedIn} from '@/lib/market/shared-link';
+import {catalogSearchFor,looksLikeLink,storeNamedIn} from '@/lib/market/shared-link';
 import {startNavigationFeedback} from '@/lib/market/navigation-feedback';
-import {loadChunk} from '@/lib/market/stale-build';
+import {loadChunk,rememberImportNavigation} from '@/lib/market/stale-build';
 import {firstProfileAction} from '@/lib/market/profile-strip';
 import {deliveryDaysFor,deliveryRegions,paymentLabels} from '@/lib/market/site-content';
 import type {Locale} from '@/lib/market/i18n';
@@ -45,53 +49,57 @@ type LinkHelp={store:StoreBrand|null;search:string};
 
 /**
  * A product link field. A link opens the order by link in place, the button waiting meanwhile: a link inside shared text,
- * a bare "nike.com/t/…" and an http link count too (normalizeProductLink). Anything else shows a hint; plain words get
+ * a bare "nike.com/t/…" and an http link count too. Anything else shows a hint; plain words get
  * their own, with the store they name and a catalog search for the forms that show them (owner's review, 14.10.2026).
  */
 function useLinkSubmit(){
  const {c,locale}=useHomeCopy();
  const {catalogProducts}=useMarket();
  const router=useRouter();
- const [url,setUrl]=useState('');
+ const field=useRef<HTMLInputElement>(null);
  const [error,setError]=useState('');
  const [help,setHelp]=useState<LinkHelp|null>(null);
- const [busy,setBusy]=useState(false);
+ const [pendingTarget,setPendingTarget]=useState('');
+ const busy=Boolean(pendingTarget);
  const prefetched=useRef(false);
  // A navigation that never finishes, or a page brought back from history, leaves the button usable again.
  useEffect(()=>{
-  if(!busy)return;
-  const reset=()=>setBusy(false);
+  if(!pendingTarget)return;
+  const reset=()=>setPendingTarget('');
   const timer=window.setTimeout(reset,15000);
   window.addEventListener('pagehide',reset);
   window.addEventListener('pageshow',reset);
   return ()=>{window.clearTimeout(timer);window.removeEventListener('pagehide',reset);window.removeEventListener('pageshow',reset)};
- },[busy]);
- function submit(event:FormEvent){
+ },[pendingTarget]);
+ function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  open(url);
+  open(String(new FormData(event.currentTarget).get('url')??''));
  }
- function open(value:string){
-  if(busy)return;
+ function open(value:string,showInvalid=true){
   const raw=value.trim();
-  let target:string;
-  try{target=validateSource(normalizeProductLink(raw)||raw)}
-  catch{
+  const target=orderLinkIn(raw);
+  if(!target){
+   if(!showInvalid)return;
    const words=Boolean(raw)&&!looksLikeLink(raw);
+   field.current?.focus();
    setError(words?c.hero.notLink:c.hero.invalid);
    setHelp(words?{store:storeNamedIn(raw,storeBrands),search:catalogSearchFor(raw,catalogProducts,locale)}:null);
    return;
   }
-  setError('');setHelp(null);setBusy(true);
+  if(target===pendingTarget)return;
+  setError('');setHelp(null);setPendingTarget(target);
   // In place, as SiteLink does: the order page reads ?url= on arrival and starts loading the product (app/global-link-order.tsx).
   startNavigationFeedback();
-  router.push('/order-by-link?url='+encodeURIComponent(target));
+  const href='/order-by-link?'+new URLSearchParams({url:target,lang:locale}).toString();
+  rememberImportNavigation(new URL(href,window.location.origin));
+  router.push(href);
  }
- const change=useCallback((value:string)=>{setUrl(value);setError('');setHelp(null)},[]);
+ const change=useCallback(()=>{setError('');setHelp(null)},[]);
  // A pasted store link goes straight to its calculation (the order page starts loading it on arrival); other text just pastes.
  function pasted(value:string){
-  change(value);
-  try{validateSource(normalizeProductLink(value.trim())||value.trim())}catch{return}
-  open(value);
+  if(field.current)field.current.value=value;
+  change();
+  open(value,false);
  }
  // The order page's code and data are fetched while the link is being pasted.
  const prefetch=useCallback(()=>{
@@ -99,7 +107,7 @@ function useLinkSubmit(){
   prefetched.current=true;
   try{router.prefetch('/order-by-link')}catch{/* the submit still loads the page */}
  },[router]);
- return {url,error,help,busy,submit,change,pasted,prefetch};
+ return {field,error,help,busy,submit,change,pasted,prefetch};
 }
 
 /**
@@ -111,13 +119,14 @@ function useLinkSubmit(){
 function HomeLinkForm(){
  const {status}=useMarket();
  const {c,locale}=useHomeCopy();
- const {url,error,help,busy,submit,change,pasted,prefetch}=useLinkSubmit();
+ const {field,error,help,busy,submit,change,pasted,prefetch}=useLinkSubmit();
  const clip=useClipboardLink();
  const points=status==='authenticated'?c.hero.memberPoints:c.hero.guestPoints;
  return <>
-  <form id="home-link-form" className="home-link-form" onSubmit={submit} noValidate>
+  <form id="home-link-form" className="home-link-form" action="/order-by-link" method="get" onSubmit={submit} noValidate>
+   <input type="hidden" name="lang" value={locale}/>
    <label className="sr-only" htmlFor="finds-product-url">{c.hero.label}</label>
-   <span className="home-link-field"><Link2 size={20} aria-hidden="true"/><input id="finds-product-url" name="url" type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" value={url} placeholder={c.hero.placeholder} aria-invalid={!!error} aria-describedby={error?'home-link-error':'home-link-note'} onFocus={prefetch} onChange={event=>change(event.target.value)} onPaste={event=>{const text=event.clipboardData.getData('text');if(!text.trim())return;event.preventDefault();pasted(text)}}/><PasteButton targetId="finds-product-url" locale={locale} ready={clip.ready} onPaste={text=>{clip.used();pasted(text)}}/></span>
+   <span className="home-link-field"><Link2 size={20} aria-hidden="true"/><input ref={field} id="finds-product-url" name="url" type="url" inputMode="url" autoComplete="off" spellCheck={false} enterKeyHint="go" placeholder={c.hero.placeholder} aria-invalid={!!error} aria-describedby={error?'home-link-error':'home-link-note'} onFocus={prefetch} onInput={change} onPaste={event=>{const text=event.clipboardData.getData('text');if(!text.trim())return;event.preventDefault();pasted(text)}}/><PasteButton targetId="finds-product-url" locale={locale} ready={clip.ready} onPaste={text=>{clip.used();pasted(text)}}/></span>
    {/* While the order page opens: a spinner over the hidden label, so the button keeps its width. */}
    <button type="submit" className="btn primary home-cta" aria-busy={busy||undefined}><span className="home-cta-label">{c.hero.calculate}</span>{busy&&<Loader2 className="home-cta-spinner spin" size={20} aria-hidden="true"/>}</button>
   </form>
@@ -135,12 +144,14 @@ function HomeLinkForm(){
 const HomeResume=lazy(()=>loadChunk(()=>import('./home-resume')).then(module=>({default:module.HomeResume})));
 
 export function HomeHero(){
- const {status,ready,sessionHint,state}=useMarket();
- const {c}=useHomeCopy();
+ const {status,ready,sessionHint,state,telegramBot}=useMarket();
+ const {c,locale}=useHomeCopy();
+ const help=telegramHelpUrl(telegramBot,locale);
  return <section className="home-hero" aria-labelledby="home-title">
   <h1 id="home-title">{c.hero.title}</h1>
   <p className="home-hero-lead">{c.hero.lead}</p>
   <HomeLinkForm/>
+  {help&&<a className="btn secondary home-telegram-help" href={help}><MessageCircle size={20} aria-hidden="true"/>{launchCopy[locale].help}</a>}
   {/* A signed-in visitor (session cookie) keeps the card's place while the account loads, so the products below do not
       jump down when it arrives (mobile CLS, 26 October 2026). */}
   {/* Once the account is known, the place is kept only when there is a step to continue: an empty slot left a blank
@@ -158,7 +169,8 @@ export function HomeHero(){
 function ExampleQuote(){
  const {pricing}=useMarket();
  const {locale,c}=useHomeCopy();
- const quote=price(exampleUsd,combinedShipmentWeight(exampleBoxedKg),1,0,pricing,exampleSpeed);
+ const quote=price(exampleUsd,combinedShipmentWeight(exampleBoxedKg),1,storeOrderShippingUsd(exampleUsd,pricing),pricing,exampleSpeed);
+ const bill=orderBill(quote.total);
  const parts=atlasServiceBreakdown(quote);
  const packed=combinedShipmentWeight(exampleBoxedKg);
  const fee=formatPercent(pricing.margin+pricing.buyoutFee+pricing.conversionFee,locale);
@@ -166,17 +178,19 @@ function ExampleQuote(){
  const allowance=pricing.customsAllowanceUsd??courierAllowanceUsd;
  const usd=formatUsd(exampleUsd,locale);
  // The whole bill in dollars at the same Atlas rate: the store's $69 next to what reaches Tashkent.
- const totalUsd=pricing.fx>0?formatUsd(Math.round(quote.total/pricing.fx),locale):null;
+ const totalUsd=pricing.fx>0?formatUsd(Math.round(bill.total/pricing.fx),locale):null;
  return <aside id="example" className="home-bill" aria-labelledby="example-title">
   <p className="home-bill-head"><span className="home-bill-mark" aria-hidden="true"><StoreMark brandKey="nike" height={14} maxWidth={28}/></span><span className="home-bill-product" aria-hidden="true"><b>{c.trust.trackingProduct}</b><small>nike.com · {usd}</small></span><b id="example-title" className="home-bill-tag">{c.example.title}<span className="sr-only">: {c.example.product(usd)}</span></b></p>
   <dl className="home-bill-lines">
    <div><dt>{c.example.item}<small>{c.example.itemNote(usd)}</small></dt><dd>{formatSum(quote.merchandise,locale)}</dd></div>
    <div><dt>{c.example.service}<small>{c.example.serviceNote(fee)}</small></dt><dd>{formatSum(parts.service,locale)}</dd></div>
    <div><dt>{c.example.delivery}<small>{c.example.deliveryNote(formatKg(packed,locale),formatUsd(deliveryPerKgUsdFor(pricing,undefined,exampleSpeed),locale))}</small></dt><dd>{formatSum(parts.international,locale)}</dd></div>
+   {quote.sourceShipping>0 && <div><dt>{calcCopy[locale].lines.storeShipping}</dt><dd>{formatSum(quote.sourceShipping,locale)}</dd></div>}
+   <div><dt>{calcCopy[locale].vat}</dt><dd>{formatSum(bill.vat,locale)}</dd></div>
    {/* A reserve on top of delivery only while the tariff sets one (none since 5 October 2026). */}
    {quote.reserve>0&&<div><dt><span>{c.example.reserve}<InfoTip locale={locale}>{c.example.reserveHelp}</InfoTip></span><small>{c.example.reserveNote(formatKg(packagingKg,locale))}</small></dt><dd>{formatSum(quote.reserve,locale)}</dd></div>}
   </dl>
-  <p className="home-bill-total"><span>{c.example.total}</span><strong><Money value={quote.total} locale={locale}/></strong></p>
+  <p className="home-bill-total"><span>{c.example.total}</span><strong><Money value={bill.total} locale={locale}/></strong></p>
   {(totalUsd||days)&&<p className="home-bill-note">{[totalUsd&&c.example.totalUsd(totalUsd),days&&c.example.days(days[0],days[1])].filter(Boolean).join(' · ')}</p>}
   <p className="home-bill-duty"><ShieldCheck size={16} aria-hidden="true"/><span><b>{c.example.dutyTitle(formatUsd(allowance,locale))}</b>{c.example.dutyUsed(usd,formatUsd(Math.max(0,allowance-exampleUsd),locale))}</span></p>
  </aside>;

@@ -63,6 +63,7 @@ import { JsonLd } from "./json-ld";
 import { siteGraph } from "@/lib/seo/structured-data";
 import { alternateOgLocales } from "@/lib/seo/metadata";
 import { impactHeadScript } from '@/lib/market/impact-tracking';
+import { earlyCatalogNavigationScript, earlyImportNavigationScript } from '@/lib/market/stale-build';
 
 export async function generateMetadata(): Promise<Metadata> {
   return rootMetadata(await pageLocale(), { google: env.ATLAS_GOOGLE_SITE_VERIFICATION, yandex: env.ATLAS_YANDEX_VERIFICATION });
@@ -100,11 +101,11 @@ export default async function RootLayout({
   preload(manropeWordmark, font); // 5.9 KB: only the letters of "atlas" (scripts/wordmark-font.mjs), not the 24.8 KB Latin file
   return (
     <html lang={htmlLang(locale)} suppressHydrationWarning>
-      <head>{/* Open Graph reads property=, which neither openGraph.alternateLocale nor `other` produce in vinext (lib/seo/metadata.ts). */}{alternateOgLocales(locale).map((code) => <meta key={code} property="og:locale:alternate" content={code} />)}<link rel="stylesheet" href={layoutDesktopHref} media="(min-width: 481px)" precedence="vite-rsc/importer-resources" /><script id="atlas-impact-bootstrap" type="text/javascript" dangerouslySetInnerHTML={{__html:impactHeadScript}} /></head>
+      <head>{/* Open Graph reads property=, which neither openGraph.alternateLocale nor `other` produce in vinext (lib/seo/metadata.ts). */}{alternateOgLocales(locale).map((code) => <meta key={code} property="og:locale:alternate" content={code} />)}<link rel="stylesheet" href={layoutDesktopHref} media="(min-width: 481px)" precedence="vite-rsc/importer-resources" /><script id="atlas-impact-bootstrap" type="text/javascript" dangerouslySetInnerHTML={{__html:impactHeadScript}} /><script id="atlas-early-navigation" dangerouslySetInnerHTML={{__html:earlyImportNavigationScript+earlyCatalogNavigationScript}} /></head>
       <body className="antialiased">
         <AmbientBackdrop />
         <AtlasThemeProvider>
-          <MarketProvider initialLocale={locale} initialPricing={pricing} initialSiteContent={siteContent} sessionHint={sessionHint}><PageLang requested={requested}>{children}</PageLang><ShellExtras /><StaleBuildReload /><NativeShell /><PressFeedback /></MarketProvider>
+          <MarketProvider initialLocale={locale} initialPricing={pricing} initialSiteContent={siteContent} sessionHint={sessionHint} telegramBot={env.TELEGRAM_BOT_TOKEN ? env.TELEGRAM_BOT_USERNAME : null}><PageLang requested={requested}>{children}</PageLang><ShellExtras /><StaleBuildReload /><NativeShell /><PressFeedback /></MarketProvider>
         </AtlasThemeProvider>
         <JsonLd data={siteGraph(locale, siteContent.contacts, siteContent.legal)} />
       </body>

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {extractProduct} from '../lib/importer/extract.ts';
 import {fetchProduct, fetchCollectionLinks, allowedUrl, ManualEntryFallbackError} from '../lib/importer/fetch.ts';
 import {isMerchantChallengePage} from '../lib/importer/challenge.ts';
-import {isMerchantProductUrl, sameMerchantRedirect, sourceProductIds} from '../lib/importer/source-identity.ts';
+import {isKnownNonProductImportUrl, isMerchantProductUrl, sameMerchantRedirect, sourceProductIds} from '../lib/importer/source-identity.ts';
 import {linkImportStorefronts, isSupportedStoreHost} from '../lib/importer/stores.ts';
 import {applyMerchantProfile, merchantProfileForUrl} from '../lib/importer/merchant-profiles.ts';
 import {publicJsonStates} from '../lib/importer/public-state.ts';
@@ -43,6 +43,37 @@ test('ShopSimon native HTML product JSON preserves size stock and individual cen
   assert.equal(chosen.price,f.product.variants[0].price/100);
   assert.notEqual(extractProduct(html,f.sourceUrl.replace('mens-adidas-advantage-shoes','unrelated-product')).method,'Shopify public product JSON');
   assert.notEqual(extractProduct(html.replace('"active":"USD"','"active":"bad"'),f.sourceUrl).method,'Shopify public product JSON');
+});
+
+test('Oh Polly US supplies native prices, stock and photos for the exact variant', async () => {
+  const source = 'https://us.ohpolly.com/products/darla-mini-dress';
+  assert.equal(allowedUrl(source).href, source);
+  assert.equal(isSupportedStoreHost('other.ohpolly.com'), false);
+  assert.equal(sameMerchantRedirect(new URL(source), new URL(source.replace('us.', 'www.'))), false);
+  const requests = [];
+  const found = await fetchProduct(source + '?variant=41', async input => {
+    const url = new URL(input);
+    requests.push(url.pathname + url.search);
+    assert.equal(url.hostname, 'us.ohpolly.com');
+    assert.equal(url.searchParams.get('country'), 'US');
+    if (url.pathname === '/cart.js') return Response.json({currency: 'USD'});
+    assert.equal(url.pathname, '/products/darla-mini-dress.js');
+    return Response.json({
+      id: 5, title: 'Darla Mini Dress', vendor: 'Oh Polly', handle: 'darla-mini-dress', options: [{name:'Size'}, {name:'Style'}],
+      images:['https://cdn.shopify.com/dress.jpg', 'https://cdn.shopify.com/inside.jpg'],
+      variants:[
+        {id:41, title:'M / Lined', option1:'M', option2:'Lined', price:8800, available:true},
+        {id:42, title:'L / Sheer', option1:'L', option2:'Sheer', price:9200, available:false},
+      ],
+    });
+  });
+  assert.deepEqual(requests.sort(), ['/cart.js?country=US', '/products/darla-mini-dress.js?country=US']);
+  assert.equal(found.country, 'США');
+  assert.equal(found.currency, 'USD');
+  assert.equal(found.price, 88);
+  assert.equal(found.selectedVariantId, '41');
+  assert.equal(found.images.length, 2);
+  assert.deepEqual(found.variants.map(v => [v.id, v.price, v.available, v.availabilityKnown]), [['41',88,true,true], ['42',92,false,true]]);
 });
 
 test('Vans exact parent offer and gallery complement its separately published size group', () => {
@@ -128,6 +159,7 @@ test('all requested 33 storefronts have an exact approved host and importer prof
   for (const store of linkImportStorefronts) {
     assert.equal(allowedUrl(store.url).href,new URL(store.url).href,store.name);
     assert.ok(merchantProfileForUrl(store.url),store.name);
+    assert.ok(isKnownNonProductImportUrl(new URL(store.url)),store.name + ' storefront requires a product link');
   }
   for (const host of ['carters.com','www.carters.com','usa.tommy.com','www.ralphlauren.com','www.thenorthface.com','us.puma.com','www2.hm.com']) assert.equal(isSupportedStoreHost(host),true,host);
   for (const host of ['evil.carters.com','ca.tommy.com','us.puma.com.evil.example','www.usa.tommy.com','thenorthface.com.evil.example']) assert.equal(isSupportedStoreHost(host),false,host);

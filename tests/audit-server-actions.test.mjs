@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ActionError, codedActionError, editorialShippingFor, prepareAction, staleRevision } from '../lib/market/actions-server.ts';
-import { addToCart, blank, cartSignature, deliveryProfileSchema, holdOf, products, setCartCustoms, storeShippingReserves, tariff } from '../lib/market/domain.ts';
+import { addToCart, blank, cartSignature, deliveryProfileSchema, holdOf, products, setCartCustoms, tariff } from '../lib/market/domain.ts';
 import { z } from 'zod';
 import { defaultPolicy } from '../lib/market/policy.ts';
 import { initialCatalog } from '../lib/market/catalog-editor.ts';
@@ -81,7 +81,7 @@ test('(e2) "Atlas pays customs" with no duty: the balance pays the bill without 
   const fee = chosen.cart[0].quote.customsHelp;
   assert.ok(fee > 0);
   const state = { ...chosen, entries: [{ id: 'top-up', at: now, amount: 100_000_000, debit: 'cash', credit: 'customer-credit', description: 'test' }] };
-  const billed = chosen.cart[0].quote.total - fee;
+  const billed = Math.round((chosen.cart[0].quote.total - fee) * 1.12);
   await assert.rejects(prepareAction(state, { ...checkout(state), useBalance: true, expectedCredit: billed + fee }, deps()), /Баланс изменился/, 'a credit counted with the fee is refused');
   const result = await prepareAction(state, { ...checkout(state), useBalance: true, expectedCredit: billed }, deps());
   assert.equal(result.next.orders.length, 1);
@@ -122,39 +122,20 @@ test('(g) cart-add: a changed store price is a 409 err_34; a store failure witho
   assert.equal(verified.next.cart[0].product.sourceCheckedAt, now);
 });
 
-test('(h) only the catalog grants an unknown-delivery reserve; stated store delivery is charged even above $50', async () => {
-  const stated = async () => live(40, { shipping: 20, shippingCurrency: 'USD' });
-  // The customer lowered the reserve of a catalog card to $3: the catalog's $10 stands, and the store's $20 is not compared.
-  const catalogCard = { type: 'cart-add', product: product('h1', 40, { sourceShipping: 3, sourceShippingUsd: 3 }), variant: 'Black · 9' };
-  const editorialShipping = async () => ({ sourceShippingUsd: 10, sourceShippingEstimated: true });
-  const kept = await prepareAction(blank(), catalogCard, deps({ fetchProduct: stated, editorialShipping }));
-  const line = kept.next.cart[0];
-  assert.deepEqual([line.product.sourceShippingEstimated, line.product.sourceShippingUsd, line.product.sourceShipping], [true, 10, 10]);
-  assert.equal(line.quote.sourceShipping ?? 0, 0, 'the reserve stays outside the total');
-  assert.equal(holdOf(kept.next.cart), 10 * tariff.fx);
-  // Without a catalog record, claiming "delivery unknown" against a page that states it is a changed product.
-  const claimed = { type: 'cart-add', product: product('h2', 40, { sourceShipping: 0, sourceShippingUsd: 0 }), variant: 'Black · 9' };
-  await assert.rejects(prepareAction(blank(), claimed, deps({ fetchProduct: stated, editorialShipping: async () => undefined })),
+test('the server charges the fixed rate for catalog and link orders, using only checked goods prices', async () => {
+  const knownShipping = async () => live(40, { shipping: 20, shippingCurrency: 'USD' });
+  const action = () => ({ type: 'cart-add', product: product('flat', 40, { sourceShipping: 0, sourceShippingUsd: 0 }), variant: 'Black · 9' });
+  for (const editorialShipping of [async () => undefined, async () => ({ sourceShippingUsd: 50, sourceShippingEstimated: false })]) {
+    const result = await prepareAction(blank(), action(), deps({ fetchProduct: knownShipping, editorialShipping }));
+    const [line] = result.next.cart;
+    assert.equal(line.quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
+    assert.equal(holdOf(result.next.cart), 0);
+    const placed = await prepareAction(result.next, checkout(result.next), deps({ fetchProduct: knownShipping, editorialShipping }));
+    assert.equal(placed.next.orders[0].quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
+    assert.equal(placed.next.orders[0].quote.storeShippingFixed, true);
+  }
+  await assert.rejects(prepareAction(blank(), action(), deps({ fetchProduct: async () => live(41) })),
     (error) => error instanceof ActionError && error.status === 409 && error.code === 'err_34');
-  // Items above $50 with the store's stated delivery: the delivery is in the total, not "free".
-  const expensive = { type: 'cart-add', product: product('h3', 120, { sourceShipping: 20, sourceShippingUsd: 20, sourceShippingEstimated: false }), variant: 'Black · 9' };
-  const charged = await prepareAction(blank(), expensive, deps({ fetchProduct: async () => live(120, { shipping: 20, shippingCurrency: 'USD' }) }));
-  assert.equal(charged.next.cart[0].quote.sourceShipping, Math.ceil(20 * tariff.fx));
-  assert.equal(holdOf(charged.next.cart), 0);
-  // At checkout an older cart line that claims a reserve is corrected to the stated delivery (err_35 with the new total).
-  const cart = addToCart(blank(), product('h4', 40, { sourceShipping: 0, sourceShippingUsd: 0 }), 'Black · 9', now, tariff);
-  const corrected = await prepareAction(cart, checkout(cart), deps({ fetchProduct: stated, editorialShipping: async () => undefined }));
-  assert.equal(corrected.refusal, 'err_35');
-  assert.equal(corrected.next.cart[0].product.sourceShippingEstimated, false);
-  assert.equal(corrected.next.cart[0].quote.sourceShipping, Math.ceil(20 * tariff.fx));
-  // The same line from a catalog card takes the catalog's $10 reserve at checkout: its $0 is corrected and shown first (err_37).
-  const catalogLine = await prepareAction(cart, { type: 'cart-check' }, deps({ fetchProduct: stated, editorialShipping }));
-  assert.equal(catalogLine.refusal, 'err_37');
-  assert.deepEqual([catalogLine.next.cart[0].product.sourceShippingEstimated, catalogLine.next.cart[0].product.sourceShippingUsd], [true, 10]);
-  assert.equal(holdOf(catalogLine.next.cart), 10 * tariff.fx);
-  // Once corrected, the next check passes.
-  const again = await prepareAction(catalogLine.next, { type: 'cart-check' }, deps({ fetchProduct: stated, editorialShipping }));
-  assert.equal(again.refusal, undefined);
 });
 
 test('the catalog record is found by canonical link in published cards and community deals only', () => {
@@ -205,89 +186,12 @@ test('the route maps coded errors and detects a stale revision', async () => {
   assert.equal(staleRevision(undefined, 0), true);
 });
 
-test('(h2) the store decides the delivery currency: a known EUR 0 against a page stating $20 is corrected', async () => {
-  const stated = async () => live(40, { shipping: 20, shippingCurrency: 'USD' });
-  const crafted = { sourceShipping: 0, sourceShippingUsd: 0, sourceShippingCurrency: 'EUR', sourceShippingEstimated: false };
-  await assert.rejects(prepareAction(blank(), { type: 'cart-add', product: product('k1', 40, crafted), variant: 'Black · 9' }, deps({ fetchProduct: stated })),
-    (error) => error instanceof ActionError && error.status === 409 && error.code === 'err_34');
-  const cart = addToCart(blank(), product('k1', 40, crafted), 'Black · 9', now, tariff);
-  assert.equal(cart.cart[0].quote.sourceShipping ?? 0, 0);
-  const result = await prepareAction(cart, checkout(cart), deps({ fetchProduct: stated }));
-  assert.equal(result.refusal, 'err_35');
-  const [line] = result.next.cart;
-  assert.deepEqual([line.product.sourceShippingEstimated, line.product.sourceShipping, line.product.sourceShippingCurrency], [false, 20, 'USD']);
-  assert.equal(line.quote.sourceShipping, Math.ceil(20 * tariff.fx));
-  assert.equal(result.next.orders.length, 0);
-});
-
-test('(h3) a claimed reserve against a page stating delivery in another supported currency takes that delivery', async () => {
-  const euro = async () => live(40, { shipping: 20, shippingCurrency: 'EUR' });
-  await assert.rejects(prepareAction(blank(), { type: 'cart-add', product: product('k2', 40), variant: 'Black · 9' }, deps({ fetchProduct: euro })),
-    (error) => error instanceof ActionError && error.code === 'err_34');
-  const cart = addToCart(blank(), product('k2', 40), 'Black · 9', now, tariff);
-  const result = await prepareAction(cart, { type: 'cart-check' }, deps({ fetchProduct: euro }));
-  assert.equal(result.refusal, 'err_35');
-  const [line] = result.next.cart;
-  assert.deepEqual([line.product.sourceShippingEstimated, line.product.sourceShippingCurrency, line.product.sourceShippingUsd], [false, 'EUR', 22]);
-  assert.equal(line.quote.sourceShipping, Math.ceil(22 * tariff.fx));
-  assert.equal(holdOf(result.next.cart), 0);
-});
-
-test('(h4) a known-free delivery the store does not state becomes the $10 reserve, and the order carries the hold', async () => {
-  const silent = async () => live(40);
-  const crafted = { sourceShipping: 0, sourceShippingUsd: 0, sourceShippingEstimated: false };
-  await assert.rejects(prepareAction(blank(), { type: 'cart-add', product: product('k3', 40, crafted), variant: 'Black · 9' }, deps({ fetchProduct: silent })),
-    (error) => error instanceof ActionError && error.status === 409 && error.code === 'err_34');
-  const cart = addToCart(blank(), product('k3', 40, crafted), 'Black · 9', now, tariff);
-  assert.equal(holdOf(cart.cart), 0);
-  const refused = await prepareAction(cart, checkout(cart), deps({ fetchProduct: silent }));
-  // Never checked with the store, the line's "known free" delivery becomes the reserve before the check (err_37: new hold).
-  assert.equal(refused.refusal, 'err_37');
-  const [line] = refused.next.cart;
-  assert.deepEqual([line.product.sourceShippingEstimated, line.product.sourceShippingUsd], [true, 10]);
-  assert.equal(holdOf(refused.next.cart), 10 * tariff.fx);
-  assert.equal(storeShippingReserves(refused.next.cart, tariff)[0].free, false);
-  // The customer sees the hold and checks out again: the order carries it outside the total.
-  const placed = await prepareAction(refused.next, checkout(refused.next), deps({ fetchProduct: silent }));
-  assert.equal(placed.refusal, undefined);
-  assert.equal(placed.next.orders.length, 1);
-  assert.equal(placed.next.orders[0].product.sourceShippingEstimated, true);
-  assert.equal(placed.next.orders[0].quote.storeShippingHold, 10 * tariff.fx);
-  // A catalog card whose delivery the operator confirmed keeps it when the store states none.
-  const confirmed = async () => ({ sourceShippingUsd: 6, sourceShippingEstimated: false });
-  const card = await prepareAction(blank(), { type: 'cart-add', product: product('k4', 40, crafted), variant: 'Black · 9' }, deps({ fetchProduct: silent, editorialShipping: confirmed }));
-  assert.deepEqual([card.next.cart[0].product.sourceShippingEstimated, card.next.cart[0].product.sourceShippingUsd], [false, 6]);
-  assert.equal(card.next.cart[0].quote.sourceShipping, Math.ceil(6 * tariff.fx));
-});
-
-test('(h5) the unknown-delivery hold is never below $10 outside the catalog: a $0 reserve is not free below $50', async () => {
-  const silent = async () => live(40);
-  const zero = { sourceShipping: 0, sourceShippingUsd: 0, sourceShippingEstimated: true };
-  const added = await prepareAction(blank(), { type: 'cart-add', product: product('m1', 40, zero), variant: 'Black · 9' }, deps({ fetchProduct: silent }));
-  assert.equal(holdOf(added.next.cart), 10 * tariff.fx);
-  assert.equal(storeShippingReserves(added.next.cart, tariff)[0].free, false);
-  // A larger hold the customer chose stays; a manual line from a store that hides its data gets the floor too.
-  const raised = await prepareAction(blank(), { type: 'cart-add', product: product('m2', 40, { sourceShipping: 25, sourceShippingUsd: 25 }), variant: 'Black · 9' }, deps({ fetchProduct: silent }));
-  assert.equal(holdOf(raised.next.cart), 25 * tariff.fx);
-  const manual = await prepareAction(blank(), { type: 'cart-add', product: product('m3', 40, { ...zero, sourceUrl:'https://merchant-example.com/product/m3', sourceManuallyConfirmed: true }), variant: 'Black · 9' }, deps({ fetchProduct: down }));
-  assert.equal(holdOf(manual.next.cart), 10 * tariff.fx);
-  // A catalog reserve is the operator's, even below $10.
-  const card = await prepareAction(blank(), { type: 'cart-add', product: product('m4', 40, zero), variant: 'Black · 9' }, deps({ fetchProduct: silent, editorialShipping: async () => ({ sourceShippingUsd: 4, sourceShippingEstimated: true }) }));
-  assert.equal(holdOf(card.next.cart), 4 * tariff.fx);
-  // An older cart line with a $0 reserve is raised at checkout and shown first (err_37), then the order carries $10.
-  const cart = addToCart(blank(), product('m5', 40, { ...zero, sourceCheckedAt: now }), 'Black · 9', now, tariff);
-  assert.equal(holdOf(cart.cart), 0);
-  const refused = await prepareAction(cart, checkout(cart), deps());
-  assert.equal(refused.refusal, 'err_37');
-  assert.equal(holdOf(refused.next.cart), 10 * tariff.fx);
-  const placed = await prepareAction(refused.next, checkout(refused.next), deps());
-  assert.equal(placed.refusal, undefined);
-  assert.equal(placed.next.orders[0].quote.storeShippingHold, 10 * tariff.fx);
-  // Above $50 from the store the reserve is free anyway: raising it changes nothing the customer sees, no refusal.
-  const big = addToCart(blank(), product('m6', 120, { ...zero, sourceCheckedAt: now }), 'Black · 9', now, tariff);
-  const free = await prepareAction(big, checkout(big), deps());
-  assert.equal(free.refusal, undefined);
-  assert.equal(free.next.orders.length, 1);
+test('a higher stated delivery and a changed delivery currency cannot charge customers more than the flat rate', async () => {
+  const state = addToCart(blank(), product('above', 100, { sourceShipping: 80, sourceShippingUsd: 80, sourceShippingEstimated: false }), 'Black · 9', now, tariff);
+  const checked = await prepareAction(state, { type: 'cart-check' }, deps({ fetchProduct: async () => live(100, { shipping: 93, shippingCurrency: 'EUR' }) }));
+  assert.equal(checked.refusal, undefined);
+  assert.equal(checked.next.cart[0].quote.sourceShipping, 0);
+  assert.equal(holdOf(checked.next.cart), 0);
 });
 
 test('(h5) without a store response a claimed known delivery is the reserve at cart-add', async () => {
@@ -296,6 +200,6 @@ test('(h5) without a store response a claimed known delivery is the reserve at c
   const added = await prepareAction(blank(), { type: 'cart-add', product: product('m1', 5, crafted), variant: 'Black · 9' }, deps({ fetchProduct: blocked }));
   const [line] = added.next.cart;
   assert.deepEqual([line.product.sourceShippingEstimated, line.product.sourceShippingUsd], [true, 10]);
-  assert.equal(line.quote.sourceShipping ?? 0, 0, 'the reserve stays outside the total');
-  assert.equal(holdOf(added.next.cart), 10 * tariff.fx);
+  assert.equal(line.quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
+  assert.equal(holdOf(added.next.cart), 0);
 });

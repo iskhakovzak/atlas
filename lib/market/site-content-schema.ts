@@ -112,7 +112,8 @@ export function mergeSiteContent(document: Partial<SiteContentDocument> | null |
       telegramSupport: contacts.telegramSupport ?? base.contacts.telegramSupport,
       telegramChannel: contacts.telegramChannel ?? base.contacts.telegramChannel,
       phone: contacts.phone ?? base.contacts.phone,
-      instagram: contacts.instagram ?? base.contacts.instagram,
+      // Use the official profile before the first save and respect a published contact choice.
+      instagram: document?.revision ? contacts.instagram ?? null : contacts.instagram ?? base.contacts.instagram,
       supportEmail: contacts.supportEmail ?? base.contacts.supportEmail,
       supportHours: contacts.supportHours ?? base.contacts.supportHours,
       pickupAddress: contacts.pickupAddress ?? base.contacts.pickupAddress,

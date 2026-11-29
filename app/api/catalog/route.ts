@@ -1,17 +1,20 @@
 import {publicBatchJob} from '@/lib/market/catalog-batch';
 import {publicSaleJob} from '@/lib/market/catalog-sale';
-import {importFailureText,invalidLinkText,readForImport,handOverManual,manualNote,storePageUrl,readStoreHealth,mapMerchantConcurrent,processCatalogBatch} from '@/lib/market/catalog-import-server';
+import {importFailureText,invalidLinkText,readForImport,saveCatalogItem,storePageUrl,readStoreHealth,mapMerchantConcurrent,processCatalogBatch} from '@/lib/market/catalog-import-server';
 import {readBatch,startBatch,controlBatch,claimBatch,finishBatch} from '@/lib/market/catalog-batch-server';
-import {withoutAuthor} from '@/lib/market/pricing-equal';
 import {z} from 'zod';
 import {identity,requirePermission,sameOrigin,requestJson,json,failure,HttpError,pricing,rateLimit} from '@/lib/market/server';
 import {catalogSaleRunner,validatedSaleSource} from '@/lib/market/catalog-sale-server';
 import {readCatalog,persistCatalog} from '@/lib/market/catalog-server';
-import {catalogDraftSchema,collectionSchema,canonicalCatalogUrl,importDraft,recheckedDraft,changeCatalog,publicCatalog,applyAutomaticCatalogImport,catalogRecheckBatchSize} from '@/lib/market/catalog-editor';
+import {catalogDraftSchema,collectionSchema,canonicalCatalogUrl,importDraft,recheckedDraft,changeCatalog,applyAutomaticCatalogImport,catalogRecheckBatchSize,markCatalogRefreshFailed} from '@/lib/market/catalog-editor';
 import {fetchProduct,fetchCollectionLinks,ManualEntryFallbackError} from '@/lib/importer/fetch';
+import {isConfirmedEbaySoldOut} from '@/lib/importer/ebay';
 import {refreshDueCatalog} from '@/lib/market/catalog-refresh';
 import {catalogMerchantRequest as merchantRequest} from '@/lib/importer/worker-fetch';
 import {apiErrorMessage,requestLocale} from '@/lib/market/i18n';
+import {publicCatalogCache} from '@/lib/market/catalog-list';
+import {loadPublicCatalogList} from '@/lib/market/public-catalog-server';
+import {homeCatalogPreview} from '@/lib/market/catalog-teaser';
 
 const ids=z.array(z.string().min(1).max(100)).min(1).max(100);
 /** Links per pasted batch; every link in it is read from its store at the same time. */
@@ -33,18 +36,33 @@ const commandSchema=z.discriminatedUnion('kind',[
   z.object({kind:z.literal('collection'),collection:collectionSchema}),
 ]);
 export async function GET(request:Request){try{
-  const admin=new URL(request.url).searchParams.get('admin')==='1';
-  let saleJob,batchJob;
-  if(admin){const user=await identity();await requirePermission(user,'catalog.manage');[saleJob,batchJob]=await Promise.all([catalogSaleRunner(user).read(user.userId).then(publicSaleJob),readBatch(user.userId).then(row=>publicBatchJob(row?.job))]);}
-  const [{document},currentPricing]=await Promise.all([readCatalog({backfill:!admin}),pricing()]);
-  return json(admin?{document,saleJob,batchJob,catalogFormat:'chunks-v2',storeHealth:await readStoreHealth()}:{...publicCatalog(document,currentPricing),pricing:withoutAuthor(currentPricing)});
+  const params=new URL(request.url).searchParams;
+  const admin=params.get('admin')==='1';
+  if(admin){
+    const user=await identity();
+    await requirePermission(user,'catalog.manage');
+    const [{document},saleJob,batchJob,storeHealth]=await Promise.all([
+      readCatalog(),
+      catalogSaleRunner(user).read(user.userId).then(publicSaleJob),
+      readBatch(user.userId).then(row=>publicBatchJob(row?.job)),
+      readStoreHealth(),
+    ]);
+    return json({document,saleJob,batchJob,catalogFormat:'chunks-v2',storeHealth});
+  }
+  if(params.get('view')==='home'){
+    const {products,pricing}=await loadPublicCatalogList();
+    return Response.json(homeCatalogPreview(products,pricing),{headers:{'Cache-Control':publicCatalogCache}});
+  }
+  // The public list is the same for every visitor (no session is read, nothing personal in it) and leaves the options,
+  // galleries and descriptions to GET /api/catalog/<id> (lib/market/catalog-list.ts): browsers keep it a minute and
+  // may show it for ten more while they ask again (3 November 2026).
+  return Response.json(await loadPublicCatalogList(),{headers:{'Cache-Control':publicCatalogCache}});
 }catch(error){return failure(error,request)}}
 export async function POST(request:Request){try{
   sameOrigin(request);const user=await identity();await requirePermission(user,'catalog.manage');
   const payload=z.object({revision:z.number().int().nonnegative(),command:commandSchema}).safeParse(await requestJson(request,200000));
   if(!payload.success)throw new HttpError(400, 'err_30');
-  let {command,revision}=payload.data;
-  let batchClaim:{id:string;claim:string}|undefined;
+  const {command,revision}=payload.data;
   if(command.kind==='batch-start'){
     const {document}=await readCatalog();if(command.collectionIds.some(id=>!document.collections.some(c=>c.id===id)))throw new HttpError(400,'err_33');
     return json({batchJob:publicBatchJob(await startBatch(user.userId,command,{email:user.email,method:user.method}))});
@@ -53,9 +71,10 @@ export async function POST(request:Request){try{
   if(command.kind==='batch-step'){
     const claimed=await claimBatch(user.userId,command.id);
     if(!claimed.claim||!claimed.urls)return json({batchJob:publicBatchJob(claimed.job)});
-    batchClaim={id:command.id,claim:claimed.claim};
-    const {document}=await readCatalog();revision=document.revision;
-    command={kind:'import-batch',urls:claimed.urls,collectionIds:claimed.job.collectionIds,country:claimed.job.country};
+    const {document:initial}=await readCatalog();
+    const {document,results}=await processCatalogBatch(initial,user,{urls:claimed.urls,collectionIds:claimed.job.collectionIds,country:claimed.job.country});
+    const batchJob=await finishBatch(user.userId,command.id,claimed.claim,results);
+    return json({document,results,batchJob:publicBatchJob(batchJob)});
   }
   if(command.kind==='sale-start'||command.kind==='sale-step'||command.kind==='sale-control'){
     await rateLimit(user.userId+':catalog-sale',30,60000);
@@ -82,16 +101,39 @@ export async function POST(request:Request){try{
       pricing(),
     ]);
     const results:string[]=[];
-    for(const [index,{id,entry}] of targets.entries()){if(!entry){results.push(`${id}: товар не найден`);continue}try{const read=fetched[index];if(!read)throw new Error('Нет ссылки на магазин');if('error' in read)throw read.error;const data=read.data,fresh=importDraft(data,entry.draft.collectionIds,entry.draft.country,Date.now());if(entry.autoManaged)applyAutomaticCatalogImport(document,fresh,Date.now(),currentPricing.rates);else entry.draft=recheckedDraft(entry.draft,fresh);document.availabilityReports=document.availabilityReports?.map(report=>report.productId===id&&!report.resolvedAt?{...report,resolvedAt:Date.now()}:report);results.push(`${entry.draft.name}: проверено`)}catch(error){entry.draft.lastCheckError=(error as Error).message.slice(0,500);entry.draft.importFailureReason=error instanceof ManualEntryFallbackError?error.reason:error instanceof Error&&error.name==='AbortError'?'timeout':undefined;const locale=requestLocale(request);results.push(`${entry.draft.name}: ${locale==='ru'?(error as Error).message:apiErrorMessage(422,locale)}`)}}
-    document.revision++;await persistCatalog(document,raw,user,'catalog.recheck',{ids:command.ids});return json({document,recheckResults:results});
+    let updated=document;
+    for(const [index,{id}] of targets.entries()){
+      const entry=updated.entries.find(item=>item.id===id);
+      if(!entry){results.push(`${id}: товар не найден`);continue}
+      const now=Date.now();
+      try{
+        const read=fetched[index];
+        if(!read)throw new Error('Нет ссылки на магазин');
+        if('error' in read)throw read.error;
+        const fresh=importDraft(read.data,entry.draft.collectionIds,entry.draft.country,now);
+        if(entry.autoManaged)applyAutomaticCatalogImport(updated,fresh,now,currentPricing.rates);
+        else entry.draft=recheckedDraft(entry.draft,fresh);
+        updated.availabilityReports=updated.availabilityReports?.map(report=>report.productId===id&&!report.resolvedAt?{...report,resolvedAt:now}:report);
+        results.push(`${entry.draft.name}: проверено`);
+      }catch(error){
+        if(isConfirmedEbaySoldOut(error))updated=markCatalogRefreshFailed(updated,id,error,now).document;
+        else{
+          entry.draft.lastCheckError=(error as Error).message.slice(0,500);
+          entry.draft.importFailureReason=error instanceof ManualEntryFallbackError?error.reason:error instanceof Error&&error.name==='AbortError'?'timeout':undefined;
+        }
+        const locale=requestLocale(request);
+        results.push(`${entry.draft.name}: ${locale==='ru'?(error as Error).message:apiErrorMessage(422,locale)}`);
+      }
+    }
+    updated.revision++;
+    await persistCatalog(updated,raw,user,'catalog.recheck',{ids:command.ids});
+    return json({document:updated,recheckResults:results});
   }
   if(command.kind==='import'||command.kind==='discover'||command.kind==='import-batch'){
     // No per-minute cap on the operator (owner, 27 October 2026: a large batch should run through in one go). The stores
     // are protected by the reads themselves: at most two at a time per store and eight in all (mapMerchantConcurrent).
     if(command.kind==='import-batch'){
-      const {results}=await processCatalogBatch(document,raw,user,command);
-      const batchJob=batchClaim?await finishBatch(user.userId,batchClaim.id,batchClaim.claim,results):undefined;
-      return json({document,results,batchJob:publicBatchJob(batchJob)});
+      return json(await processCatalogBatch(document,user,command));
     }
     // A link outside the store list or a malformed line is the operator's input error, not a service failure.
     let sourceUrl:string;
@@ -103,11 +145,9 @@ export async function POST(request:Request){try{
     if(command.collectionIds.some(id=>!document.collections.some(c=>c.id===id)))throw new HttpError(400, 'err_33');
     const read=await readForImport(sourceUrl,command.collectionIds,command.country);
     if(read.sourceUnavailable&&!read.draft.name&&!read.manual)throw new HttpError(422,read.failureMessage||'Магазин не отдал данные товара.');
-    const outcome=applyAutomaticCatalogImport(document,read.draft,Date.now(),(await pricing()).rates),importedId=outcome.id;
-    if(read.manual){handOverManual(document,importedId);document.revision++;await persistCatalog(document,raw,user,'catalog.import');return json({document,importedId,published:false,importNote:manualNote,manual:true})}
-    document.revision++;
-    await persistCatalog(document,raw,user,'catalog.import');
-    return json({document,importedId,published:outcome.published,importNote:outcome.note,...(read.sourceUnavailable?{importNote:read.failureMessage.slice(0,500),importFailureReason:read.failureReason}:{})});
+    const {document:next,result}=await saveCatalogItem(document,user,read);
+    const {id:importedId,note:importNote,...outcome}=result;
+    return json({document:next,importedId,importNote,...outcome});
   }
   const report=command.kind==='publish'||command.kind==='confirm'?{published:0,skipped:[] as string[]}:undefined;
   let next;try{next=changeCatalog(document,command,Date.now(),await pricing(),report)}catch(error){throw new HttpError(400,(error as Error).message)}

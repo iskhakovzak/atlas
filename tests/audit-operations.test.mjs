@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder, cancelOrder, saveDeliveryProfile, updateOrderIssueCase, parseState, setParcel, receiveOrder, requestExtraCharge, readyToWeigh, parcelStageOf} from '../lib/market/domain.ts';
+import {products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder, cancelOrder, saveDeliveryProfile, updateOrderIssueCase, parseState, setParcel, receiveOrder, requestExtraCharge, readyToWeigh, parcelStageOf, tariff} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
 import {operatorQueue, operatorQueueCounts, queueSummaries} from '../lib/market/operator-queue-server.ts';
 import {orderCredit, operatorNextStep, orderIdleDays, parseQueueCursor, queueTabTotals, queueCursor, queueMatches, queueSearchFields, queueTabsOf, slimQueueAccount} from '../lib/market/operator-queue.ts';
@@ -30,6 +30,7 @@ function seed() {
   const [a, b] = anna.orders.map((order) => order.id);
   for (const id of [a, b]) { anna = confirmDemoPayment(anna, id, 1100); anna = advanceOrder(anna, id, 0, 1200); anna = advanceOrder(anna, id, 1, 1300); }
   anna = inspectWarehouseOrder(anna, a, {condition: 'damaged', quantityReceived: 1, notes: 'Порван', services: [], packageGroup: ''}, 1400);
+  anna = setParcel(anna, a, 'Fixture carrier', 'TRACK-FIXTURE-052', '', 1450);
   anna = {...anna, communication: {...anna.communication, phone: '+998 91 555 44 33'}};
   accounts.push({id: 'email:anna@x.uz', name: 'Анна', state: anna, revision: 7});
 
@@ -109,13 +110,15 @@ test('a page carries trimmed accounts: listed orders and their parcel, related e
   assert.deepEqual(parseState(JSON.stringify(sent.state)), sent.state);
 });
 
-test('search runs on the server: item, recipient, phone digits, order number; one order by link whatever its tab', async () => {
+test('search runs on the server: item, recipient, phone digits, order and tracking numbers; one order by link whatever its tab', async () => {
   const {db, accounts} = seed();
   const bob = accounts[1];
   const backpack = bob.state.orders.find((order) => order.product.name === 'Синий рюкзак');
   assert.deepEqual((await operatorQueue(db, {tab: 'refunds', q: 'рюкзак'})).orderIds, [backpack.id]);
   assert.deepEqual((await operatorQueue(db, {tab: 'active', q: 'рюкзак'})).orderIds, []);
   assert.equal((await operatorQueue(db, {tab: 'active', q: '7776655'})).total, 6);
+  const a = accounts[0].state.orders.find((order) => order.parcel?.trackingNumber === 'TRACK-FIXTURE-052');
+  assert.deepEqual((await operatorQueue(db, {tab: 'active', q: 'track-fixture-052'})).orderIds, [a.id]);
   assert.equal((await operatorQueue(db, {tab: 'active', q: 'Самарканд'})).total, (await operatorQueue(db, {tab: 'active'})).total);
   const byLink = await operatorQueue(db, {tab: 'active', order: backpack.id});
   assert.deepEqual(byLink.orderIds, [backpack.id]);
@@ -202,6 +205,7 @@ test('operatorNextStep: the operator step is shown exactly where the order can m
   // A store charges its own shipping: confirming it comes before the buyout.
   let t = saveDeliveryProfile(blank(), profile('Бобур Алиев', '+998 93 000 11 22'), 'Дом');
   t = checkout(addToCart(t, storeItem('p2', {sourceShippingEstimated: true, sourceShippingUsd: 8}), 'US 9', 2000), 'p2', 2001);
+  t = { ...t, orders: t.orders.map(order => ({ ...order, quote: { ...order.quote, storeShippingFixed: undefined, storeShippingHold: 8 * tariff.fx } })) };
   t = confirmDemoPayment(t, t.orders[0].id, 2100);
   look(t, t.orders[0].id, {kind: 'yours', key: 'storeShipping'});
   // A cancelled order is done, unless an issue is still open.
@@ -215,11 +219,13 @@ test('operatorNextStep: a delivered order whose duty Atlas pays but never settle
   s = checkout(addToCart(s, storeItem('p3'), 'US 9', 1000), 'p3', 1001);
   const base = s.orders[0];
   // Older orders reached status 5 before the duty rule; the card still shows the "confirm duty" button.
-  const delivered = {...base, status: 5, quote: {...base.quote, customsHelp: 4000, customsDuty: 120000}};
+  const paid = confirmDemoPayment(s, base.id, 1002).orders[0];
+  const delivered = {...paid, status: 5, quote: {...base.quote, customsHelp: 4000, customsDuty: 120000}};
   assert.deepEqual(operatorNextStep(delivered), {kind: 'yours', key: 'customs'});
   // Settled duty, or no customs help at all: nothing left to do.
   assert.equal(operatorNextStep({...delivered, customsSettlement: {estimated: 120000, actual: 120000, actualUsd: 10, refund: 0, extra: 0, at: 2000}}), null);
   assert.equal(operatorNextStep({...base, status: 5}), null);
+  assert.equal(operatorNextStep({...delivered, payment: base.payment}), null);
   // An open problem still comes first; a cancelled order never asks for the duty.
   assert.deepEqual(operatorNextStep(updateOrderIssueCase({...s, orders: [delivered]}, delivered.id, 'merchant', 'open', undefined, 2300).orders[0]), {kind: 'yours', key: 'problem'});
   assert.equal(operatorNextStep({...delivered, cancelled: true}), null);
@@ -238,4 +244,35 @@ test('queueTabTotals: the admin overview counts the same orders as the /operatio
   const counts = await operatorQueueCounts(db);
   assert.deepEqual(queueTabTotals(accounts), {active: counts.active, attention: counts.attention});
   assert.deepEqual(queueTabTotals([]), {active: 0, attention: 0});
+});
+
+test('queue filters by the real transit stage before pagination and finds a request by its ID',async()=>{
+ const {db,accounts}=seed();
+ const account=accounts[2];
+ const [clear,customs,tashkent]=account.state.orders;
+ const batchId=customs.batchId;
+ const orders=account.state.orders.map(item=>item.id===clear.id?{...item,status:4}:item.id===customs.id?{...item,status:4,transitStage:'customs'}:item.id===tashkent.id?{...item,status:4,transitStage:'tashkent'}:item);
+ db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...account.state,orders}),account.id);
+ const result=await operatorQueue(db,{tab:'active',stage:5,limit:1});
+ assert.deepEqual(result.orderIds,[customs.id]);
+ assert.equal(result.total,1);
+ assert.equal(result.nextCursor,null);
+ assert.ok(result.counts.active>result.total);
+ assert.deepEqual((await operatorQueue(db,{tab:'active',q:batchId})).orderIds,[customs.id]);
+});
+
+test('operator payment review carries pending lines of the same request across different stores',async()=>{
+ const {db,accounts}=seed();
+ const account=accounts[2], [first,second,unrelated]=account.state.orders;
+ const orders=[
+  {...first,manualCheckout:true},
+  {...second,batchId:first.batchId,manualCheckout:true,product:{...second.product,sourceUrl:'https://other.example.com/item'}},
+  unrelated,
+ ];
+ db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...account.state,orders}),account.id);
+ const page=await operatorQueue(db,{tab:'active',order:first.id});
+ assert.deepEqual(page.orderIds,[first.id]);
+ assert.deepEqual(new Set(page.accounts[0].state.orders.map(order=>order.id)),new Set([first.id,second.id]));
+ const total=orders[0].payment.amount+orders[1].payment.amount;
+ assert.equal(page.accounts[0].state.orders.reduce((sum,order)=>sum+order.payment.amount,0),total);
 });

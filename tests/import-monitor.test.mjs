@@ -48,6 +48,8 @@ test('the customer block gives every way to call back; a guest is named as one; 
   assert.match(lines, /📞 \+998901234567/);
   assert.match(lines, /✉️ aziz@example\.com/);
   assert.match(lines, /<a href="tg:\/\/user\?id=777">/);
+  assert.match(lines, /https:\/\/atlasmarket\.uz\/admin\?tab=customers&amp;customer=phone%3A%2B998901234567/);
+  assert.match(customerLines({...customer,telegramUsername:'verified_buyer'}), /https:\/\/t\.me\/verified_buyer/);
   assert.equal(customerLines(undefined), 'Покупатель: не вошёл в аккаунт');
   assert.match(customerLines({userId: 'tg:1', name: 'A'}), /Контакта нет/);
   const message = eventMessage({host: 'www.nike.com', url: 'https://nike.com/p?a=1&b=<x>', kind: 'failed', detail: 'Магазин <b>', customer});
@@ -164,10 +166,12 @@ test('the cron worker signs its own path; the site accepts it and refuses it for
   await assert.rejects(runMonitor({ATLAS_SITE_URL: 'https://atlasmarket.uz'}, fetcher), /secret_missing/);
 });
 
-test('wiring: the import route reports live attempts, skips the warm-up, and always opens the manual form', () => {
+test('wiring: the import route reports live attempts, skips warm-up notices and offers the manual form on merchant errors', () => {
   const route = readFileSync(new URL('../app/api/import/route.ts', import.meta.url), 'utf8');
   assert.match(route, /manualEntryAvailable: true, orderByHand: canManuallyEnter, monitored/);
-  assert.match(route, /if \(leader\) \{/);
+  assert.match(route, /async \(\{outcome, checkedAt\}\) => \{[\s\S]*?kind: 'ok', quiet: warm/);
+  const flights = readFileSync(new URL('../lib/importer/import-flight.ts', import.meta.url), 'utf8');
+  assert.match(flights, /if \(inFlight\.get\(key\) === entry\) \{\s+remember\(key, outcome\);\s+await onChecked\?\.\(check\)/);
   assert.match(route, /!isSupportedStoreHost\(host\) && !warm\) monitorImport/);
   assert.match(route, /replay: true/);
   const clipboard = readFileSync(new URL('../app/use-clipboard-link.ts', import.meta.url), 'utf8');

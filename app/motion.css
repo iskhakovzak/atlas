@@ -213,8 +213,8 @@ html[data-theme="dark"] .account-skeleton :is(i, b) { background-image: linear-g
    Pages with a bar fixed to the bottom (home, cart, order by link) only fade: a moving parent would carry the bar with it. */
 #main.view-entered > :not(script, footer, .breadcrumb) { animation: atlas-view-in .3s cubic-bezier(.22, 1, .36, 1) both; }
 #main.view-entered > :nth-child(n + 4):not(footer) { animation-delay: 40ms; }
-html:is([data-view="catalog"], [data-view="cart"], [data-view="link"]) #main.view-entered { animation: atlas-fade-in .22s ease-out both; }
-html:is([data-view="catalog"], [data-view="cart"], [data-view="link"]) #main.view-entered > * { animation: none; }
+html:is([data-view="catalog"], [data-view="cart"], [data-view="link"], [data-view="checkout"]) #main.view-entered { animation: atlas-fade-in .22s ease-out both; }
+html:is([data-view="catalog"], [data-view="cart"], [data-view="link"], [data-view="checkout"]) #main.view-entered > * { animation: none; }
 @keyframes atlas-view-in { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
 
 /* Touch screens keep :hover after a tap: account tiles and arrows would stay lifted. */

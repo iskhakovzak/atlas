@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
 // Never print row contents: account and identity tables contain private information.
-export const requiredTables = Object.freeze([
+const legacyTables = Object.freeze([
   'market_accounts','market_audit_events','market_auth_challenges','market_auth_links',
   'market_auth_sessions','market_auth_tokens','market_backup_exports','market_customer_notes',
   'market_customers','market_identity_documents','market_import_cache','market_import_outcomes',
@@ -12,12 +12,19 @@ export const requiredTables = Object.freeze([
   'market_provider_jobs','market_push_subscriptions','market_rate_limits','market_settings',
   'market_staff_directory','market_web_vitals',
 ]);
+export const requiredTables = Object.freeze([
+  ...legacyTables, 'market_promo_codes', 'market_promo_redemptions', 'market_vat_scenarios',
+]);
 
 export function inspectBackup(backup) {
   const tables = backup && typeof backup === 'object' && backup.tables && typeof backup.tables === 'object' ? backup.tables : {};
-  const missing = requiredTables.filter(name => !Object.hasOwn(tables, name));
-  const invalid = requiredTables.filter(name => Object.hasOwn(tables, name) && !Array.isArray(tables[name]));
-  return {missing, invalid, tablesComplete: missing.length === 0 && invalid.length === 0};
+  const legacy = backup?.format === 'atlas-backup-v1' && backup.scope === undefined;
+  const expectedTables = legacy ? legacyTables : requiredTables;
+  const missing = expectedTables.filter(name => !Object.hasOwn(tables, name));
+  const invalid = expectedTables.filter(name => Object.hasOwn(tables, name) && !Array.isArray(tables[name]));
+  // The built-in administrator export deliberately carries only selected tables and no private file contents.
+  const partial = backup?.scope === 'selected-d1-tables';
+  return {missing, invalid, legacy, partial, tablesComplete: !partial && missing.length === 0 && invalid.length === 0};
 }
 
 async function main() {

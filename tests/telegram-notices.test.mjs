@@ -111,9 +111,10 @@ test('sound: night in Tashkent (22–08) and purely informational notices arrive
 test('one notice: escaped title and text, "action needed", product and order, its own https button', () => {
   const orders = [{ id: 'AT-1A2B3C4D5E6F', product: { name: 'Кроссовки <Nike> Air Zoom Pegasus 41 & ещё очень длинное название модели' } }];
   const message = formatTelegramNotices([notice('n1', noon, { orderId: 'AT-1A2B3C4D5E6F', title: 'Ответ <b>ок</b>', message: 'A & B <script>' })], orders, 'ru', origin, noon);
-  assert.match(message.text, /^<b>Ответ &lt;b&gt;ок&lt;\/b&gt;<\/b>\nA &amp; B &lt;script&gt;\n/);
+  assert.match(message.text, /^<b>Ответ &lt;b&gt;ок&lt;\/b&gt;<\/b>\n/);
+  assert.match(message.text, /\nA &amp; B &lt;script&gt;$/);
   assert.ok(!message.text.includes('<script>'));
-  const about = message.text.split('\n').at(-1);
+  const about = message.text.split('\n')[1];
   assert.ok(about.endsWith(' · AT-1A2B3C4D5E6F'));
   assert.ok(about.includes('…'));
   assert.ok(about.replace(' · AT-1A2B3C4D5E6F', '').replace(/&lt;|&gt;|&amp;/g, '_').length <= 60);

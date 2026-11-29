@@ -3,6 +3,7 @@ import {database, deferBackground, operator} from './server';
 import {recordImport, type ImportEvent, type MonitorCustomer, type MonitorDeps} from './import-monitor';
 import {sendTelegram, telegramNoticesLive} from '@/lib/auth/server';
 import type {AuthUser} from '@/lib/auth/core';
+import {verifiedTelegramProfile} from '@/lib/auth/telegram-contact';
 
 // The import monitor's runtime side (lib/market/import-monitor.ts): who gets the messages and how to reach the customer.
 
@@ -35,20 +36,23 @@ export async function ownerTelegram(): Promise<string | undefined> {
 /** The customer's name and every attached way to reach them (phone, email, Telegram). */
 export async function monitorCustomer(user: AuthUser | null): Promise<MonitorCustomer | undefined> {
   if (!user) return undefined;
-  const subjects = new Set([user.userId]);
+  const db=database(), subjects = new Set([user.userId]);
   try {
-    const links = await database().prepare('SELECT subject FROM market_auth_links WHERE user_id=?').bind(user.userId).all<{subject: string}>();
+    const links = await db.prepare('SELECT subject FROM market_auth_links WHERE user_id=?').bind(user.userId).all<{subject: string}>();
     for (const row of links.results ?? []) subjects.add(row.subject);
   } catch (error) {
     console.error('Import monitor contact lookup failed', String(error).slice(0, 200));
   }
   const pick = (prefix: string) => [...subjects].find(subject => subject.startsWith(prefix))?.slice(prefix.length);
+  const telegramId=pick('tg:');
+  const telegram=telegramId?await verifiedTelegramProfile(db,'tg:'+telegramId).catch(()=>null):null;
   return {
     userId: user.userId,
     name: user.displayName,
     phone: pick('phone:'),
     email: user.email || pick('email:'),
-    telegramId: pick('tg:'),
+    telegramId,
+    telegramUsername:telegram?.username??undefined,
   };
 }
 

@@ -88,7 +88,8 @@ html[data-theme="dark"] .catalog-import-hint {
 .catalog-search input { flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; outline: 0; background: transparent; color: var(--cat-ink); font: inherit; font-size: 16px; }
 .catalog-search input::placeholder { color: var(--cat-muted); opacity: 1; }
 .catalog-search input::-webkit-search-cancel-button { display: none; }
-.catalog-search > svg, .catalog-search > button { flex: none; }
+.catalog-search > :is(svg, label, button) { flex: none; }
+.catalog-search > label { display: inline-flex; align-items: center; cursor: text; }
 .catalog-sets-toggle { display: none; }
 .catalog-page .catalog-search input:focus-visible { outline: 0; }
 .catalog-categories { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 4px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
@@ -598,15 +599,14 @@ html[data-theme="dark"] .pcard-save:focus-visible { outline-color: var(--c-brand
   .store-head-id { gap: var(--space-3); }
   .store-head-id > .store-logo { width: 52px !important; height: 52px !important; }
   .store-head h1 { font-size: var(--fs-24); }
-  /* Phones: the header stays short so the products start on the first screen — the lead is the grid itself, the
-     button is the arrow beside the field (its word stays for screen readers). */
+  /* The product grid follows the store terms and link form. */
   .store-head-lead { display: none; }
   .store-head-terms { gap: var(--space-1) var(--space-2); }
   .store-head-terms li { min-height: 32px; padding: 0 var(--space-3) 0 var(--space-2); font-size: var(--fs-13); }
   .store-link { padding-top: var(--space-3); }
   .store-link-label { font-size: var(--fs-14); }
-  .store-link-row > .btn { position: relative; width: var(--h-lg); padding: 0; justify-content: center; }
-  .store-link-go { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .store-link-row { grid-template-columns: minmax(0, 1fr); }
+  .store-link-row > .btn { justify-content: center; }
   .store-about { margin-top: var(--space-8); }
   .store-about h2 { font-size: var(--fs-20); }
   .store-about-grid { grid-template-columns: minmax(0, 1fr); }
@@ -624,8 +624,8 @@ html[data-theme="dark"] .store-link .store-link-field > input:not([type="checkbo
 /* While the catalog loads: the store row and the chips' room (app/catalog-view.tsx `controlsLoading`), so the grid
    below does not move when they arrive. Heights of the real rows at each width. */
 .catalog-bar-placeholder { height: 162px; }
-.catalog-bar-placeholder.is-store { height: 46px; }
-@media (min-width: 761px) { .catalog-bar-placeholder { height: 212px; } .catalog-bar-placeholder.is-store { height: 40px; } }
+.catalog-bar-placeholder.quick-only { height: 46px; }
+@media (min-width: 761px) { .catalog-bar-placeholder { height: 212px; } .catalog-bar-placeholder.quick-only { height: 40px; } }
 @media (min-width: 1024px) { .catalog-bar-placeholder { height: 164px; } }
 
 /* Small chips in the card's text (owner, 2 November 2026: on the photo they covered the product): «Топ-цена» on the

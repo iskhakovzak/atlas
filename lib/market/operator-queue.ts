@@ -1,7 +1,7 @@
 // The operator's order queue: which tab an order belongs to, how search matches it, and the trimmed account the
 // browser gets with each order. Shared by the server (GET /api/operations?queue=1) and app/order-workspace.tsx,
 // so both sides sort and filter orders the same way.
-import {blank,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
+import {awaitsStoreShipping,blank,canConfirmCustomsDuty,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
 
 export const operatorQueueTabs=['active','attention','done','refunds'] as const;
 export type OperatorQueueTab=typeof operatorQueueTabs[number];
@@ -47,7 +47,7 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  if(order.status>=5){
   if(issueOpen||claimOpen)return {kind:'yours',key:'problem'};
   // Delivered before its duty was settled (older orders): the card still shows "Подтвердить пошлину", so it is the operator's move.
-  return order.quote.customsHelp&&!order.customsSettlement?{kind:'yours',key:'customs'}:null;
+  return canConfirmCustomsDuty(order)?{kind:'yours',key:'customs'}:null;
  }
  const services=order.warehouseServiceRequests??[];
  if(
@@ -63,7 +63,7 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  if(issueOpen||claimOpen||(inspection&&inspection.condition!=='ok'&&!inspectionSettled))return {kind:'yours',key:'problem'};
  if(order.status===0){
   if(order.payment?.status==='pending')return {kind:'waiting',key:'payment'};
-  if(order.product.sourceShippingEstimated&&!order.storeShippingSettlement)return {kind:'yours',key:'storeShipping'};
+  if(awaitsStoreShipping(order))return {kind:'yours',key:'storeShipping'};
   return {kind:'yours',key:'buyout'};
  }
  if(order.status===1)return {kind:'yours',key:'receive'};
@@ -81,21 +81,21 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  // "В Ташкенте" is a physical mark and is never held back; the duty is checked only before "Доставлен" (domain.ts advanceOrder).
  if(order.transitStage==='customs')return {kind:'yours',key:'toTashkent'};
  // Atlas pays customs for this order: the duty customs charged is entered before the order is marked delivered.
- if(order.quote.customsHelp&&!order.customsSettlement)return {kind:'yours',key:'customs'};
+ if(canConfirmCustomsDuty(order))return {kind:'yours',key:'customs'};
  return {kind:'yours',key:'deliver'};
 }
 /** Whole days since the last event of the order (its history), or since it was placed. */
 export const orderIdleDays=(order:Pick<Order,'history'|'createdAt'>,now:number)=>Math.max(0,Math.floor((now-(order.history.at(-1)?.at??order.createdAt))/86400000));
 
-export type QueueSearchFields={id:string;productName?:string;brand?:string;variant?:string;accountName?:string;accountId?:string;profilePhone?:string;recipient?:string;recipientPhone?:string;city?:string};
+export type QueueSearchFields={id:string;batchId?:string;productName?:string;brand?:string;variant?:string;accountName?:string;accountId?:string;profilePhone?:string;recipient?:string;recipientPhone?:string;city?:string;trackingNumber?:string};
 export function queueSearchFields(order:Order,account?:{id:string;name:string;state:Pick<State,'communication'>}):QueueSearchFields{
- return {id:order.id,productName:order.product.name,brand:order.product.brand,variant:order.variant,accountName:account?.name,accountId:account?.id,profilePhone:account?.state.communication.phone,recipient:order.delivery?.recipient,recipientPhone:order.delivery?.phone,city:order.delivery?.city};
+ return {id:order.id,batchId:order.batchId,productName:order.product.name,brand:order.product.brand,variant:order.variant,accountName:account?.name,accountId:account?.id,profilePhone:account?.state.communication.phone,recipient:order.delivery?.recipient,recipientPhone:order.delivery?.phone,city:order.delivery?.city,...(order.parcel?{trackingNumber:order.parcel.trackingNumber}:{})};
 }
-/** Order number, item, brand, variant, customer name or id/email, recipient, city; phones by 4+ digits. */
+/** Order and tracking numbers, product, customer and recipient details. Phones also match by 4+ digits. */
 export function queueMatches(fields:QueueSearchFields,query:string){
  const needle=query.trim().toLocaleLowerCase();
  if(!needle)return true;
- const searchable=[fields.id,fields.productName,fields.brand,fields.variant,fields.accountName,fields.accountId,fields.profilePhone,fields.recipient,fields.recipientPhone,fields.city];
+ const searchable=[fields.id,fields.batchId,fields.productName,fields.brand,fields.variant,fields.accountName,fields.accountId,fields.profilePhone,fields.recipient,fields.recipientPhone,fields.city,fields.trackingNumber];
  const digits=query.replace(/\D/g,""),phones=`${fields.profilePhone??''} ${fields.recipientPhone??''}`.replace(/\D/g,"");
  return searchable.filter(Boolean).join(" ").toLocaleLowerCase().includes(needle)||digits.length>=4&&phones.includes(digits);
 }
@@ -118,6 +118,10 @@ export type OperatorQueueResponse={
 export function slimQueueAccount(account:{id:string;name:string;revision:number;updatedAt:number;state:State},orderIds:ReadonlySet<string>):OperatorQueueAccount{
  const listed=account.state.orders.filter(order=>orderIds.has(order.id));
  const keep=new Set(listed.flatMap(order=>parcelOrders(account.state,order).map(item=>item.id)));
+ const pendingBatches=new Set(listed.filter(order=>order.manualCheckout&&!order.cancelled&&order.payment?.status==='pending').map(order=>order.batchId).filter(Boolean));
+ for(const order of account.state.orders){
+  if(order.batchId&&pendingBatches.has(order.batchId)&&!order.cancelled&&order.payment?.status==='pending')keep.add(order.id);
+ }
  for(const order of listed)keep.add(order.id);
  const orders=account.state.orders.filter(order=>keep.has(order.id));
  const related=(orderId?:string)=>!!orderId&&keep.has(orderId);

@@ -9,7 +9,7 @@ import { priorityMerchantProfiles } from './merchant-profiles.ts';
 import { isEbayStoreHost } from './stores.ts';
 import { inferNikeFootwearSizeSystem } from '../market/nike-size-chart.ts';
 import { publicJsonStates } from './public-state.ts';
-import { sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
+import { casioUkWatchModel, ProductPageRequiredError, sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
 import { enrichMerchantOptions } from './merchant-options.ts';
 import { extractShopifyHtml } from './shopify.ts';
 import { safeVariantSourceUrl } from './variant-normalization.ts';
@@ -976,6 +976,12 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
   }
   const colorAt = dims.indexOf('color_name') >= 0 ? dims.indexOf('color_name') : dims.findIndex(name => /^(style|pattern)_name$/.test(name));
   const sizeAt = dims.indexOf('size_name');
+  const graphics = dims[colorAt] === 'style_name' && dims.includes('processor_description') && dims.includes('computer_memory_size')
+    && rows.every(row => /^(?:RTX|GTX|RX)\s+\d{3,4}\b/i.test(row.values[colorAt]));
+  const configNames: Record<string, string> = {processor_description: 'Processor', computer_memory_size: 'RAM', size_name: 'Screen', style_name: 'Graphics'};
+  const visual = jsonAfterKey(html, 'visualDimensions', Math.max(0, html.indexOf('"landingAsinColor"')));
+  const visualIndexes = Array.isArray(visual) ? visual.map(name => dims.indexOf(name)) : [];
+  const usesVisualKey = visualIndexes.length > 0 && visualIndexes.every(index => index >= 0);
   const rest = dims.map((_, index) => index).filter(index => index !== colorAt && index !== sizeAt);
   const selectedRow = rows.find(row => row.asin === selectedId)!;
   const selectedColor = colorAt >= 0 ? selectedRow.values[colorAt] : undefined;
@@ -1007,27 +1013,39 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
   const variants: ProductVariant[] = bounded.map(({asin, values}) => {
     const color = colorAt >= 0 ? values[colorAt] || undefined : undefined;
     const sizeParts = [sizeAt, ...rest].filter(index => index >= 0).map(index => values[index]).filter(Boolean);
-    const size = sizeParts.join(' · ') || undefined;
+    const size = graphics ? undefined : sizeParts.join(' · ') || undefined;
     const own = asin === selectedId;
-    const known = own ? landing.availabilityKnown : stock.has(asin);
-    const gallery = color ? galleries.get(color) : undefined;
+    // For these laptops Amazon's swatches describe compatibility with the selected processor/GPU, not stock
+    // for another ASIN's full configuration. That option's own page will verify it when chosen.
+    const known = own ? landing.availabilityKnown : !graphics && stock.has(asin);
+    const key = usesVisualKey ? visualIndexes.map(index => values[index]).filter(Boolean).join(' ') : color;
+    const gallery = key ? galleries.get(key) ?? (color ? galleries.get(color) : undefined) : undefined;
     return {
       id: asin,
       sourceUrl: `https://www.amazon.com/dp/${asin}?th=1&psc=1`,
       color,
       size,
-      sizeLabel: sizeAt >= 0 ? 'Размер' : undefined,
-      options: dims.map((name, index) => ({name: amazonDimensionNames[name] ?? clean(name.replace(/_name$/, '').replace(/_/g, ' ')), value: values[index]})).filter(option => option.value),
+      sizeLabel: !graphics && sizeAt >= 0 ? 'Размер' : undefined,
+      options: dims.map((name, index) => ({name: (graphics ? configNames[name] : undefined) ?? amazonDimensionNames[name] ?? clean(name.replace(/_name$/, '').replace(/_/g, ' ')), value: values[index]})).filter(option => option.value),
       label: values.filter(Boolean).join(' · '),
       // An unknown combination stays offered (it exists as a child ASIN); the live check confirms it before the cart.
-      available: own ? landing.available : stock.get(asin) ?? true,
+      available: own ? landing.available : graphics || (stock.get(asin) ?? true),
       availabilityKnown: known,
       price: own ? landing.price : undefined,
       image: gallery?.[0],
+      ...(gallery?.length ? {images: gallery} : {}),
     };
   });
-  const colorwayImages = [...galleries].map(([color, images]) => ({color, images}));
-  return {variants, colorwayImages, selectedId, selectedColor, complete: bounded.length === rows.length ? undefined : false};
+  // Export a group gallery only when its matched configurations agree. Every option keeps its own exact gallery.
+  const byColor = new Map<string, string[] | null>();
+  for (const variant of variants) {
+    if (!variant.color || !variant.images?.length) continue;
+    const existing = byColor.get(variant.color);
+    if (existing === undefined) byColor.set(variant.color, variant.images);
+    else if (existing && existing.join('\n') !== variant.images.join('\n')) byColor.set(variant.color, null);
+  }
+  const colorwayImages = [...byColor].flatMap(([color, images]) => images ? [{color, images}] : []);
+  return {variants, colorwayImages, selectedId, selectedColor, graphics, complete: bounded.length === rows.length ? undefined : false};
 }
 
 function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
@@ -1058,15 +1076,19 @@ function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
   const availabilityBlock = /id=["']availability["']/i.test(html);
   const twister = title ? amazonTwister(html, sourceUrl, {price, available: !unavailable, availabilityKnown: availabilityBlock}) : undefined;
   const variants: ProductVariant[] = twister?.variants ?? (title ? [{label: 'Выбранный вариант', available: !unavailable, availabilityKnown: availabilityBlock, price, image: images[0]}] : []);
+  const active = twister?.graphics ? variants.find(item => item.id === twister.selectedId) : undefined;
+  const nameKey = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const configurationWords = new Set(active?.options?.map(option => nameKey(option.value)));
+  const productName = active ? title?.split(/,\s*/).filter(part => !configurationWords.has(nameKey(part))).join(', ') || title : title;
   const warnings: string[] = ['Доставка магазина не опубликована — указан изменяемый резерв $10; для заказа из магазина от $50 его не берём.'];
   if (price === undefined) warnings.unshift('Цена не найдена в американском блоке Amazon: укажите её со страницы выбранного варианта.');
   if (unavailable) warnings.push('Amazon сообщает, что выбранный товар недоступен.');
   return {
     ...(twister ? {colorwayImages: twister.colorwayImages, selectedVariantId: twister.selectedId, selectedVariantColor: twister.selectedColor, variantScope: 'group' as const, variantsComplete: twister.complete} : {}),
-    title,
+    title: productName,
     brand,
     category,
-    declarationDescription: declarationFor(category, title ?? '', brand),
+    declarationDescription: declarationFor(category, productName ?? '', brand),
     image: images[0],
     images,
     price,
@@ -1558,7 +1580,9 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   // Sephora US and Spain put product JSON-LD in a script without the usual
   // type attribute. Accept only these exact storefront hosts and the exact
   // listing URL; recommendations must never supply another item's price.
-  const sourceHost = new URL(sourceUrl).hostname.toLowerCase().replace(/^www\./, '');
+  const source = new URL(sourceUrl);
+  const sourceHost = source.hostname.replace(/^www\./, '');
+  const casioWatch = casioUkWatchModel(source);
   if (sourceHost === 'sephora.com' || sourceHost === 'sephora.es') {
     for (const match of html.matchAll(/<script\b(?=[^>]*\bid\s*=\s*["']linkJSON["'])[^>]*>([\s\S]*?)<\/script>/gi)) {
       try {
@@ -1578,12 +1602,22 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   const matchesNode = (node: Record<string, unknown>) =>
     sameListing(node.url) || sameListing(node['@id']) || offerUrls(node).some(sameListing);
   const hasListingUrl = (node: Record<string, unknown>) => Boolean(node.url || node['@id'] || offerUrls(node).some(Boolean));
+  // An ItemList can give its recommendations fragment IDs on the current page. Only a product or offer URL
+  // that identifies this page can override its explicit SearchResultsPage or CollectionPage declaration.
+  const declaresCollection = nodes.some(node => [node['@type']].flat().some(type =>
+    typeof type === 'string' && /(?:^|\/)(?:CollectionPage|SearchResultsPage)$/.test(type)) && sameListing(node.url));
+  if (declaresCollection && !/^product(?:\.|$)/i.test(meta['og:type'] ?? '') && !productNodes.some(node =>
+    [node.url, ...offerUrls(node)].some(value => typeof value === 'string' && !value.trimStart().startsWith('#') && sameListing(value)))) {
+    throw new ProductPageRequiredError();
+  }
+
   // Recommendation products can precede the actual product in JSON-LD. Keep a
   // matched parent group so its full option matrix survives the selection.
+  // Casio watch links select a specific model; a product without a URL cannot identify it.
   const groupNode = productNodes.find(n => Array.isArray(n.hasVariant) && n.hasVariant.length > 0 && (matchesNode(n) || n.hasVariant.some((child: Record<string, unknown>) => child && matchesNode(child))))
     ?? productNodes.find(n => [n['@type']].flat().includes('Product') && matchesNode(n))
     ?? productNodes.find(matchesNode)
-    ?? productNodes.find(n => !hasListingUrl(n) && (!Array.isArray(n.hasVariant) || !n.hasVariant.some((child: Record<string, unknown>) => child && hasListingUrl(child))));
+    ?? (!casioWatch ? productNodes.find(n => !hasListingUrl(n) && (!Array.isArray(n.hasVariant) || !n.hasVariant.some((child: Record<string, unknown>) => child && hasListingUrl(child)))) : undefined);
   // Vans publishes the option matrix in ProductGroup and the base offer/gallery
   // in a separate exact-URL Product. Merge only that explicitly matching parent.
   const groupChildren = Array.isArray(groupNode?.hasVariant) ? groupNode.hasVariant : [];
@@ -1687,7 +1721,8 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
         meta["product:price:currency"] ??
         meta["og:price:currency"] ??
         microdata("priceCurrency"),
-    ).toUpperCase() || (firstQuote && /^[A-Z]{3}$/.test(firstQuote.currency) && children.every((child: Record<string, unknown>) => childQuote(child).currency === firstQuote.currency) ? firstQuote.currency : undefined));
+    ).toUpperCase() || (firstQuote && /^[A-Z]{3}$/.test(firstQuote.currency) && children.every((child: Record<string, unknown>) => childQuote(child).currency === firstQuote.currency) ? firstQuote.currency : undefined)
+      || (sourceHost === 'newbalance.com' && ownQuote && /^[A-Z]{3}$/.test(ownQuote.currency) && ownSizes.every(child => childQuote(child).currency === ownQuote.currency) ? ownQuote.currency : undefined));
   // Douglas and some pharmacies put the pack size ("30 ML", "50 g") into the JSON-LD name; the page title names the product.
   const sizeOnlyName = /^\s*\d+(?:[.,]\d+)?\s*(?:ml|mL|cl|l|g|gr|kg|mg|oz|fl\.?\s?oz|мл|г|шт|uds?\.?|pcs?)\.?\s*$/i;
   const ldName = typeof p?.name === "string" && !sizeOnlyName.test(p.name) ? p.name : undefined;
@@ -1720,7 +1755,7 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   const brand = zara?.brand ?? (structuredBrand ? readableBrand(structuredBrand, sourceUrl, {siteName: meta["og:site_name"], shopHandle: shopifyShopHandle(html)}) : new URL(sourceUrl).hostname.replace(/^www\./, ""));
   // The page's own breadcrumbs name the department ("Coats & Jackets"); the title and the top-level
   // category ("Men's Fashion, Shoes & Accessories") are only a guess when the crumbs say nothing.
-  const category = breadcrumbCategory(nodes) ?? inferProductCategory(
+  const category = casioWatch ? 'Аксессуары' : breadcrumbCategory(nodes) ?? inferProductCategory(
     [title, clean(p?.category), clean(p?.description)].filter(Boolean).join(" "),
     brand,
   );
@@ -1756,7 +1791,7 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
         ? number(offerQuote(childOffer).price) : undefined,
       image: safeImage(Array.isArray(child.image) ? child.image[0] : child.image, sourceUrl),
     };
-  }).filter((item: ProductVariant) => item.label).slice(0, 80);
+  }).filter((item: ProductVariant) => item.label).slice(0, sourceHost === 'newbalance.com' ? 250 : 80);
   // Some stores repeat a parent SKU across sizes. Such IDs cannot identify a
   // selected combination: retain the existing exact-label verification path.
   const variantIdCounts = new Map<string, number>();

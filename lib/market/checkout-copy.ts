@@ -3,8 +3,7 @@ import { verbatim, withCyrillic } from './uz-cyrl.ts';
 
 /**
  * Words of the guest cart, the one-page checkout and «Заказ принят» (redesign stage 6, 1 November 2026). The recipient
- * fields keep their words in cartCopy.checkout (lib/market/customer-copy.ts). Payment is simulated: nothing here says a
- * card was charged; the pay button marks the order paid in Atlas while no payment provider is connected.
+ * fields use cartCopy.checkout (lib/market/customer-copy.ts). The saved request continues in the Atlas Telegram bot.
  * Promo codes are Latin text: written through `code()` so the Cyrillic Uzbek copy leaves them as typed.
  */
 type Copy = {
@@ -24,10 +23,10 @@ type Copy = {
     promo: { label: string; placeholder: string; apply: string; remove: string; checking: string; applied: (code: string, sum: string) => string; percent: (value: string) => string; fixed: (sum: string) => string; onlyService: string; minOrder: (sum: string) => string; open: string };
     /** `done`: the status row once the stores answered (the row keeps its place, owner 2 November 2026). */
     check: { running: string; done: string; changedTitle: string; changedHint: string; failed: string; retry: string; rechecked: string };
-    /** `short`: the button of the pinned bar, which already shows the sum beside it (one big sum on the screen). */
-    pay: { button: (sum: string) => string; short: string; busy: string; signinFirst: string; demo: string; consentFirst: string; paying: string };
+    purchase: { before: string; link: string; after: string };
+    pay: { busy: string; signinFirst: string };
   };
-  success: { title: string; text: (n: number) => string; total: string; demo: string; numbers: string; passportTitle: string; passportText: (name: string) => string; passportReady: string; addPassport: string; orders: string; catalog: string; paid: string; signin: string; paidNow: string };
+  success: { title: string; text: (n: number) => string; total: string; numbers: string; passportTitle: string; passportText: (name: string) => string; passportReady: string; addPassport: string; orders: string; catalog: string; paid: string; signin: string; paidNow: string };
 };
 
 const n = (count: number, one: string, few: string, many: string) => {
@@ -60,13 +59,14 @@ export const checkoutCopy: Record<Locale, Copy> = /*@__PURE__*/withCyrillic({
       customs: { title: 'Таможня', none: 'Пошлины нет: заказ укладывается в лимит получателя.', noneShort: 'Без пошлины' },
       sum: { title: 'Из чего сумма', storeShipping: 'Доставка магазина до склада', guarantee: 'Гарантия сохранности', duty: 'Пошлина', promo: c => `Промокод ${c}`, balance: 'С баланса Atlas', dutyLater: 'Пошлина — посчитаем после входа', promoBase: 'Скидка с комиссии Atlas', total: 'К оплате', hold: sum => `Отдельно удерживается ${sum} на доставку магазина — в сумму не входит.`, items: count => `${count} ${n(count, 'товар', 'товара', 'товаров')}`, later: count => `Ещё ${count} шт. отложено в корзине — их можно оформить позже.` },
       promo: { label: 'Промокод', placeholder: 'Например, ATLAS10', apply: 'Применить', remove: 'Убрать', checking: 'Проверяем…', applied: (c, sum) => `Промокод ${c}: −${sum}`, percent: value => `−${value} от комиссии Atlas`, fixed: sum => `−${sum} от комиссии Atlas`, onlyService: 'Скидка только с комиссии Atlas: цену товара, доставку, сбор за оплату таможни и пошлину промокод не меняет.', minOrder: sum => `Действует от ${sum}.`, open: 'Есть промокод?' },
-      check: { running: 'Сверяем цены и наличие с магазинами…', done: 'Цены и наличие сверены с магазинами', changedTitle: 'С момента добавления изменилась цена', changedHint: 'Итог ниже уже пересчитан по новой цене.', failed: 'Не удалось сверить цены. Проверьте связь и повторите.', retry: 'Повторить', rechecked: 'Расчёт устарел, и мы сверили цены заново. Проверьте итог и нажмите «Оплатить» ещё раз.' },
-      pay: { button: sum => `Оплатить ${sum}`, short: 'Оплатить', busy: 'Оформляем…', signinFirst: 'Войдите, чтобы оплатить', demo: 'Демо-оплата: платёжный провайдер ещё не подключён, деньги с карты не списываются.', consentFirst: 'Отметьте согласие с таможенными условиями.', paying: 'Отмечаем оплату…' },
+      check: { running: 'Сверяем цены и наличие с магазинами…', done: 'Цены и наличие сверены с магазинами', changedTitle: 'С момента добавления изменилась цена', changedHint: 'Итог ниже уже пересчитан по новой цене.', failed: 'Не удалось сверить цены. Проверьте связь и повторите.', retry: 'Повторить', rechecked: 'Расчёт обновился. Проверьте итог и продолжите оформление.' },
+      purchase: { before: 'Отправляя заявку, вы принимаете ', link: 'условия выкупа', after: '. Оплату согласует оператор в Telegram.' },
+      pay: { busy: 'Оформляем…', signinFirst: 'Войдите, чтобы продолжить' },
     },
     success: {
       title: 'Заказ принят', text: count => count > 1 ? `Оформили ${count} заказа одной посылкой. Следующий шаг — паспорт получателя для таможни.` : 'Следующий шаг — паспорт получателя для таможни.',
       total: 'Сумма заказа',
-      demo: 'Оплата отмечена в Atlas в демо-режиме: платёжный провайдер не подключён, деньги не списывались.', numbers: 'Номера заказов',
+      numbers: 'Номера заказов',
       passportTitle: 'Паспорт получателя', passportText: name => `Нужен для таможенной декларации${name ? ` на имя ${name}` : ''}. Займёт минуту.`, passportReady: 'Паспорт этого получателя уже добавлен — ничего делать не нужно.',
       addPassport: 'Добавить паспорт', orders: 'Мои заказы', catalog: 'Продолжить покупки', paid: 'Оплачено', signin: 'Войдите, чтобы увидеть заказ.', paidNow: 'Оплата отмечена.',
     },
@@ -94,13 +94,14 @@ export const checkoutCopy: Record<Locale, Copy> = /*@__PURE__*/withCyrillic({
       customs: { title: 'Bojxona', none: 'Boj yo‘q: buyurtma qabul qiluvchi limitiga sig‘adi.', noneShort: 'Bojsiz' },
       sum: { title: 'Summa nimadan iborat', storeShipping: 'Do‘kondan omborgacha yetkazish', guarantee: 'Saqlash kafolati', duty: 'Boj', promo: c => `${c} promokodi`, balance: 'Atlas balansidan', dutyLater: 'Boj — kirgandan keyin hisoblaymiz', promoBase: 'Atlas komissiyasidan chegirma', total: 'To‘lov', hold: sum => `Do‘kon yetkazishi uchun alohida ${sum} ushlab turiladi — summaga kirmaydi.`, items: count => `${count} ta tovar`, later: count => `Savatda yana ${count} dona keyinroq rasmiylashtirish uchun qoldirilgan.` },
       promo: { label: 'Promokod', placeholder: 'Masalan, ATLAS10', apply: 'Qo‘llash', remove: 'Olib tashlash', checking: 'Tekshiryapmiz…', applied: (c, sum) => `${c} promokodi: −${sum}`, percent: value => `Atlas komissiyasidan −${value}`, fixed: sum => `Atlas komissiyasidan −${sum}`, onlyService: 'Chegirma faqat Atlas komissiyasidan: promokod tovar narxi, yetkazish, bojxona to‘lovi uchun yig‘im va bojni o‘zgartirmaydi.', minOrder: sum => `${sum} dan amal qiladi.`, open: 'Promokodingiz bormi?' },
-      check: { running: 'Narx va mavjudlikni tekshiryapmiz…', done: 'Narx va mavjudlik tekshirildi', changedTitle: 'Qo‘shilgandan beri narx o‘zgardi', changedHint: 'Quyidagi jami yangi narx bo‘yicha qayta hisoblangan.', failed: 'Narxlarni tekshirib bo‘lmadi. Aloqani tekshirib, qayta urinib ko‘ring.', retry: 'Qayta urinish', rechecked: 'Hisob-kitob eskirdi, narxlarni qayta tekshirdik. Jamini tekshirib, «To‘lash»ni yana bosing.' },
-      pay: { button: sum => `${sum} to‘lash`, short: 'To‘lash', busy: 'Rasmiylashtiryapmiz…', signinFirst: 'To‘lash uchun kiring', demo: 'Demo to‘lov: to‘lov provayderi hali ulanmagan, kartadan pul yechilmaydi.', consentFirst: 'Bojxona shartlariga roziligingizni belgilang.', paying: 'To‘lovni belgilayapmiz…' },
+      check: { running: 'Narx va mavjudlikni tekshiryapmiz…', done: 'Narx va mavjudlik tekshirildi', changedTitle: 'Qo‘shilgandan beri narx o‘zgardi', changedHint: 'Quyidagi jami yangi narx bo‘yicha qayta hisoblangan.', failed: 'Narxlarni tekshirib bo‘lmadi. Aloqani tekshirib, qayta urinib ko‘ring.', retry: 'Qayta urinish', rechecked: 'Hisob-kitob yangilandi. Jamini tekshirib, rasmiylashtirishni davom ettiring.' },
+      purchase: { before: 'Arizani yuborish orqali ', link: 'xarid shartlarini', after: ' qabul qilasiz. Operator to‘lovni Telegramda kelishadi.' },
+      pay: { busy: 'Rasmiylashtiryapmiz…', signinFirst: 'Davom etish uchun kiring' },
     },
     success: {
       title: 'Buyurtma qabul qilindi', text: count => count > 1 ? `${count} ta buyurtma bitta jo‘natmada rasmiylashtirildi. Keyingi qadam — bojxona uchun qabul qiluvchining pasporti.` : 'Keyingi qadam — bojxona uchun qabul qiluvchining pasporti.',
       total: 'Buyurtma summasi',
-      demo: 'To‘lov Atlasda demo rejimda belgilandi: to‘lov provayderi ulanmagan, pul yechilmadi.', numbers: 'Buyurtma raqamlari',
+      numbers: 'Buyurtma raqamlari',
       passportTitle: 'Qabul qiluvchining pasporti', passportText: name => `Bojxona deklaratsiyasi uchun kerak${name ? ` (${name} nomiga)` : ''}. Bir daqiqa vaqt oladi.`, passportReady: 'Bu qabul qiluvchining pasporti allaqachon qo‘shilgan — hech narsa qilish shart emas.',
       addPassport: 'Pasport qo‘shish', orders: 'Buyurtmalarim', catalog: 'Xaridni davom ettirish', paid: 'To‘langan', signin: 'Buyurtmani ko‘rish uchun kiring.', paidNow: 'To‘lov belgilandi.',
     },
@@ -128,13 +129,14 @@ export const checkoutCopy: Record<Locale, Copy> = /*@__PURE__*/withCyrillic({
       customs: { title: 'Customs', none: 'No duty: the order fits the recipient’s allowance.', noneShort: 'No duty' },
       sum: { title: 'What the total is made of', storeShipping: 'Store delivery to the warehouse', guarantee: 'Safe-arrival guarantee', duty: 'Duty', promo: c => `Promo code ${c}`, balance: 'From Atlas balance', dutyLater: 'Duty — worked out after you sign in', promoBase: 'Off the Atlas fee', total: 'To pay', hold: sum => `${sum} is held separately for store delivery — not part of the total.`, items: count => `${count} ${count === 1 ? 'item' : 'items'}`, later: count => `${count} more left in the cart for later.` },
       promo: { label: 'Promo code', placeholder: 'For example, ATLAS10', apply: 'Apply', remove: 'Remove', checking: 'Checking…', applied: (c, sum) => `Promo code ${c}: −${sum}`, percent: value => `−${value} off the Atlas fee`, fixed: sum => `−${sum} off the Atlas fee`, onlyService: 'The discount comes off the Atlas fee only: the item price, delivery, the customs payment fee and the duty stay the same.', minOrder: sum => `Valid from ${sum}.`, open: 'Have a promo code?' },
-      check: { running: 'Checking prices with the stores…', done: 'Prices checked with the stores', changedTitle: 'The price changed since you added it', changedHint: 'The total below already uses the new price.', failed: 'Could not check the prices. Check your connection and try again.', retry: 'Try again', rechecked: 'The quote had expired, so we checked the prices again. Review the total and press “Pay” again.' },
-      pay: { button: sum => `Pay ${sum}`, short: 'Pay', busy: 'Placing the order…', signinFirst: 'Sign in to pay', demo: 'Demo payment: no payment provider is connected yet, nothing is charged to your card.', consentFirst: 'Tick your agreement with the customs terms.', paying: 'Recording the payment…' },
+      check: { running: 'Checking prices with the stores…', done: 'Prices checked with the stores', changedTitle: 'The price changed since you added it', changedHint: 'The total below already uses the new price.', failed: 'Could not check the prices. Check your connection and try again.', retry: 'Try again', rechecked: 'We refreshed your quote. Review the total and continue.' },
+      purchase: { before: 'By sending your request, you accept the ', link: 'purchase terms', after: '. An operator will arrange payment in Telegram.' },
+      pay: { busy: 'Saving your request…', signinFirst: 'Sign in to continue' },
     },
     success: {
       title: 'Order placed', text: count => count > 1 ? `${count} orders placed as one parcel. Next step — the recipient’s passport for customs.` : 'Next step — the recipient’s passport for customs.',
       total: 'Order total',
-      demo: 'The payment was recorded in Atlas in demo mode: no payment provider is connected and no money was taken.', numbers: 'Order numbers',
+      numbers: 'Order numbers',
       passportTitle: 'Recipient’s passport', passportText: name => `Needed for the customs declaration${name ? ` in the name of ${name}` : ''}. Takes a minute.`, passportReady: 'This recipient’s passport is already added — nothing to do.',
       addPassport: 'Add passport', orders: 'My orders', catalog: 'Continue shopping', paid: 'Paid', signin: 'Sign in to see the order.', paidNow: 'Payment marked.',
     },

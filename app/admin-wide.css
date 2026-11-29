@@ -31,6 +31,7 @@ main[data-view="operations"] .ops-next{display:inline-flex;align-items:flex-star
 main[data-view="operations"] .ops-next svg{flex:none;margin-top:1px}
 main[data-view="operations"] .compact-order-name>.ops-next.is-yours{color:var(--day-accent,var(--c-brand));font-weight:600}
 main[data-view="operations"] .compact-order-name>.ops-next.is-waiting{color:var(--day-muted,var(--c-ink-2))}
+main[data-view="operations"] :is(.ops-row-tracking,.ops-tracking-number){overflow-wrap:anywhere}
 main[data-view="operations"] .status-badge.is-waiting{background:transparent;border:1px solid var(--day-line-strong,var(--c-line-strong));color:var(--day-muted,var(--c-ink-2))}
 main[data-view="operations"] .ops-action-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:12px 0 16px;padding:12px 14px;border:1px solid var(--day-line,var(--c-line));border-radius:var(--r-control);background:var(--day-surface,#fff)}
 main[data-view="operations"] .ops-action-bar>.micro{flex:1 1 240px;margin:0}

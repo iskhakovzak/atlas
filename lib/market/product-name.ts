@@ -208,12 +208,12 @@ export function withoutRepeatedBrand(name: string, brand?: string): string {
  * checkout, orders, parcels, notices): without the department word, the brand once, recased. With `withoutBrand`
  * (the catalog card prints the brand on its own line) the brand also leaves the start.
  */
-export function productTitle(name: string, brand?: string, { withoutBrand = '' as string | false }: { withoutBrand?: string | false } = {}): string {
+export function productTitle(name: string, brand?: string, { withoutBrand, color }: { withoutBrand?: string | false; color?: string } = {}): string {
   const mark = (brand ?? '').trim();
   const text = displayCase(withoutRepeatedBrand(withoutDepartment(name, mark), mark), mark);
-  if (!withoutBrand) return text;
   // The card's brand line may be the store's spelling of the brand ("adidas" for "ADIDAS"): both leave the start.
-  return upperFirst(nameWithoutBrand(nameWithoutBrand(text, mark), withoutBrand));
+  const title = withoutBrand ? upperFirst(nameWithoutBrand(nameWithoutBrand(text, mark), withoutBrand)) : text;
+  return color && title && !title.toLowerCase().includes(color.toLowerCase()) ? `${title} · ${color}` : title;
 }
 
 /* Option values: "s" → "S", "2xl" → "2XL", "one size" → "One size", "BLACK / WHITE" → "Black / White". */

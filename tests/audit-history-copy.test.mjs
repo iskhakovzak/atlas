@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   products, blank, addToCart, cartSignature, checkoutCart, confirmStoreShipping, approveStoreShippingExtra, confirmDemoPayment,
-  advanceOrder, inspectWarehouseOrder, receiveOrder, cancelOrder, money, setParcel, stateSchema,
+  advanceOrder, inspectWarehouseOrder, receiveOrder, cancelOrder, money, setParcel, stateSchema, tariff,
 } from '../lib/market/domain.ts';
 import { renderHistory, renderNotification, localizeLegacyStoredCopy, historyCodes, notificationCodes } from '../lib/market/history-copy.ts';
 import { formatSum } from '../lib/market/home-copy.ts';
@@ -15,6 +15,8 @@ const item = { ...products[0], id: 'link-1', name: 'Кроссовки', usd: 20
 
 function journey() {
   let s = addToCart(blank(), item, 'US 9', 1000);
+  const [line] = s.cart;
+  s = { ...s, cart: [{ ...line, quote: { ...line.quote, sourceShipping: 0, storeShippingFixed: undefined, storeShippingHold: 10 * tariff.fx, total: line.quote.total - line.quote.sourceShipping } }] };
   s = checkoutCart(s, 'history-1', cartSignature(s.cart), false, 1001, customsVersion);
   const id = s.orders[0].id;
   s = confirmStoreShipping(s, id, 14, 1100);

@@ -145,6 +145,11 @@ function cleanVariant(value: unknown): ProductVariant | undefined {
   if (!label) return undefined;
   const variant: ProductVariant = { label, available: value.available !== false };
   for (const key of ['id', 'size', 'sizeLabel', 'color', 'image', 'sourceUrl', 'productId', 'sellerId', 'offerId', 'colorId'] as const) if (typeof value[key] === 'string') variant[key] = text(value[key], 3000);
+  if (Array.isArray(value.options)) variant.options = value.options.slice(0, 16).flatMap(entry => {
+    if (!isRecord(entry) || typeof entry.name !== 'string' || typeof entry.value !== 'string') return [];
+    const name = text(entry.name, 100), value = text(entry.value, 140);
+    return name && value ? [{name, value}] : [];
+  });
   if (typeof value.availabilityKnown === 'boolean') variant.availabilityKnown = value.availabilityKnown;
   for (const key of ['price', 'compareAtPrice', 'quantity', 'quantityMoreThan'] as const) { const number = finite(value[key]); if (number !== undefined && number >= 0) variant[key] = number; }
   return variant;

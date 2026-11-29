@@ -11,6 +11,8 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
+  ClipboardList,
+  FileText,
   Clock3,
   IdCard,
   Loader2,
@@ -55,7 +57,10 @@ import { mergeQueueAccounts, operatorNextStep, operatorQueueTabs, orderIdleDays,
 import {
   balanceEntries,
   balanceOf,
+  awaitsStoreShipping,
+  canConfirmCustomsDuty,
   cancelRefundAmount,
+  hasCustomsPrepayment,
   parcelOrders,
   readyToWeigh,
   settle,
@@ -99,6 +104,7 @@ import { calcCopy } from "@/lib/market/calc-copy";
 import { customsDutyAmount, usdText } from "./calc-summary";
 import { Money } from "./money";
 import { CustomerExtraCharge, ExtraChargeHistory, OperatorExtraCharges, insuranceShare } from "./order-extra-charges";
+import {launchCopy} from '@/lib/market/launch-copy';
 import { OperatorTelegramHint, TelegramSettingsRow } from "./telegram-notices-link";
 import { PushSettingsRow } from "./push-toggle";
 import { CustomerParcelClaim, OperatorParcelClaims } from "./parcel-claim";
@@ -110,6 +116,8 @@ import {
 } from "./market-ui";
 import { Modal } from "./modal";
 import { CostLines } from "./cost-lines";
+import { OrderCheckoutBreakdown } from "./order-checkout-breakdown";
+import { operatorCustomerPath } from "@/lib/market/operator-links";
 import {withCyrillic,pickLocale,uzText} from '@/lib/market/uz-cyrl';
 import {isUzbek} from '@/lib/market/i18n';
 // Payments are simulated: the notice speaks of a placed request, never of a payment received.
@@ -118,16 +126,16 @@ const storeShippingExtra = (o: Order) =>
   !o.storeShippingExtraApproved ? (o.storeShippingSettlement?.extra ?? 0) : 0;
 const warehouseExtra = (o: Order) =>
   !o.extraApproved ? (o.settlement?.extra ?? 0) : 0;
-// Atlas paid more duty than the prepaid estimate: the difference waits for the customer's approval.
+// A duty assessment above the prepaid estimate needs the customer's approval for the difference.
 const customsExtra = (o: Order) =>
   !o.customsExtraApproved ? (o.customsSettlement?.extra ?? 0) : 0;
 const isExtra = (o: Order) =>
   !o.cancelled && Boolean(storeShippingExtra(o) || warehouseExtra(o) || customsExtra(o));
 const extraAmount = (o: Order) => storeShippingExtra(o) || warehouseExtra(o) || customsExtra(o);
 const customsWords = /*@__PURE__*/withCyrillic({
-  ru: { over: "Пошлина больше предоплаты", confirm: "Подтвердить пошлину", title: "Пошлина, начисленная таможней", description: "Введите фактическую пошлину в USD. Если она меньше предоплаты, остаток сразу вернётся на баланс покупателя; если больше — разницу покупатель подтвердит.", actual: "Начисленная пошлина, USD", prepaid: "Предоплата пошлины", settled: (actual: string) => `Таможня начислила ${actual}.`, refund: (amount: string) => `Остаток ${amount} возвращён на баланс.`, extra: (amount: string) => `Доплата ${amount}`, saved: "Пошлина подтверждена", helpTitle: "Таможню оформляет Atlas", helpDuty: (estimate: string) => `Поручение принято. Предоплата пошлины ≈ ${estimate}: после выпуска сверим с таможней — остаток вернём на баланс, доплата только с вашего согласия.`, helpNoDuty: "Поручение принято. Посылка в пределах лимита — пошлина не ожидается, декларацию подготовит Atlas." },
-  uz: { over: "Boj oldindan to‘lovdan ko‘p", confirm: "Bojni tasdiqlash", title: "Bojxona hisoblagan boj", description: "Haqiqiy bojni USD da kiriting. Oldindan to‘lovdan kam bo‘lsa, qoldiq darhol xaridor balansiga qaytadi; ko‘p bo‘lsa — farqni xaridor tasdiqlaydi.", actual: "Hisoblangan boj, USD", prepaid: "Bojning oldindan to‘lovi", settled: (actual: string) => `Bojxona ${actual} hisobladi.`, refund: (amount: string) => `Qoldiq ${amount} balansga qaytarildi.`, extra: (amount: string) => `Qo‘shimcha to‘lov ${amount}`, saved: "Boj tasdiqlandi", helpTitle: "Bojxonani Atlas rasmiylashtiradi", helpDuty: (estimate: string) => `Topshiriq qabul qilindi. Boj oldindan to‘lovi ≈ ${estimate}: chiqarilgandan keyin bojxona bilan solishtiramiz — qoldiq balansga qaytadi, qo‘shimcha to‘lov faqat roziligingiz bilan.`, helpNoDuty: "Topshiriq qabul qilindi. Jo‘natma limit doirasida — boj kutilmaydi, deklaratsiyani Atlas tayyorlaydi." },
-  en: { over: "Duty above the prepayment", confirm: "Confirm duty", title: "Duty charged by customs", description: "Enter the actual duty in USD. If it is below the prepayment, the rest returns to the customer’s balance at once; if above, the customer approves the difference.", actual: "Duty charged, USD", prepaid: "Duty prepaid", settled: (actual: string) => `Customs charged ${actual}.`, refund: (amount: string) => `${amount} returned to the balance.`, extra: (amount: string) => `Extra ${amount}`, saved: "Duty confirmed", helpTitle: "Atlas handles customs", helpDuty: (estimate: string) => `Request accepted. Duty prepaid ≈ ${estimate}: after release we settle it with customs — the rest returns to your balance, any extra only with your consent.`, helpNoDuty: "Request accepted. The parcel is within the allowance — no duty expected; Atlas prepares the declaration." },
+  ru: { over: "Пошлина больше предоплаты", confirm: "Подтвердить пошлину", title: "Начисление пошлины", description: "Введите сумму начисления в USD. Излишек учтётся на внутреннем балансе в пределах записанной оплаты. Доплату согласует покупатель.", actual: "Начисленная пошлина, USD", prepaid: "Предоплата пошлины", settled: (actual: string) => `В Atlas учтено начисление ${actual}.`, refund: (amount: string) => `Остаток ${amount} учтён на внутреннем балансе.`, extra: (amount: string) => `Доплата ${amount}`, saved: "Начисление пошлины учтено", helpTitle: "Таможню оформляет Atlas", helpDuty: (estimate: string) => `Поручение принято. Предоплата пошлины ≈ ${estimate}: после выпуска сверим с таможней — остаток вернём на баланс, доплата только с вашего согласия.`, helpNoDuty: "Поручение принято. Посылка в пределах лимита — пошлина не ожидается, декларацию подготовит Atlas." },
+  uz: { over: "Boj oldindan to‘lovdan ko‘p", confirm: "Bojni tasdiqlash", title: "Hisoblangan boj", description: "Hisoblangan summani USD da kiriting. Ortiqcha summa ichki balansda qayd etilgan to‘lov doirasida hisobga olinadi. Qo‘shimcha to‘lovni xaridor tasdiqlaydi.", actual: "Hisoblangan boj, USD", prepaid: "Bojning oldindan to‘lovi", settled: (actual: string) => `Atlasda ${actual} miqdoridagi boj qayd etildi.`, refund: (amount: string) => `Qoldiq ${amount} ichki balansda hisobga olindi.`, extra: (amount: string) => `Qo‘shimcha to‘lov ${amount}`, saved: "Hisoblangan boj qayd etildi", helpTitle: "Bojxonani Atlas rasmiylashtiradi", helpDuty: (estimate: string) => `Topshiriq qabul qilindi. Boj oldindan to‘lovi ≈ ${estimate}: chiqarilgandan keyin bojxona bilan solishtiramiz — qoldiq balansga qaytadi, qo‘shimcha to‘lov faqat roziligingiz bilan.`, helpNoDuty: "Topshiriq qabul qilindi. Jo‘natma limit doirasida — boj kutilmaydi, deklaratsiyani Atlas tayyorlaydi." },
+  en: { over: "Duty above the prepayment", confirm: "Confirm duty", title: "Duty assessment", description: "Enter the assessed amount in USD. Atlas records any excess in the internal balance up to the payment on record. The customer must approve any extra charge.", actual: "Duty assessed, USD", prepaid: "Duty prepaid", settled: (actual: string) => `Atlas recorded a duty assessment of ${actual}.`, refund: (amount: string) => `${amount} recorded in the internal balance.`, extra: (amount: string) => `Extra ${amount}`, saved: "Duty assessment recorded", helpTitle: "Atlas handles customs", helpDuty: (estimate: string) => `Request accepted. Duty prepaid ≈ ${estimate}: after release we settle it with customs — the rest returns to your balance, any extra only with your consent.`, helpNoDuty: "Request accepted. The parcel is within the allowance — no duty expected; Atlas prepares the declaration." },
 });
 // The operator's button on a parcel already on its way (1 November 2026): two stages set by hand, then delivery.
 // The whole parcel moves at once, so the button says how many orders it moves (review, 1 November 2026).
@@ -138,7 +146,7 @@ const transitWords = /*@__PURE__*/withCyrillic({
 });
 /** At "В Ташкенте", an order whose customs Atlas handles waits for the duty before "Доставлен" (domain.ts advanceOrder). */
 const dutyBeforeDelivery = (o: Order) =>
-  !o.cancelled && o.status === 4 && o.transitStage === "tashkent" && Boolean(o.quote.customsHelp) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved));
+  !o.cancelled && o.status === 4 && o.transitStage === "tashkent" && hasCustomsPrepayment(o.quote) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved));
 const pendingChange = (o: Order) => (o.changeRequests ?? []).some((request) => request.status === "pending");
 const usd = (n: number) =>
   new Intl.NumberFormat("en-US", {
@@ -158,6 +166,27 @@ const opsStepCopy = /*@__PURE__*/withCyrillic({
   uz: { steps: { problem: "Sizning qadamingiz: muammoni hal qilish", storeShipping: "Sizning qadamingiz: do‘kon yetkazishi", buyout: "Sizning qadamingiz: xarid", receive: "Sizning qadamingiz: omborga qabul", inspect: "Sizning qadamingiz: omborda ko‘rik", service: "Sizning qadamingiz: ombor xizmati", weigh: "Sizning qadamingiz: tortish", tracking: "Sizning qadamingiz: trek-raqam", ship: "Sizning qadamingiz: Toshkentga jo‘natish", toCustoms: "Sizning qadamingiz: «Bojxonada» deb belgilash", toTashkent: "Sizning qadamingiz: «Toshkentda» deb belgilash", customs: "Sizning qadamingiz: bojni tasdiqlash", deliver: "Sizning qadamingiz: yetkazishni tasdiqlash", decision: "Mijoz javobini kutmoqda", payment: "Mijoz to‘lovini kutmoqda" } as Record<OperatorStepKey, string>, together: (id: string) => `${id} bilan birga tortiladi`, days: (n: number) => `${n} kun`, idle: (n: number) => `Buyurtmadagi oxirgi voqea — ${n} kun oldin`, buyoutTitle: "Xarid uchun", store: "Do‘kon", variant: "Variant", price: "Rasmiylashtirishdagi do‘kon narxi", each: "1 dona uchun", sku: "Artikul" },
   en: { steps: { problem: "Your step: resolve the issue", storeShipping: "Your step: store shipping", buyout: "Your step: buyout", receive: "Your step: receive at warehouse", inspect: "Your step: warehouse check", service: "Your step: warehouse service", weigh: "Your step: weigh", tracking: "Your step: tracking number", ship: "Your step: ship to Tashkent", toCustoms: "Your step: mark “Customs”", toTashkent: "Your step: mark “In Tashkent”", customs: "Your step: confirm duty", deliver: "Your step: confirm delivery", decision: "Waiting for customer reply", payment: "Waiting for customer payment" } as Record<OperatorStepKey, string>, together: (id: string) => `Weighed with ${id}`, days: (n: number) => `${n} d`, idle: (n: number) => `Last order event ${n} d ago`, buyoutTitle: "For buyout", store: "Store", variant: "Variant", price: "Store price at checkout", each: "per item", sku: "SKU" },
 });
+const operatorOrderCopy = /*@__PURE__*/withCyrillic({
+  ru: {
+    addTracking: "Добавить трек-номер", editTracking: "Изменить трек-номер", saveTracking: "Сохранить трек-номер", trackingSaved: "Трек-номер сохранён",
+    trackingHint: "Перевозчик и номер появятся в посылке покупателя.", carrier: "Перевозчик", warehouse: "Код склада",
+    search: "Номер заказа, трек, товар, имя, телефон или email", tools: "Команда, приёмка и заметки",
+    manualPayment: "Покупатель подтверждает заявку в Telegram. После сверки оплаты отметьте её в Atlas.",
+  },
+  uz: {
+    addTracking: "Trek raqamini qo‘shish", editTracking: "Trek raqamini o‘zgartirish", saveTracking: "Trek raqamini saqlash", trackingSaved: "Trek raqami saqlandi",
+    trackingHint: "Tashuvchi va raqam xaridorning jo‘natmasida ko‘rinadi.", carrier: "Tashuvchi", warehouse: "Ombor kodi",
+    search: "Buyurtma, trek, tovar, ism, telefon yoki email", tools: "Jamoa, qabul va eslatmalar",
+    manualPayment: "Xaridor arizani Telegramda tasdiqlaydi. To‘lovni tekshirgach, uni Atlasda qayd eting.",
+  },
+  en: {
+    addTracking: "Add tracking number", editTracking: "Edit tracking number", saveTracking: "Save tracking number", trackingSaved: "Tracking number saved",
+    trackingHint: "The carrier and number appear in the customer’s parcel.", carrier: "Carrier", warehouse: "Warehouse code",
+    search: "Order, tracking, item, name, phone or email", tools: "Team, receiving and notes",
+    manualPayment: "The customer confirms the request in Telegram. Verify payment, then record it in Atlas.",
+  },
+});
+
 /** The store's own price in its currency (lib/market/store-price.ts). */
 const storePriceText = formatStorePrice;
 const storeHost = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
@@ -202,27 +231,27 @@ function extraWhy(o: Order, siblings: readonly Order[], locale: Locale) {
  * The store-delivery reserve of lines the manager still checks with the store: since 4 October 2026 a hold apart from
  * the order sum, earlier a reserve inside it. One text for a whole store parcel (amounts summed over its lines).
  */
-function storeReserveText(lines: readonly Order[], locale: Locale, pricing: Pricing): ReactNode {
+function storeReserveText(lines: readonly Order[], locale: Locale): ReactNode {
   const ow = customerOrderCopy[locale];
   if (!lines.length) return null;
   if (lines.every((o) => o.quote.storeShippingHold !== undefined)) {
     const hold = lines.reduce((sum, o) => sum + (o.quote.storeShippingHold ?? 0), 0);
-    return hold > 0 ? <>{calcCopy[locale].hold}: {formatSum(hold, locale)} — {calcCopy[locale].holdNote.toLocaleLowerCase(locale === "en" ? "en-US" : "ru-RU")}. {ow.beforeBuyout}</> : calcCopy[locale].freeNote(usdText(pricing.storeShippingFreeFromUsd ?? 50, locale));
+    return hold > 0 ? <>{calcCopy[locale].hold}: {formatSum(hold, locale)} — {calcCopy[locale].holdNote.toLocaleLowerCase(locale === "en" ? "en-US" : "ru-RU")}. {ow.beforeBuyout}</> : ow.reserveWaived;
   }
   const reserve = lines.reduce((sum, o) => sum + (o.quote.sourceShipping ?? 0), 0);
-  return reserve ? <>{ow.reserveIncluded} {formatSum(reserve, locale)}. {ow.beforeBuyout}</> : ow.reserveWaived(usdText(pricing.storeShippingFreeFromUsd ?? 50, locale));
+  return reserve ? <>{ow.reserveIncluded} {formatSum(reserve, locale)}. {ow.beforeBuyout}</> : ow.reserveWaived;
 }
 const groupCopyFor = (locale: Locale) => orderGroupCopy[locale];
-const managerChecks = (o: Order) => !o.cancelled && o.status === 0 && o.product.sourceShippingEstimated === true && !o.storeShippingSettlement;
+const managerChecks = (o: Order) => !o.cancelled && o.status === 0 && awaitsStoreShipping(o);
 const customerOrderCopy = /*@__PURE__*/withCyrillic({
   ru: {
-    loginTitle: "Войдите, чтобы открыть заказы", loginDescription: "История покупок, фото и расчёты доступны в вашем профиле Atlas.", loginLabel: "Открыть вход", loading: "Загружаем заказы…", emptyTitle: "Здесь начнётся путь вашей покупки", emptyDescription: "Вставьте ссылку на товар — мы рассчитаем итог с доставкой в Ташкент.", choose: "Выбрать товар", filteredTitle: "В этом разделе пока пусто", filteredDescription: "Измените фильтр или поисковый запрос.", search: "Поиск заказа", source: "Источник товара", loadPhoto: "Загрузить фото из ссылки", loadingPhoto: "Загружаем…", checkoutTotal: "Сумма при оформлении", checkoutAt: "При оформлении", buyer: "Покупатель", cancelled: "Отменён", needDecision: "Нужно решение", extra: "Требуется доплата", awaitingPayment: "Ожидает оплаты", paymentWaiting: "Платёжный провайдер не подключён", paymentPaid: "Отметка сохранена в Atlas; провайдером не подтверждена", paymentRefunded: "Возврат отмечен во внутреннем балансе Atlas; перевода нет", paymentLine: "Платёж", noCharge: "Платёжный провайдер не подключён", providerPassed: "Платёжный провайдер не подключён", recordPayment: "Записать статус в Atlas", recipient: "Получатель", tracking: "Трек-номер", parcelRegistered: "Посылка зарегистрирована", warehouseDone: "Приёмка на складе завершена", warehouseProblem: "Склад зафиксировал проблему", received: "Получено", operations: "Операции", noOperations: "Дополнительные операции не назначены", agreements: "Согласования по заказу", pending: "НУЖНО РЕШЕНИЕ", approved: "ПОДТВЕРЖДЕНО", declined: "ОТКЛОНЕНО", reject: "Отклонить", confirm: "Подтвердить", managerChecking: "Менеджер подтверждает доставку у магазина", reserveIncluded: "В сумму заказа включён резерв", reserveWaived: (freeFrom: string) => `Резерв на доставку магазина не включён: при товарах из магазина дороже ${freeFrom} доставка магазина для вас бесплатна. Если магазин всё же возьмёт плату, доплата — только с вашего согласия.`, beforeBuyout: "Перед выкупом вы увидите подтверждённую стоимость.", managerConfirmed: "Менеджер подтвердил доставку магазина", actual: "Фактическая стоимость", reservedAtCheckout: "Резерв при оформлении", refundToBalance: "Вернули на баланс", extraApproved: "Доплата подтверждена", needApprove: "Нужно согласовать", reserveMatch: "Сумма совпала с резервом", balance: "Баланс", shippingOver: "Доставка превысила резерв", shippingCheaper: "Доставка оказалась дешевле", shippingRecalculated: "Доставка пересчитана", payableWeight: "Оплачиваемый вес", cost: "Стоимость", noExtra: "Доплата не требуется", checkExtra: "Проверить доплату", confirmStore: "Подтвердить доставку магазина", confirmBuyout: "Подтвердить выкуп", receiveWarehouse: "Принять на склад", weigh: "Взвесить и пересчитать", sendUzbekistan: "Отправить в Ташкент", confirmDelivery: "Подтвердить доставку", sendAfterApproval: "Отправка станет доступна после подтверждения в разделе «Мои заказы».", saveReceivingFirst: "Сначала сохраните приёмку товара в блоке оператора.", payFirst: "Выкуп станет доступен после подключения платёжного провайдера и подтверждения оплаты.", trackingFirst: "Перед отправкой добавьте перевозчика и трек-номер.", calculationHistory: "Расчёт и история", customsAccepted: "Таможенные условия приняты", balanceUsed: "Учтено во внутреннем балансе Atlas", actualWeight: "Фактический вес", dimensional: "Объёмный", cancelOrder: "Отменить заказ", storeModalTitle: "Доставка от магазина до склада", storeModalDescription: "Укажите фактическую итоговую стоимость в долларах. Если она ниже резерва, разница сразу вернётся покупателю на баланс.", actualStoreShipping: "Фактическая доставка магазина, USD", reserved: "Было заложено", saveRecalculate: "Подтвердить и пересчитать", warehouseModalTitle: "Взвешивание на складе", warehouseModalDescription: "Вес и размеры всей посылки, включая упаковку. Тариф зафиксирован в заказе.", dimensions: ["Фактический вес, кг", "Длина, см", "Ширина, см", "Высота, см"], volumeWeight: "Объёмный вес", paidShipping: "Было оплачено за доставку", afterWeighing: "После взвешивания", requestExtra: "Запросить доплату", returnBalance: "Зачислить во внутренний баланс Atlas", invalidValues: "Укажите корректные положительные значения.", confirmRecalculate: "Подтвердить перерасчёт", cancelTitle: "Отменить заказ до выкупа?", paymentTitle: "Записать статус оплаты в Atlas?", extraTitle: "Подтвердить сумму доплаты?", cancelDescription: "Заказ будет отменён, сумма вернётся на баланс Atlas. С баланса её можно вернуть только на карту, с которой вы платили.", paymentDescription: "Действие изменит только статус заказа в Atlas. Платёжный провайдер не подключён: деньги не списываются, подтверждения банка нет.", extraDescription: "Подтверждение сохранит сумму для дальнейшего согласования. Платёжный провайдер не подключён, деньги не списываются.", refund: "Вернётся на баланс Atlas", paymentStatusLabel: "Статус оплаты в Atlas", toPay: "К доплате", back: "Назад", saveChanges: "Изменения сохранены", saving: "Сохраняем…", statusUpdated: "Статус заказа обновлён", photoUpdated: "Фото заказа обновлено"
+    loginTitle: "Войдите, чтобы открыть заказы", loginDescription: "История покупок, фото и расчёты доступны в вашем профиле Atlas.", loginLabel: "Открыть вход", loading: "Загружаем заказы…", emptyTitle: "Здесь начнётся путь вашей покупки", emptyDescription: "Вставьте ссылку на товар — мы рассчитаем итог с доставкой в Ташкент.", choose: "Выбрать товар", filteredTitle: "В этом разделе пока пусто", filteredDescription: "Измените фильтр или поисковый запрос.", search: "Поиск заказа", source: "Источник товара", loadPhoto: "Загрузить фото из ссылки", loadingPhoto: "Загружаем…", checkoutTotal: "Сумма при оформлении", checkoutAt: "При оформлении", buyer: "Покупатель", cancelled: "Отменён", needDecision: "Нужно решение", extra: "Требуется доплата", awaitingPayment: "Ожидает оплаты", paymentWaiting: "Платёжный провайдер не подключён", paymentPaid: "Отметка сохранена в Atlas; провайдером не подтверждена", paymentRefunded: "Возврат отмечен во внутреннем балансе Atlas; перевода нет", paymentLine: "Платёж", noCharge: "Платёжный провайдер не подключён", providerPassed: "Платёжный провайдер не подключён", recordPayment: "Записать статус в Atlas", recipient: "Получатель", tracking: "Трек-номер", parcelRegistered: "Посылка зарегистрирована", warehouseDone: "Приёмка на складе завершена", warehouseProblem: "Склад зафиксировал проблему", received: "Получено", operations: "Операции", noOperations: "Дополнительные операции не назначены", agreements: "Согласования по заказу", pending: "НУЖНО РЕШЕНИЕ", approved: "ПОДТВЕРЖДЕНО", declined: "ОТКЛОНЕНО", reject: "Отклонить", confirm: "Подтвердить", managerChecking: "Менеджер подтверждает доставку у магазина", reserveIncluded: "В сумму заказа включён резерв", reserveWaived: "Резерв на доставку магазина не удержан. Если магазин возьмёт плату, доплата только с вашего согласия.", beforeBuyout: "Перед выкупом вы увидите подтверждённую стоимость.", managerConfirmed: "Менеджер подтвердил доставку магазина", actual: "Фактическая стоимость", reservedAtCheckout: "Резерв при оформлении", refundToBalance: "Вернули на баланс", extraApproved: "Доплата подтверждена", needApprove: "Нужно согласовать", reserveMatch: "Сумма совпала с резервом", balance: "Баланс", shippingOver: "Доставка превысила резерв", shippingCheaper: "Доставка оказалась дешевле", shippingRecalculated: "Доставка пересчитана", payableWeight: "Оплачиваемый вес", cost: "Стоимость", noExtra: "Доплата не требуется", checkExtra: "Проверить доплату", confirmStore: "Подтвердить доставку магазина", confirmBuyout: "Подтвердить выкуп", receiveWarehouse: "Принять на склад", weigh: "Взвесить и пересчитать", sendUzbekistan: "Отправить в Ташкент", confirmDelivery: "Подтвердить доставку", sendAfterApproval: "Отправка станет доступна после подтверждения в разделе «Мои заказы».", saveReceivingFirst: "Сначала сохраните приёмку товара в блоке оператора.", payFirst: "Выкуп станет доступен после подключения платёжного провайдера и подтверждения оплаты.", trackingFirst: "Перед отправкой добавьте перевозчика и трек-номер.", calculationHistory: "Расчёт и история", customsAccepted: "Таможенные условия приняты", balanceUsed: "Учтено во внутреннем балансе Atlas", actualWeight: "Фактический вес", dimensional: "Объёмный", cancelOrder: "Отменить заказ", storeModalTitle: "Доставка от магазина до склада", storeModalDescription: "Укажите фактическую итоговую стоимость в долларах. Если она ниже резерва, разница сразу вернётся покупателю на баланс.", actualStoreShipping: "Фактическая доставка магазина, USD", reserved: "Было заложено", saveRecalculate: "Подтвердить и пересчитать", warehouseModalTitle: "Взвешивание на складе", warehouseModalDescription: "Вес и размеры всей посылки, включая упаковку. Тариф зафиксирован в заказе.", dimensions: ["Фактический вес, кг", "Длина, см", "Ширина, см", "Высота, см"], volumeWeight: "Объёмный вес", paidShipping: "Было оплачено за доставку", afterWeighing: "После взвешивания", requestExtra: "Запросить доплату", returnBalance: "Зачислить во внутренний баланс Atlas", invalidValues: "Укажите корректные положительные значения.", confirmRecalculate: "Подтвердить перерасчёт", cancelTitle: "Отменить заказ до выкупа?", paymentTitle: "Записать статус оплаты в Atlas?", extraTitle: "Подтвердить сумму доплаты?", cancelDescription: "Заказ будет отменён, сумма вернётся на баланс Atlas. С баланса её можно вернуть только на карту, с которой вы платили.", paymentDescription: "Действие изменит только статус заказа в Atlas. Платёжный провайдер не подключён: деньги не списываются, подтверждения банка нет.", extraDescription: "Подтверждение сохранит сумму для дальнейшего согласования. Платёжный провайдер не подключён, деньги не списываются.", refund: "Вернётся на баланс Atlas", paymentStatusLabel: "Статус оплаты в Atlas", toPay: "К доплате", back: "Назад", saveChanges: "Изменения сохранены", saving: "Сохраняем…", statusUpdated: "Статус заказа обновлён", photoUpdated: "Фото заказа обновлено"
   },
   uz: {
-    loginTitle: "Buyurtmalarni ochish uchun kiring", loginDescription: "Xaridlar tarixi, rasmlar va hisob-kitoblar Atlas profilingizda mavjud.", loginLabel: "Kirishni ochish", loading: "Buyurtmalar yuklanmoqda…", emptyTitle: "Xaridingiz yo‘li shu yerda boshlanadi", emptyDescription: "Tovar havolasini kiriting — Toshkentgacha yetkazish bilan yakuniy summani hisoblaymiz.", choose: "Tovar tanlash", filteredTitle: "Bu bo‘lim hozircha bo‘sh", filteredDescription: "Filtr yoki qidiruv so‘rovini o‘zgartiring.", search: "Buyurtmani qidirish", source: "Tovar manbasi", loadPhoto: "Havoladan rasm yuklash", loadingPhoto: "Yuklanmoqda…", checkoutTotal: "Rasmiylashtirish summasi", checkoutAt: "Rasmiylashtirishda", buyer: "Xaridor", cancelled: "Bekor qilingan", needDecision: "Qaror kerak", extra: "Qo‘shimcha to‘lov kerak", awaitingPayment: "To‘lov kutilmoqda", paymentWaiting: "To‘lov provayderi ulanmagan", paymentPaid: "Atlasda qayd etildi; to‘lov provayderi tasdiqlamagan", paymentRefunded: "Qaytarish Atlas ichki balansida qayd etildi; pul o‘tkazilmadi", paymentLine: "To‘lov", noCharge: "To‘lov provayderi ulanmagan", providerPassed: "To‘lov provayderi ulanmagan", recordPayment: "To‘lov holatini Atlasda qayd etish", recipient: "Qabul qiluvchi", tracking: "Kuzatuv raqami", parcelRegistered: "Jo‘natma ro‘yxatga olindi", warehouseDone: "Omborda qabul qilish yakunlandi", warehouseProblem: "Ombor muammo qayd etdi", received: "Qabul qilindi", operations: "Amallar", noOperations: "Qo‘shimcha amallar tayinlanmagan", agreements: "Buyurtma bo‘yicha kelishuvlar", pending: "QAROR KERAK", approved: "TASDIQLANGAN", declined: "RAD ETILGAN", reject: "Rad etish", confirm: "Tasdiqlash", managerChecking: "Menejer do‘kon yetkazishini do‘kondan tasdiqlamoqda", reserveIncluded: "Buyurtma summasiga zaxira kiritilgan", reserveWaived: (freeFrom: string) => `Do‘kon yetkazishi uchun zaxira yo‘q: do‘kondan ${freeFrom} dan qimmat tovarlarda do‘kon yetkazishi siz uchun bepul. Do‘kon baribir haq olsa, qo‘shimcha to‘lov — faqat roziligingiz bilan.`, beforeBuyout: "Xariddan oldin tasdiqlangan narxni ko‘rasiz.", managerConfirmed: "Menejer do‘kon yetkazishini tasdiqladi", actual: "Haqiqiy summa", reservedAtCheckout: "Rasmiylashtirishdagi zaxira", refundToBalance: "Balansga qaytarildi", extraApproved: "Qo‘shimcha to‘lov tasdiqlandi", needApprove: "Kelishish kerak", reserveMatch: "Summa zaxiraga teng", balance: "Balans", shippingOver: "Yetkazish zaxiradan oshdi", shippingCheaper: "Yetkazish arzonroq chiqdi", shippingRecalculated: "Yetkazish qayta hisoblandi", payableWeight: "Hisoblanadigan vazn", cost: "Narx", noExtra: "Qo‘shimcha to‘lov talab qilinmaydi", checkExtra: "Qo‘shimcha to‘lovni tekshirish", confirmStore: "Do‘kon yetkazib berishini tasdiqlash", confirmBuyout: "Xaridni tasdiqlash", receiveWarehouse: "Omborga qabul qilish", weigh: "Tortish va qayta hisoblash", sendUzbekistan: "Toshkentga jo‘natish", confirmDelivery: "Yetkazib berishni tasdiqlash", sendAfterApproval: "Jo‘natish «Buyurtmalarim» bo‘limida tasdiqlangandan keyin mavjud bo‘ladi.", saveReceivingFirst: "Avval operator blokida tovar qabulini saqlang.", payFirst: "Xarid to‘lov provayderi ulanib, to‘lovni tasdiqlagandan keyin mavjud bo‘ladi.", trackingFirst: "Jo‘natishdan oldin tashuvchi va kuzatuv raqamini kiriting.", calculationHistory: "Hisob-kitob va tarix", customsAccepted: "Bojxona shartlari qabul qilindi", balanceUsed: "Atlas ichki balansida hisobga olindi", actualWeight: "Haqiqiy vazn", dimensional: "Hajmiy", cancelOrder: "Buyurtmani bekor qilish", storeModalTitle: "Do‘kondan omborgacha yetkazib berish", storeModalDescription: "Dollar hisobidagi yakuniy haqiqiy summani kiriting. Zaxiradan kam bo‘lsa, farq xaridor balansiga qaytariladi.", actualStoreShipping: "Do‘konning haqiqiy yetkazib berishi, USD", reserved: "Kiritilgan zaxira", saveRecalculate: "Tasdiqlash va qayta hisoblash", warehouseModalTitle: "Omborda tortish", warehouseModalDescription: "Qadoq bilan birga jo‘natmaning vazni va o‘lchamlari. Tarif buyurtmada qayd etilgan.", dimensions: ["Haqiqiy vazn, kg", "Uzunlik, sm", "Eni, sm", "Balandlik, sm"], volumeWeight: "Hajmiy vazn", paidShipping: "Yetkazish uchun to‘langan", afterWeighing: "Tortishdan keyin", requestExtra: "Qo‘shimcha to‘lov so‘rash", returnBalance: "Atlas ichki balansiga qayd etish", invalidValues: "Musbat qiymatlarni to‘g‘ri kiriting.", confirmRecalculate: "Qayta hisoblashni tasdiqlash", cancelTitle: "Xariddan oldin buyurtma bekor qilinsinmi?", paymentTitle: "To‘lov holatini Atlasda qayd etasizmi?", extraTitle: "Qo‘shimcha to‘lov summasini tasdiqlaysizmi?", cancelDescription: "Buyurtma bekor qilinadi, summa Atlas balansiga qaytadi. Balansdan faqat to‘lov qilingan kartaga qaytarish mumkin.", paymentDescription: "Bu amal faqat Atlasdagi buyurtma holatini o‘zgartiradi. To‘lov provayderi ulanmagan: pul yechilmaydi, bank tasdig‘i olinmaydi.", extraDescription: "Tasdiq summa bo‘yicha kelishuvni qayd etadi. To‘lov provayderi ulanmagan, pul yechilmaydi.", refund: "Atlas balansiga qaytadi", paymentStatusLabel: "Atlasda qayd etilgan to‘lov", toPay: "Qo‘shimcha to‘lov", back: "Ortga", saveChanges: "O‘zgarishlar saqlandi", saving: "Saqlanmoqda…", statusUpdated: "Buyurtma holati yangilandi", photoUpdated: "Buyurtma rasmi yangilandi"
+    loginTitle: "Buyurtmalarni ochish uchun kiring", loginDescription: "Xaridlar tarixi, rasmlar va hisob-kitoblar Atlas profilingizda mavjud.", loginLabel: "Kirishni ochish", loading: "Buyurtmalar yuklanmoqda…", emptyTitle: "Xaridingiz yo‘li shu yerda boshlanadi", emptyDescription: "Tovar havolasini kiriting — Toshkentgacha yetkazish bilan yakuniy summani hisoblaymiz.", choose: "Tovar tanlash", filteredTitle: "Bu bo‘lim hozircha bo‘sh", filteredDescription: "Filtr yoki qidiruv so‘rovini o‘zgartiring.", search: "Buyurtmani qidirish", source: "Tovar manbasi", loadPhoto: "Havoladan rasm yuklash", loadingPhoto: "Yuklanmoqda…", checkoutTotal: "Rasmiylashtirish summasi", checkoutAt: "Rasmiylashtirishda", buyer: "Xaridor", cancelled: "Bekor qilingan", needDecision: "Qaror kerak", extra: "Qo‘shimcha to‘lov kerak", awaitingPayment: "To‘lov kutilmoqda", paymentWaiting: "To‘lov provayderi ulanmagan", paymentPaid: "Atlasda qayd etildi; to‘lov provayderi tasdiqlamagan", paymentRefunded: "Qaytarish Atlas ichki balansida qayd etildi; pul o‘tkazilmadi", paymentLine: "To‘lov", noCharge: "To‘lov provayderi ulanmagan", providerPassed: "To‘lov provayderi ulanmagan", recordPayment: "To‘lov holatini Atlasda qayd etish", recipient: "Qabul qiluvchi", tracking: "Kuzatuv raqami", parcelRegistered: "Jo‘natma ro‘yxatga olindi", warehouseDone: "Omborda qabul qilish yakunlandi", warehouseProblem: "Ombor muammo qayd etdi", received: "Qabul qilindi", operations: "Amallar", noOperations: "Qo‘shimcha amallar tayinlanmagan", agreements: "Buyurtma bo‘yicha kelishuvlar", pending: "QAROR KERAK", approved: "TASDIQLANGAN", declined: "RAD ETILGAN", reject: "Rad etish", confirm: "Tasdiqlash", managerChecking: "Menejer do‘kon yetkazishini do‘kondan tasdiqlamoqda", reserveIncluded: "Buyurtma summasiga zaxira kiritilgan", reserveWaived: "Do‘kon yetkazishi uchun zaxira ushlanmagan. Do‘kon haq olsa, qo‘shimcha to‘lov faqat roziligingiz bilan.", beforeBuyout: "Xariddan oldin tasdiqlangan narxni ko‘rasiz.", managerConfirmed: "Menejer do‘kon yetkazishini tasdiqladi", actual: "Haqiqiy summa", reservedAtCheckout: "Rasmiylashtirishdagi zaxira", refundToBalance: "Balansga qaytarildi", extraApproved: "Qo‘shimcha to‘lov tasdiqlandi", needApprove: "Kelishish kerak", reserveMatch: "Summa zaxiraga teng", balance: "Balans", shippingOver: "Yetkazish zaxiradan oshdi", shippingCheaper: "Yetkazish arzonroq chiqdi", shippingRecalculated: "Yetkazish qayta hisoblandi", payableWeight: "Hisoblanadigan vazn", cost: "Narx", noExtra: "Qo‘shimcha to‘lov talab qilinmaydi", checkExtra: "Qo‘shimcha to‘lovni tekshirish", confirmStore: "Do‘kon yetkazib berishini tasdiqlash", confirmBuyout: "Xaridni tasdiqlash", receiveWarehouse: "Omborga qabul qilish", weigh: "Tortish va qayta hisoblash", sendUzbekistan: "Toshkentga jo‘natish", confirmDelivery: "Yetkazib berishni tasdiqlash", sendAfterApproval: "Jo‘natish «Buyurtmalarim» bo‘limida tasdiqlangandan keyin mavjud bo‘ladi.", saveReceivingFirst: "Avval operator blokida tovar qabulini saqlang.", payFirst: "Xarid to‘lov provayderi ulanib, to‘lovni tasdiqlagandan keyin mavjud bo‘ladi.", trackingFirst: "Jo‘natishdan oldin tashuvchi va kuzatuv raqamini kiriting.", calculationHistory: "Hisob-kitob va tarix", customsAccepted: "Bojxona shartlari qabul qilindi", balanceUsed: "Atlas ichki balansida hisobga olindi", actualWeight: "Haqiqiy vazn", dimensional: "Hajmiy", cancelOrder: "Buyurtmani bekor qilish", storeModalTitle: "Do‘kondan omborgacha yetkazib berish", storeModalDescription: "Dollar hisobidagi yakuniy haqiqiy summani kiriting. Zaxiradan kam bo‘lsa, farq xaridor balansiga qaytariladi.", actualStoreShipping: "Do‘konning haqiqiy yetkazib berishi, USD", reserved: "Kiritilgan zaxira", saveRecalculate: "Tasdiqlash va qayta hisoblash", warehouseModalTitle: "Omborda tortish", warehouseModalDescription: "Qadoq bilan birga jo‘natmaning vazni va o‘lchamlari. Tarif buyurtmada qayd etilgan.", dimensions: ["Haqiqiy vazn, kg", "Uzunlik, sm", "Eni, sm", "Balandlik, sm"], volumeWeight: "Hajmiy vazn", paidShipping: "Yetkazish uchun to‘langan", afterWeighing: "Tortishdan keyin", requestExtra: "Qo‘shimcha to‘lov so‘rash", returnBalance: "Atlas ichki balansiga qayd etish", invalidValues: "Musbat qiymatlarni to‘g‘ri kiriting.", confirmRecalculate: "Qayta hisoblashni tasdiqlash", cancelTitle: "Xariddan oldin buyurtma bekor qilinsinmi?", paymentTitle: "To‘lov holatini Atlasda qayd etasizmi?", extraTitle: "Qo‘shimcha to‘lov summasini tasdiqlaysizmi?", cancelDescription: "Buyurtma bekor qilinadi, summa Atlas balansiga qaytadi. Balansdan faqat to‘lov qilingan kartaga qaytarish mumkin.", paymentDescription: "Bu amal faqat Atlasdagi buyurtma holatini o‘zgartiradi. To‘lov provayderi ulanmagan: pul yechilmaydi, bank tasdig‘i olinmaydi.", extraDescription: "Tasdiq summa bo‘yicha kelishuvni qayd etadi. To‘lov provayderi ulanmagan, pul yechilmaydi.", refund: "Atlas balansiga qaytadi", paymentStatusLabel: "Atlasda qayd etilgan to‘lov", toPay: "Qo‘shimcha to‘lov", back: "Ortga", saveChanges: "O‘zgarishlar saqlandi", saving: "Saqlanmoqda…", statusUpdated: "Buyurtma holati yangilandi", photoUpdated: "Buyurtma rasmi yangilandi"
   },
   en: {
-    loginTitle: "Sign in to open your orders", loginDescription: "Purchase history, photos and calculations are available in your Atlas profile.", loginLabel: "Open sign in", loading: "Loading orders…", emptyTitle: "Your purchase journey starts here", emptyDescription: "Paste a product link — we’ll calculate the total with delivery to Tashkent.", choose: "Choose an item", filteredTitle: "Nothing in this section yet", filteredDescription: "Change the filter or search query.", search: "Search orders", source: "Product source", loadPhoto: "Load photo from link", loadingPhoto: "Loading…", checkoutTotal: "Checkout total", checkoutAt: "At checkout", buyer: "Buyer", cancelled: "Cancelled", needDecision: "Decision needed", extra: "Additional payment needed", awaitingPayment: "Awaiting payment", paymentWaiting: "Payment provider not connected", paymentPaid: "Recorded in Atlas; not confirmed by a payment provider", paymentRefunded: "Refund recorded in Atlas internal balance; no transfer was made", paymentLine: "Payment", noCharge: "Payment provider is not connected", providerPassed: "Payment provider is not connected", recordPayment: "Record payment status in Atlas", recipient: "Recipient", tracking: "Tracking number", parcelRegistered: "Parcel registered", warehouseDone: "Warehouse intake complete", warehouseProblem: "Warehouse flagged an issue", received: "Received", operations: "Operations", noOperations: "No extra operations assigned", agreements: "Order approvals", pending: "DECISION NEEDED", approved: "APPROVED", declined: "DECLINED", reject: "Decline", confirm: "Approve", managerChecking: "A manager is confirming store delivery with the store", reserveIncluded: "A reserve is included in the order", reserveWaived: (freeFrom: string) => `No store-delivery reserve: over ${freeFrom} of items from a store, store delivery is free for you. If the store still charges, any extra payment needs your consent.`, beforeBuyout: "You will see the confirmed amount before purchase.", managerConfirmed: "Manager confirmed store shipping", actual: "Actual amount", reservedAtCheckout: "Checkout reserve", refundToBalance: "Refunded to balance", extraApproved: "Additional payment approved", needApprove: "Approval needed", reserveMatch: "Amount matched the reserve", balance: "Balance", shippingOver: "Shipping exceeded the reserve", shippingCheaper: "Shipping was lower", shippingRecalculated: "Shipping recalculated", payableWeight: "Chargeable weight", cost: "Cost", noExtra: "No additional payment required", checkExtra: "Review additional payment", confirmStore: "Confirm store shipping", confirmBuyout: "Confirm purchase", receiveWarehouse: "Receive at warehouse", weigh: "Weigh and recalculate", sendUzbekistan: "Ship to Tashkent", confirmDelivery: "Confirm delivery", sendAfterApproval: "Shipping becomes available after approval in My orders.", saveReceivingFirst: "Save the warehouse intake in the operator block first.", payFirst: "Purchase becomes available after a payment provider is connected and confirms payment.", trackingFirst: "Add a carrier and tracking number before shipping.", calculationHistory: "Calculation and history", customsAccepted: "Customs terms accepted", balanceUsed: "Accounted for in Atlas internal balance", actualWeight: "Actual weight", dimensional: "Dimensional", cancelOrder: "Cancel order", storeModalTitle: "Store-to-warehouse shipping", storeModalDescription: "Enter the final actual amount in USD. If it is below the reserve, the difference is returned to the customer balance.", actualStoreShipping: "Actual store shipping, USD", reserved: "Reserved", saveRecalculate: "Confirm and recalculate", warehouseModalTitle: "Warehouse weighing", warehouseModalDescription: "Parcel weight and dimensions including packaging. The tariff is recorded on the order.", dimensions: ["Actual weight, kg", "Length, cm", "Width, cm", "Height, cm"], volumeWeight: "Dimensional weight", paidShipping: "Shipping paid", afterWeighing: "After weighing", requestExtra: "Request additional payment", returnBalance: "Record in Atlas internal balance", invalidValues: "Enter valid positive values.", confirmRecalculate: "Confirm recalculation", cancelTitle: "Cancel before purchase?", paymentTitle: "Record payment status in Atlas?", extraTitle: "Approve the additional amount?", cancelDescription: "The order will be cancelled and the amount returned to your Atlas balance. It can be refunded only to the card you paid with.", paymentDescription: "This only updates the order status in Atlas. No payment provider is connected, so no money is charged and no bank confirmation is received.", extraDescription: "This records the amount for follow-up only. No payment provider is connected and no money is charged.", refund: "Returns to your Atlas balance", paymentStatusLabel: "Payment status in Atlas", toPay: "To pay", back: "Back", saveChanges: "Changes saved", saving: "Saving…", statusUpdated: "Order status updated", photoUpdated: "Order photo updated"
+    loginTitle: "Sign in to open your orders", loginDescription: "Purchase history, photos and calculations are available in your Atlas profile.", loginLabel: "Open sign in", loading: "Loading orders…", emptyTitle: "Your purchase journey starts here", emptyDescription: "Paste a product link — we’ll calculate the total with delivery to Tashkent.", choose: "Choose an item", filteredTitle: "Nothing in this section yet", filteredDescription: "Change the filter or search query.", search: "Search orders", source: "Product source", loadPhoto: "Load photo from link", loadingPhoto: "Loading…", checkoutTotal: "Checkout total", checkoutAt: "At checkout", buyer: "Buyer", cancelled: "Cancelled", needDecision: "Decision needed", extra: "Additional payment needed", awaitingPayment: "Awaiting payment", paymentWaiting: "Payment provider not connected", paymentPaid: "Recorded in Atlas; not confirmed by a payment provider", paymentRefunded: "Refund recorded in Atlas internal balance; no transfer was made", paymentLine: "Payment", noCharge: "Payment provider is not connected", providerPassed: "Payment provider is not connected", recordPayment: "Record payment status in Atlas", recipient: "Recipient", tracking: "Tracking number", parcelRegistered: "Parcel registered", warehouseDone: "Warehouse intake complete", warehouseProblem: "Warehouse flagged an issue", received: "Received", operations: "Operations", noOperations: "No extra operations assigned", agreements: "Order approvals", pending: "DECISION NEEDED", approved: "APPROVED", declined: "DECLINED", reject: "Decline", confirm: "Approve", managerChecking: "A manager is confirming store delivery with the store", reserveIncluded: "A reserve is included in the order", reserveWaived: "No store-delivery reserve was held. If the store charges, any extra payment needs your consent.", beforeBuyout: "You will see the confirmed amount before purchase.", managerConfirmed: "Manager confirmed store shipping", actual: "Actual amount", reservedAtCheckout: "Checkout reserve", refundToBalance: "Refunded to balance", extraApproved: "Additional payment approved", needApprove: "Approval needed", reserveMatch: "Amount matched the reserve", balance: "Balance", shippingOver: "Shipping exceeded the reserve", shippingCheaper: "Shipping was lower", shippingRecalculated: "Shipping recalculated", payableWeight: "Chargeable weight", cost: "Cost", noExtra: "No additional payment required", checkExtra: "Review additional payment", confirmStore: "Confirm store shipping", confirmBuyout: "Confirm purchase", receiveWarehouse: "Receive at warehouse", weigh: "Weigh and recalculate", sendUzbekistan: "Ship to Tashkent", confirmDelivery: "Confirm delivery", sendAfterApproval: "Shipping becomes available after approval in My orders.", saveReceivingFirst: "Save the warehouse intake in the operator block first.", payFirst: "Purchase becomes available after a payment provider is connected and confirms payment.", trackingFirst: "Add a carrier and tracking number before shipping.", calculationHistory: "Calculation and history", customsAccepted: "Customs terms accepted", balanceUsed: "Accounted for in Atlas internal balance", actualWeight: "Actual weight", dimensional: "Dimensional", cancelOrder: "Cancel order", storeModalTitle: "Store-to-warehouse shipping", storeModalDescription: "Enter the final actual amount in USD. If it is below the reserve, the difference is returned to the customer balance.", actualStoreShipping: "Actual store shipping, USD", reserved: "Reserved", saveRecalculate: "Confirm and recalculate", warehouseModalTitle: "Warehouse weighing", warehouseModalDescription: "Parcel weight and dimensions including packaging. The tariff is recorded on the order.", dimensions: ["Actual weight, kg", "Length, cm", "Width, cm", "Height, cm"], volumeWeight: "Dimensional weight", paidShipping: "Shipping paid", afterWeighing: "After weighing", requestExtra: "Request additional payment", returnBalance: "Record in Atlas internal balance", invalidValues: "Enter valid positive values.", confirmRecalculate: "Confirm recalculation", cancelTitle: "Cancel before purchase?", paymentTitle: "Record payment status in Atlas?", extraTitle: "Approve the additional amount?", cancelDescription: "The order will be cancelled and the amount returned to your Atlas balance. It can be refunded only to the card you paid with.", paymentDescription: "This only updates the order status in Atlas. No payment provider is connected, so no money is charged and no bank confirmation is received.", extraDescription: "This records the amount for follow-up only. No payment provider is connected and no money is charged.", refund: "Returns to your Atlas balance", paymentStatusLabel: "Payment status in Atlas", toPay: "To pay", back: "Back", saveChanges: "Changes saved", saving: "Saving…", statusUpdated: "Order status updated", photoUpdated: "Order photo updated"
   }
 } as const);
 const customerOrderDisclosureCopy = /*@__PURE__*/withCyrillic({
@@ -349,6 +378,51 @@ function OrderIssueCasePanel({ order, notifications, run, locale }: {
   </section>;
 }
 
+function OperatorTrackingEditor({ order, locale, run, onClose }: {
+  order: Order;
+  locale: Locale;
+  run: (action: Action) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const c = operatorOrderCopy[locale], ow = customerOrderCopy[locale];
+  const [carrier, setCarrier] = useState(order.parcel?.carrier ?? "");
+  const [trackingNumber, setTrackingNumber] = useState(order.parcel?.trackingNumber ?? "");
+  const [warehouseCode, setWarehouseCode] = useState(order.parcel?.warehouseCode ?? "");
+  const [saving, setSaving] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (await run({ type: "parcel-set", id: order.id, carrier, trackingNumber, warehouseCode })) {
+        toast.success(c.trackingSaved);
+        onClose();
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Modal open onClose={() => { if (!saving) onClose(); }} title={order.parcel ? c.editTracking : c.addTracking}
+      description={order.id + " · " + c.trackingHint} locale={locale}>
+      <form onSubmit={(event) => void save(event)}>
+        <div className="field"><label htmlFor="ops-carrier">{c.carrier}</label>
+          <input id="ops-carrier" required minLength={2} maxLength={80} value={carrier} onChange={(event) => setCarrier(event.target.value)} />
+        </div>
+        <div className="field"><label htmlFor="ops-tracking-number">{ow.tracking}</label>
+          <input id="ops-tracking-number" required minLength={3} maxLength={100} value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} />
+        </div>
+        <div className="field"><label htmlFor="ops-warehouse-code">{c.warehouse}</label>
+          <input id="ops-warehouse-code" maxLength={80} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
+        </div>
+        <button className="btn primary full" disabled={saving || carrier.trim().length < 2 || trackingNumber.trim().length < 3}>
+          {saving ? ow.saving : c.saveTracking}<Check size={16} aria-hidden="true" />
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
 function OperatorOrderTools({
   order,
   notifications,
@@ -367,9 +441,6 @@ function OperatorOrderTools({
   // Soum sums in the screen language ("сум" / "so‘m" / "UZS"), as on the customer pages.
   const money = (amount: number) => formatSum(amount, locale);
   const [priority, setPriority] = useState<"Обычный" | "Высокий" | "Срочный">(order.assignment?.priority ?? "Обычный");
-  const [carrier, setCarrier] = useState(order.parcel?.carrier ?? "Atlas Cargo");
-  const [tracking, setTracking] = useState(order.parcel?.trackingNumber ?? "");
-  const [warehouseCode, setWarehouseCode] = useState(order.parcel?.warehouseCode ?? "WH-TAS-01");
   const [condition, setCondition] = useState<"ok" | "damaged" | "mismatch">(order.warehouseInspection?.condition ?? "ok");
   const [received, setReceived] = useState(String(order.warehouseInspection?.quantityReceived ?? order.quantity));
   const [warehouseNotes, setWarehouseNotes] = useState(order.warehouseInspection?.notes ?? "");
@@ -403,7 +474,7 @@ function OperatorOrderTools({
   </details>;
   return (
     <details className="ops-tools">
-      <summary><UserCheck size={18} /> Команда, трекинг и заметки</summary>
+      <summary><UserCheck size={18} /> {operatorOrderCopy[locale].tools}</summary>
       <OrderIssueCasePanel order={order} notifications={notifications} run={run} locale={locale} />
       {(order.warehouseServiceRequests ?? []).some((request) => ["requested", "approved"].includes(request.status)) && <section className="warehouse-service-ops">
         <h3>Услуги склада</h3>
@@ -439,16 +510,6 @@ function OperatorOrderTools({
             <div className="field"><label htmlFor={`priority-${order.id}`}>Приоритет</label><select id={`priority-${order.id}`} value={priority} onChange={(event) => setPriority(event.target.value as typeof priority)}>{["Обычный", "Высокий", "Срочный"].map((value) => <option key={value}>{value}</option>)}</select></div>
           </div>
           <button className="btn secondary" disabled={busy}>Сохранить назначение</button>
-        </form>
-        <form onSubmit={(event) => { event.preventDefault(); void save({ type: "parcel-set", id: order.id, carrier, trackingNumber: tracking, warehouseCode }, "Трек-номер сохранён"); }}>
-          <h3>Посылка</h3>
-          <div className="field"><label htmlFor={`carrier-${order.id}`}>Перевозчик</label><input id={`carrier-${order.id}`} required minLength={2} maxLength={80} value={carrier} onChange={(event) => setCarrier(event.target.value)} /></div>
-          <div className="two-fields">
-            <div className="field"><label htmlFor={`tracking-${order.id}`}>Трек-номер</label><input id={`tracking-${order.id}`} required minLength={3} maxLength={100} placeholder="ATLAS-TRK-001" value={tracking} onChange={(event) => setTracking(event.target.value)} /></div>
-            <div className="field"><label htmlFor={`warehouse-${order.id}`}>Код склада</label><input id={`warehouse-${order.id}`} maxLength={80} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></div>
-          </div>
-          <button className="btn secondary" disabled={busy || order.status < 1}>Сохранить трекинг</button>
-          {order.status < 1 && <p className="micro">Станет доступно после подтверждения выкупа.</p>}
         </form>
         <form onSubmit={(event) => { event.preventDefault(); void save({ type: "warehouse-inspect", id: order.id, condition, quantityReceived: Number(received), notes: warehouseNotes, services, packageGroup }, "Приёмка на складе сохранена"); }}>
           <h3>Приёмка на складе</h3>
@@ -1167,7 +1228,7 @@ function OrderGroupCard({ group, locale, pricing, busy, allowanceUsd, passports,
         {/* The balance part is said here, so "Итого" or a row's sum above the button never reads as a different bill. */}
         <p>{gc.payCovers(itemCount(group.orders.reduce((sum, order) => sum + (!order.cancelled && order.payment?.status === "pending" ? order.quantity : 0), 0), locale))}{group.payment.fromBalance ? ` ${gc.payBalance(formatSum(group.payment.fromBalance, locale))}` : ""}</p>
       </div>
-      <button type="button" className="btn primary" disabled={busy} onClick={() => onPay(group)}>{gc.payButton(formatSum(group.payment.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>
+      {group.batchId&&group.orders.some(order=>order.manualCheckout) ? <Link className="btn primary" href={'/cart/checkout?placed='+encodeURIComponent(group.batchId)}>{launchCopy[locale].proceed}<ArrowRight size={16} aria-hidden="true"/></Link> : <button type="button" className="btn primary" disabled={busy} onClick={() => onPay(group)}>{gc.payButton(formatSum(group.payment.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>}
     </div>}
     {group.stores.map((store) => {
       // Several lines of one store parcel (two colors, two models) share one block and one details panel (owner, 11 October 2026).
@@ -1224,6 +1285,12 @@ function OrderGroupCard({ group, locale, pricing, busy, allowanceUsd, passports,
   </section>;
 }
 
+const orderDeskCopy={
+ ru:{title:'Заказы',description:'Очередь по этапам и карточка каждого заказа.',admin:'В админку',stage:'Этап',all:'Все этапы',result:(shown:number,total:number)=>`${shown} из ${total}`,sections:'Разделы заказа',work:'Обработка',quote:'Смета',contact:'Клиент',history:'История и файлы',events:'Хронология заказа',client:'Открыть профиль клиента',checkout:'Заявка',quotePrevious:'Сохранённый расчёт',search:'Номер, товар, клиент или трек-номер',unavailable:'Не удалось обновить очередь'},
+ uz:{title:'Buyurtmalar',description:'Bosqichlar bo‘yicha navbat va har bir buyurtma kartasi.',admin:'Boshqaruvga',stage:'Bosqich',all:'Barcha bosqichlar',result:(shown:number,total:number)=>`${shown} / ${total}`,sections:'Buyurtma bo‘limlari',work:'Amallar',quote:'Smeta',contact:'Mijoz',history:'Tarix va fayllar',events:'Buyurtma voqealari',client:'Mijoz profilini ochish',checkout:'Ariza',quotePrevious:'Saqlangan hisob',search:'Raqam, tovar, mijoz yoki trek-raqam',unavailable:'Navbatni yangilab bo‘lmadi'},
+ en:{title:'Orders',description:'Queue by stage and details for each order.',admin:'Admin overview',stage:'Stage',all:'All stages',result:(shown:number,total:number)=>`${shown} of ${total}`,sections:'Order sections',work:'Process',quote:'Quote',contact:'Customer',history:'History & files',events:'Order timeline',client:'Open customer profile',checkout:'Request',quotePrevious:'Saved estimate',search:'Number, product, buyer or tracking number',unavailable:'Could not refresh the queue'},
+};
+
 export function OrdersView({ operations }: { operations: boolean }) {
   const { state, pricing, ready, status, error, act, user, refresh } = useMarket();
   // Following an order link selects its tab; an explicit filter change leaves that linked selection.
@@ -1242,13 +1309,14 @@ export function OrdersView({ operations }: { operations: boolean }) {
     revealActionOf.current = null;
     if (!id || !window.matchMedia("(max-width: 600px)").matches) return;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => document.getElementById(id)?.querySelector(".ops-action-bar")?.scrollIntoView({ block: "nearest" }));
+      frame = requestAnimationFrame(() => document.getElementById(id)?.querySelector(".ops-order-desk-tabs")?.scrollIntoView({ block: "nearest" }));
     });
     return () => cancelAnimationFrame(frame);
   }, [expanded]);
   const [tab, setTab] = useState("active"),
     [query, setQuery] = useState(""),
     [warehouse, setWarehouse] = useState<string | null>(null),
+    [trackingOrderId, setTrackingOrderId] = useState<string | null>(null),
     [weighWithout, setWeighWithout] = useState(false),
     [storeShippingOrder, setStoreShippingOrder] = useState<string | null>(null),
     [customsOrder, setCustomsOrder] = useState<string | null>(null),
@@ -1268,7 +1336,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
     [opsCounts, setOpsCounts] = useState<OperatorQueueCounts | null>(null),
     [opsCursor, setOpsCursor] = useState<string | null>(null),
     [opsTotal, setOpsTotal] = useState(0),
-    [opsQuery, setOpsQuery] = useState("");
+    [opsQuery, setOpsQuery] = useState(""),
+    [opsStage, setOpsStage] = useState("");
+  const queueRequest = useRef(0);
   const revealRequested = useRef(new Set<string>());
   // Search runs on the server too; wait for a pause in typing.
   useEffect(() => {
@@ -1291,7 +1361,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
       else { const order=(operations?opsAccounts.flatMap(profile=>profile.state.orders):state.orders).find(item=>item.id===id);
         // A linked order not loaded yet: fetch it alone, then the branch below finds it and searches its tab for it.
         if(!order&&operations&&opsReady&&id&&!revealRequested.current.has(id)){revealRequested.current.add(id);void fetch(`/api/operations?queue=1&order=${encodeURIComponent(id)}`,{cache:"no-store"}).then(response=>response.ok?response.json() as Promise<Partial<OperatorQueueResponse>>:null).then(data=>{if(data?.accounts?.length)setOpsAccounts(current=>mergeQueueAccounts(current,data.accounts!))}).catch(()=>{});}
-        if(order)queueMicrotask(()=>{setQuery(operations?order.id:'');const hasCredit=operations&&opsAccounts.some(profile=>profile.state.entries.some(entry=>entry.orderId===order.id&&entry.credit==='customer-credit'&&entry.amount>0));if(operations){setTab((order.cancelled||order.payment?.status==='refunded'||hasCredit)?'refunds':order.cancelled||order.status===5?'done':'active');return}
+        if(order)queueMicrotask(()=>{setQuery(operations?order.id:'');const hasCredit=operations&&opsAccounts.some(profile=>profile.state.entries.some(entry=>entry.orderId===order.id&&entry.credit==='customer-credit'&&entry.amount>0));if(operations){setOpsStage("");setTab((order.cancelled||order.payment?.status==='refunded'||hasCredit)?'refunds':order.cancelled||order.status===5?'done':'active');return}
           // Customers: the tab of the whole checkout the order belongs to, with every recipient shown.
           setTab(groupOrders(state.orders).find(group=>group.orders.some(item=>item.id===order.id))?.tab??'active')}); }
     };
@@ -1299,7 +1369,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
     return () => window.removeEventListener('hashchange', reveal);
   }, [ready, tab, query, opsReady, state.orders, operations, opsAccounts]);
   const queueTab = (operatorQueueTabs as readonly string[]).includes(tab) ? tab : "active";
-  const queueUrl = useCallback((extra: Record<string, string> = {}) => `/api/operations?${new URLSearchParams({ queue: "1", tab: queueTab, ...(opsQuery ? { q: opsQuery } : {}), ...extra })}`, [queueTab, opsQuery]);
+  const queueUrl = useCallback((extra: Record<string, string> = {}) => `/api/operations?${new URLSearchParams({ queue: "1", tab: queueTab, ...(opsQuery ? { q: opsQuery } : {}), ...(opsStage ? { stage: opsStage } : {}), ...extra })}`, [queueTab, opsQuery, opsStage]);
   const fetchQueue = useCallback(async (extra: Record<string, string> = {}) => {
     const response = await fetch(queueUrl(extra), { cache: "no-store" });
     const data = (await response.json()) as Partial<OperatorQueueResponse> & { error?: string };
@@ -1309,9 +1379,11 @@ export function OrdersView({ operations }: { operations: boolean }) {
   }, [queueUrl]);
   const refreshOperations = useCallback(async () => {
     if (!operations || !canReadOperations) return;
+    const request = ++queueRequest.current;
     setOpsRefreshing(true);
     try {
       const data = await fetchQueue();
+      if(request!==queueRequest.current)return;
       setOpsAccounts(data.accounts);
       setOpsPage(data.orderIds);
       setOpsCounts(data.counts);
@@ -1320,26 +1392,27 @@ export function OrdersView({ operations }: { operations: boolean }) {
       setOpsError(null);
       setOpsReady(true);
     } catch (nextError) {
-      setOpsError((nextError as Error).message);
-      setOpsReady(false);
+      if(request===queueRequest.current)setOpsError((nextError as Error).message);
     } finally {
-      setOpsRefreshing(false);
+      if(request===queueRequest.current)setOpsRefreshing(false);
     }
   }, [operations, canReadOperations, fetchQueue]);
   async function loadMoreOperations() {
     if (!opsCursor || opsRefreshing) return;
+    const request = ++queueRequest.current;
     setOpsRefreshing(true);
     try {
       const data = await fetchQueue({ cursor: opsCursor });
+      if(request!==queueRequest.current)return;
       setOpsAccounts((current) => mergeQueueAccounts(current, data.accounts));
       setOpsPage((current) => [...current, ...data.orderIds.filter((id) => !current.includes(id))]);
       setOpsCounts(data.counts);
       setOpsCursor(data.nextCursor);
       setOpsTotal(data.total);
     } catch (nextError) {
-      toast.error((nextError as Error).message);
+      if(request===queueRequest.current)toast.error((nextError as Error).message);
     } finally {
-      setOpsRefreshing(false);
+      if(request===queueRequest.current)setOpsRefreshing(false);
     }
   }
   // After an action the tab counts move; they come without any order data.
@@ -1373,6 +1446,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const locale = state.communication.language as Locale;
   // Soum sums in the screen language ("сум" / "so‘m" / "UZS"), as on the customer pages.
   const money = (amount: number) => formatSum(amount, locale);
+  const desk=pickLocale(orderDeskCopy,locale);
   const ow = {...customerOrderCopy[locale],...customerOrderDisclosureCopy[locale],emptyDescription:customerOrderEmptyCopy[locale]};
   const displayStatuses = localizedParcelStages(locale);
   const wc=pickLocale({ru:{customerOver:"ВАШИ ПОКУПКИ В ПУТИ",customerTitle:"От магазина до вашей двери.",customerIntro:"Статусы, расчёты и история каждого заказа.",operatorOver:"РАБОЧЕЕ МЕСТО ОПЕРАТОРА",operatorTitle:"Всё готово к следующему шагу.",operatorIntro:"Выкупайте, принимайте на склад и согласовывайте исключения.",customerView:"Вид покупателя",operatorView:"Открыть обработку",active:"В работе",attention:"Нужно решение",done:"Завершённые",searchCustomer:"Номер или товар",searchOperator:"Номер, товар или покупатель"},uz:{customerOver:"BUYURTMALARINGIZ YO‘LDA",customerTitle:"Do‘kondan eshigingizgacha.",customerIntro:"Har bir buyurtmaning holati, hisobi va tarixi.",operatorOver:"OPERATOR ISH JOYI",operatorTitle:"Keyingi qadam uchun hammasi tayyor.",operatorIntro:"Xaridni, ombor qabulini va istisnolarni boshqaring.",customerView:"Mijoz ko‘rinishi",operatorView:"Qayta ishlashni ochish",active:"Jarayonda",attention:"Qaror kerak",done:"Yakunlangan",searchCustomer:"Raqam yoki tovar",searchOperator:"Raqam, tovar yoki mijoz"},en:{customerOver:"YOUR PURCHASES IN TRANSIT",customerTitle:"From the store to your door.",customerIntro:"Status, calculation and history for every order.",operatorOver:"OPERATOR WORKSPACE",operatorTitle:"Everything is ready for the next step.",operatorIntro:"Manage purchase, warehouse intake and exceptions.",customerView:"Customer view",operatorView:"Open processing",active:"In progress",attention:"Decision needed",done:"Completed",searchCustomer:"Order number or item",searchOperator:"Order number, item or customer"}}, state.communication.language);
@@ -1382,7 +1456,10 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const refundStatusLabel=pickLocale({ru:"Отметка возврата в Atlas",uz:"Atlasdagi qaytarish belgisi",en:"Refund marker in Atlas"}, locale);
   const refundQueueCopy=pickLocale({ru:"Здесь отменённые заказы и заказы с отметкой о возврате. Сумма ниже — проводки Atlas, зачисленные во внутренний баланс покупателя по этому заказу; перевод на карту, в банк или кошелёк не выполняется.",uz:"Bu yerda bekor qilingan buyurtmalar va qaytarish belgisi bor buyurtmalar ko‘rsatiladi. Quyidagi summa — shu buyurtma bo‘yicha xaridorning Atlas ichki balansiga yozilgan hisob; karta, bank yoki hamyonga pul o‘tkazilmaydi.",en:"This queue includes cancelled orders and orders marked refunded. The amount shown is Atlas ledger entries credited to the customer’s internal balance for this order; no card, bank, or wallet transfer is made."}, locale);
   const receiving = orders.find((o) => o.id === warehouse);
-  const confirmingCustoms = orders.find((o) => o.id === customsOrder);
+  const trackingOrder = orders.find((o) => o.id === trackingOrderId && !o.cancelled);
+  const canSetTracking = hasPermission(user, "operations.act");
+  const operatorCopy = operatorOrderCopy[locale];
+  const confirmingCustoms = orders.find((o) => o.id === customsOrder && canConfirmCustomsDuty(o));
   const confirmingStoreShipping = orders.find(
     (o) => o.id === storeShippingOrder,
   );
@@ -1406,6 +1483,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
     tab === "active" ? active : tab === "attention" ? need : tab === "refunds" && operations ? refunds : done
   ).filter((o) => {
     // The same rule the server search applies (lib/market/operator-queue.ts).
+    if(operations&&opsStage&&(o.cancelled||parcelStageOf(o)!==Number(opsStage)))return false;
     return queueMatches(queueSearchFields(o,orderAccount.get(o.id)),query);
   });
   // Customers see one checkout as one card in one tab, chosen by its most urgent line (order-groups.ts OrderGroup.tab):
@@ -1499,7 +1577,8 @@ export function OrdersView({ operations }: { operations: boolean }) {
             item.id === data.account!.id ? slimQueueAccount(data.account!, new Set(item.state.orders.map((order) => order.id))) : item,
           ),
         );
-      void refreshCounts();
+      if(opsStage&&response.ok)void refreshOperations();
+      else void refreshCounts();
       if (!response.ok) {
          toast.error(data.error ?? (locale === "ru" ? "Не удалось сохранить действие." : isUzbek(locale) ? uzText(locale, "Amalni saqlab bo‘lmadi.") : "Could not save the action."));
         if (!data.account) await refreshOperations();
@@ -1510,6 +1589,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
       toast.error(locale === "ru" ? "Нет связи с сервером. Обновите очередь перед повтором." : isUzbek(locale) ? uzText(locale, "Server bilan aloqa yo‘q. Qayta urinishdan oldin navbatni yangilang.") : "The server is unreachable. Refresh the queue before retrying.");
       await refreshOperations();
       return false;
+    }
+  }
+  async function recordOrderPayment(order: Order) {
+    if (!order.batchId || busy) return;
+    const pending = orderAccount.get(order.id)?.state.orders.filter(
+      (line) => line.batchId === order.batchId && !line.cancelled && line.payment?.status === "pending",
+    ) ?? [];
+    const amount = pending.reduce((total, line) => total + (line.payment?.amount ?? 0), 0);
+    if (!pending.length || !window.confirm(ow.recordPayment + " · " + money(amount) + "?")) return;
+    setBusy(true);
+    try {
+      if (await runOrderAction({ type: "manual-payment-record", id: order.id, batchId: order.batchId, amount })) {
+        toast.success(ow.statusUpdated);
+      }
+    } finally {
+      setBusy(false);
     }
   }
   async function loadPhoto(o: Order) {
@@ -1600,15 +1695,16 @@ export function OrdersView({ operations }: { operations: boolean }) {
         }
         title={
           operations
-            ? wc.operatorTitle
+            ? desk.title
             : wc.customerTitle
         }
         description={
           operations
-            ? wc.operatorIntro
+            ? desk.description
             : wc.customerIntro
         }
       >
+        {operations && <Link className="btn secondary" href="/admin">{desk.admin}<ArrowUpRight size={16} aria-hidden="true"/></Link>}
         {(operations || user?.operator) && (
           <Link
             className="btn secondary"
@@ -1619,28 +1715,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
           </Link>
         )}
       </PageHeading>}
-      {operations && (
-        <div className="ops-stats">
-          <div>
-              <span>{wc.active}</span>
-            <strong>{operations ? opsCounts?.active ?? 0 : active.length}</strong>
-            <Package />
-          </div>
-          <div>
-              <span>{wc.attention}</span>
-            <strong>{operations ? opsCounts?.attention ?? 0 : need.length}</strong>
-            <Clock3 />
-          </div>
-          <div>
-              <span>{locale === "ru" ? "Ожидают взвешивания" : isUzbek(locale) ? uzText(locale, "Tortish kutilmoqda") : "Awaiting weighing"}</span>
-            <strong>{operations ? opsCounts?.weighing ?? 0 : active.filter((o) => o.status === 2).length}</strong>
-            <Scale />
-          </div>
-        </div>
-      )}
-      {(operations ? !queueEmpty : orders.length > 0) && (
+      {(operations ? viewReady : orders.length > 0) && (
         <div className="order-controls">
-          <Tabs value={tab} onValueChange={(next) => { clearOrderLink(); setTab(next); }}>
+          <Tabs value={tab} onValueChange={(next) => { clearOrderLink(); setOpsStage(""); setTab(next); }}>
             <TabsList className={`order-tabs${operations ? " has-refund-tab" : ""}`}>
               <TabsTrigger value="active">
                 {wc.active} <b>{operations ? opsCounts?.active ?? 0 : groupTabs.active.length}</b>
@@ -1666,14 +1743,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
             <Search size={18} aria-hidden="true" />
             <input
               aria-label={ow.search}
-              placeholder={operations ? (locale === "ru" ? "Номер, товар, имя, телефон или email" : isUzbek(locale) ? uzText(locale, "Raqam, tovar, ism, telefon yoki email") : "Order, item, name, phone or email") : oc.search}
+              placeholder={desk.search}
               value={query}
               onChange={(e) => { clearOrderLink(); setQuery(e.target.value); }}
             />
           </label>
+          <label className="ops-stage-filter"><span>{desk.stage}</span><select value={opsStage} onChange={event=>{clearOrderLink();setOpsStage(event.target.value);}}>
+            <option value="">{desk.all}</option>
+            {displayStatuses.map((name,stage)=><option key={stage} value={String(stage)}>{name}</option>)}
+          </select></label>
           <button type="button" className="btn secondary order-refresh" disabled={opsRefreshing} onClick={()=>void refreshOperations()}><RefreshCw size={16} className={opsRefreshing?"spin":""} aria-hidden="true"/><span className="order-refresh-label">{locale==='ru'?(opsRefreshing?'Обновляем…':'Обновить очередь'):isUzbek(locale)?uzText(locale, (opsRefreshing?'Yangilanmoqda…':'Navbatni yangilash')):(opsRefreshing?'Refreshing…':'Refresh queue')}</span></button></div>}
         </div>
       )}
+      {operations && viewReady && <div className="ops-queue-result">
+        {!opsRefreshing&&<small>{desk.result(Math.min(opsPage.length,opsTotal),opsTotal)}</small>}
+        {viewError&&<p role="status">{desk.unavailable}</p>}
+      </div>}
       {operations && tab === "refunds" && <p className="notice">{refundQueueCopy}</p>}
       {!viewReady ? (
         !operations && status === "guest" ? (
@@ -1727,10 +1812,12 @@ export function OrdersView({ operations }: { operations: boolean }) {
           const firstLive = group.orders.find(order => !order.cancelled);
           return <OrderGroupCard key={group.key} group={group} locale={locale} pricing={pricing} busy={busy} allowanceUsd={firstLive ? allowanceFor(firstLive) : undefined} passports={passportNotes.get(group.key) ?? []} parcel={parcel} onPay={pay} />;
         }) : filtered.map((o) => (
-          <details className="surface order-card compact-order" key={o.id} id={o.id} onToggle={event=>{const open=event.currentTarget.open;if(open&&operations)revealActionOf.current=o.id;setExpanded(ids=>open?[...new Set([...ids,o.id])]:ids.filter(id=>id!==o.id))}}>
+          <details className="surface order-card compact-order" key={o.id} id={o.id} open={expanded.includes(o.id)} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;if(open)revealActionOf.current=o.id;setExpanded(ids=>open?[o.id]:ids.filter(id=>id!==o.id))}}>
             <summary className="compact-order-summary">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
-               <span className="compact-order-name"><small>{o.id}{operations ? ` · ${orderAccount.get(o.id)?.name ?? ''}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>{operations && (() => {
+               <span className="compact-order-name"><small>{o.id}{operations ? ` · ${orderAccount.get(o.id)?.name ?? ''}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>
+                 {o.parcel && <small className="ops-row-tracking">{ow.tracking} · {o.parcel.trackingNumber}</small>}
+                 {operations && (() => {
                  const step = opsStep(o), idle = orderIdleDays(o, queueNow);
                  // The badge already says "Ожидает оплаты": no second line for it.
                  if (!step || step.key === "payment") return null;
@@ -1745,7 +1832,8 @@ export function OrdersView({ operations }: { operations: boolean }) {
             <div className="order-card-head">
               <div>
                 <span className="order-id-copy"><b>{o.id}</b><CopyText text={o.id} locale={locale} /></span>
-                 <span>{new Date(o.createdAt).toLocaleDateString(localeTag(locale))}</span>
+                 <time dateTime={new Date(o.createdAt).toISOString()}>{formatDateTime(o.createdAt,locale)}</time>
+                {o.batchId&&<span className="ops-batch-reference">{desk.checkout} {o.batchId}<CopyText text={o.batchId} locale={locale} /></span>}
                 {operations && orderAccount.get(o.id) && (
                   <span className="customer-badge">
                      {ow.buyer}: {orderAccount.get(o.id)!.name}
@@ -1767,8 +1855,16 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     : displayStatuses[parcelStageOf(o)]}
               </span>
             </div>
+            <Tabs defaultValue="work" className="ops-order-desk" activationMode="manual">
+              <TabsList aria-label={desk.sections} className="ops-order-desk-tabs">
+                <TabsTrigger value="work"><ClipboardList size={16} aria-hidden="true"/>{desk.work}</TabsTrigger>
+                <TabsTrigger value="quote"><Wallet size={16} aria-hidden="true"/>{desk.quote}</TabsTrigger>
+                <TabsTrigger value="contact"><MessageCircle size={16} aria-hidden="true"/>{desk.contact}</TabsTrigger>
+                <TabsTrigger value="history"><FileText size={16} aria-hidden="true"/>{desk.history}</TabsTrigger>
+              </TabsList>
+              <TabsContent value="work" className="ops-order-panel" forceMount>
             {/* The next move first: the operator's action with its blocking reasons, right under the order head. */}
-            {operations && !o.cancelled && (o.status < 5 || (Boolean(o.quote.customsHelp) && !o.customsSettlement)) && <div className="ops-action-bar">
+            {operations && !o.cancelled && (o.status < 5 || canConfirmCustomsDuty(o) || (canSetTracking && !o.parcel)) && <div className="ops-action-bar">
               {o.status === 0 && o.payment?.status !== "pending" && (
                 <div className="ops-buyout">
                   <b>{sc.buyoutTitle}</b>
@@ -1783,8 +1879,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
               {operations &&
                 !o.cancelled &&
                 o.status === 0 &&
-                o.product.sourceShippingEstimated &&
-                !o.storeShippingSettlement && (
+                awaitsStoreShipping(o) && (
                   <button
                     className="btn primary"
                     onClick={() => {
@@ -1798,11 +1893,18 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     <ArrowRight size={16} />
                   </button>
                 )}
-              {/* Atlas pays customs for this order: the operator enters the duty customs charged, before delivery. */}
-              {operations && !o.cancelled && Boolean(o.quote.customsHelp) && !o.customsSettlement && (
+              {operations && canConfirmCustomsDuty(o) && (
                 <button className="btn secondary" onClick={() => { setActualCustoms(String(Math.round((o.quote.customsDuty ?? 0) / (o.quote.fx ?? pricing.fx) * 100) / 100)); setCustomsOrder(o.id); }}>
                   {customsWords[locale].confirm}
                   <ArrowRight size={16} />
+                </button>
+              )}
+              {o.status === 0 && o.manualCheckout && o.batchId && o.payment?.status === "pending" && hasPermission(user, "finance.write") && (
+                <button type="button" className="btn secondary" disabled={busy} onClick={() => void recordOrderPayment(o)}>{ow.recordPayment}</button>
+              )}
+              {o.status >= 1 && canSetTracking && !o.parcel && (
+                <button type="button" className={"btn " + (o.status === 3 ? "primary" : "secondary")} onClick={() => setTrackingOrderId(o.id)}>
+                  {operatorCopy.addTracking}<Truck size={16} aria-hidden="true" />
                 </button>
               )}
               {operations && o.status === 2 && !o.cancelled && weighLead(o).id !== o.id && (
@@ -1811,16 +1913,17 @@ export function OrdersView({ operations }: { operations: boolean }) {
               {operations &&
                 !o.cancelled &&
                 o.status < 5 &&
+                !(o.status === 0 && o.manualCheckout && o.payment?.status === "pending") &&
+                !(o.status === 3 && !o.parcel) &&
                 // A store parcel is weighed once, from its first order.
                 !(o.status === 2 && weighLead(o).id !== o.id) &&
                 !(
                   o.status === 0 &&
-                  o.product.sourceShippingEstimated &&
-                  !o.storeShippingSettlement
+                  awaitsStoreShipping(o)
                 ) && (
                 <button
                   className="btn primary"
-                  disabled={isExtra(o) || pendingChange(o) || (o.status === 2 && !o.warehouseInspection) || (o.status === 0 && o.payment?.status === "pending") || (o.status === 3 && !o.parcel) || dutyBeforeDelivery(o)}
+                  disabled={isExtra(o) || pendingChange(o) || (o.status === 2 && !o.warehouseInspection) || (o.status === 0 && o.payment?.status === "pending") || dutyBeforeDelivery(o)}
                   onClick={async () => {
                     if (o.status === 2) {
                       setWarehouse(o.id);
@@ -1872,14 +1975,25 @@ export function OrdersView({ operations }: { operations: boolean }) {
               )}
               {operations && o.status === 2 && !o.warehouseInspection && <p className="micro">{ow.saveReceivingFirst}</p>}
               {operations && !o.cancelled && o.status === 0 && o.payment?.status === "pending" && (
-                <p className="micro">{ow.payFirst}</p>
+                <p className="micro">{o.manualCheckout ? operatorCopy.manualPayment : ow.payFirst}</p>
               )}
               {operations && o.status === 3 && !o.parcel && (
                 <p className="micro">{ow.trackingFirst}</p>
               )}
               {operations && dutyBeforeDelivery(o) && <p className="micro">{transitWords[locale].customsFirst}</p>}
             </div>}
-            {operations&&<OperatorOrderContacts order={o} account={orderAccount.get(o.id)} locale={locale}/>}
+            {o.parcel && (
+              <div className="settlement-box parcel-box">
+                <Truck size={22} aria-hidden="true" />
+                <div>
+                  <h3>{o.parcel.carrier}</h3>
+                  <p className="order-id-copy"><span className="ops-tracking-number">{ow.tracking} · {o.parcel.trackingNumber}</span><CopyText text={o.parcel.trackingNumber} locale={locale} what="tracking" /></p>
+                  {o.parcel.warehouseCode && <p>{operatorCopy.warehouse} · {o.parcel.warehouseCode}</p>}
+                  <strong>{o.parcel.events.at(-1)?.status ?? ow.parcelRegistered}</strong>
+                </div>
+                {canSetTracking && !o.cancelled && <button type="button" className="btn secondary" onClick={() => setTrackingOrderId(o.id)}>{operatorCopy.editTracking}</button>}
+              </div>
+            )}
             <div className="order-product">
               <div className="order-photo">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
@@ -1941,10 +2055,10 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 <div>
                    <h3>{o.payment.status === "pending" ? (o.cancelled ? ow.cancelled : ow.paymentWaiting) : o.payment.status === "paid" ? ow.paymentPaid : ow.paymentRefunded}</h3>
                    <p>{ow.paymentLine} {o.payment.id} · {money(o.payment.amount)}.</p>
-                   <strong>{o.payment.status === "pending" ? ow.noCharge : ow.providerPassed}</strong>
-                   {!operations&&managerChecks(o)&&<div className="payment-reserve-hint"><Clock3 size={16}/><div><b>{ow.managerChecking}</b><p>{storeReserveText([o], locale, pricing)}</p><small>{locale==='ru'?'Резерв — часть предварительного расчёта, это не отметка об оплате.':isUzbek(locale)?uzText(locale, 'Zaxira dastlabki hisobning bir qismi, bu to‘lov qaydi emas.'):'This reserve is part of the preliminary total, not a payment status.'}</small></div></div>}
+                   <strong>{o.manualCheckout ? launchCopy[locale].payment : o.payment.status === "pending" ? ow.noCharge : ow.providerPassed}</strong>
+                   {!operations&&managerChecks(o)&&<div className="payment-reserve-hint"><Clock3 size={16}/><div><b>{ow.managerChecking}</b><p>{storeReserveText([o], locale)}</p><small>{locale==='ru'?'Резерв — часть предварительного расчёта, это не отметка об оплате.':isUzbek(locale)?uzText(locale, 'Zaxira dastlabki hisobning bir qismi, bu to‘lov qaydi emas.'):'This reserve is part of the preliminary total, not a payment status.'}</small></div></div>}
                 </div>
-                {!operations && !o.cancelled && o.payment.status === "pending" && (
+                {!operations && !o.manualCheckout && !o.cancelled && o.payment.status === "pending" && (
                   <button className="btn primary" onClick={() => setConfirmation({ id: o.id, cancel: false, amount: o.payment!.amount, payment: true })}>
                      {ow.recordPayment} <ArrowRight size={16} />
                   </button>
@@ -1961,12 +2075,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
             {o.note && <div className="settlement-box"><MessageSquareText size={22} /><div><h3>{calcCopy[locale].blocks.comment}</h3><p>{o.note}</p></div></div>}
             {o.customs && <div className="settlement-box"><Scale size={22} /><div><h3>{calcCopy[locale].customs.title} · {o.customs.month}</h3><p>{calcCopy[locale].customs.limitShort}: ${o.customs.allowanceUsd} · {calcCopy[locale].customs.atlasShort}: ${o.customs.atlasUsedUsd}{o.customs.outsideUnknown ? ` · ${calcCopy[locale].customs.outsideUnknown}` : o.customs.outsideUsedUsd !== undefined ? ` · ${calcCopy[locale].customs.outsideShort}: $${o.customs.outsideUsedUsd}` : ""}</p><p>{calcCopy[locale].customs.dutiable}: <b>${o.customs.dutiableUsd}</b> · {calcCopy[locale].customs.estimate} ≈ ${o.customs.estimateUsd}{o.customs.helpRequested ? ` · ${calcCopy[locale].customs.help}: $${o.customs.helpFeeUsd ?? 0}` : ""}</p></div></div>}
             {o.quote.storeShippingHold !== undefined && o.quote.storeShippingHold > 0 && !o.storeShippingSettlement && <div className="settlement-box"><Wallet size={22} /><div><h3>{calcCopy[locale].hold}</h3><p>{money(o.quote.storeShippingHold)} — {calcCopy[locale].holdNote}</p></div></div>}
-            {o.parcel && (
-              <div className="settlement-box parcel-box">
-                <Truck size={22} />
-                 <div><h3>{o.parcel.carrier}</h3><p>{ow.tracking}: {o.parcel.trackingNumber}{o.parcel.warehouseCode ? ` · ${locale === "ru" ? "склад" : isUzbek(locale) ? uzText(locale, "ombor") : "warehouse"} ${o.parcel.warehouseCode}` : ""}</p><strong>{o.parcel.events.at(-1)?.status ?? ow.parcelRegistered}</strong></div>
-              </div>
-            )}
             {o.warehouseInspection && (
               <div className={"settlement-box warehouse-box " + (o.warehouseInspection.condition === "ok" ? "" : "attention")}>
                  <Package size={22}/><div><h3>{o.warehouseInspection.condition === "ok" ? ow.warehouseDone : ow.warehouseProblem}</h3><p>{ow.received}: {o.warehouseInspection.quantityReceived} {locale === "ru" ? "шт." : isUzbek(locale) ? uzText(locale, "dona") : "pcs"}{o.warehouseInspection.packageGroup ? ` · ${locale === "ru" ? "группа" : isUzbek(locale) ? uzText(locale, "guruh") : "group"} ${o.warehouseInspection.packageGroup}` : ""}</p><strong>{o.warehouseInspection.services.length ? `${locale === "ru" ? "Отметки приёмки" : isUzbek(locale) ? uzText(locale, "Qabul belgilari") : "Intake tags"}: ${o.warehouseInspection.services.map((tag) => ({ photo: locale === "ru" ? "Фото" : isUzbek(locale) ? uzText(locale, "Foto") : "Photo requested at intake", repack: locale === "ru" ? "Переупаковка" : isUzbek(locale) ? uzText(locale, "Qayta qadoqlash") : "Repacking noted", consolidate: locale === "ru" ? "Объединение" : isUzbek(locale) ? uzText(locale, "Birlashtirish") : "Consolidation noted", split: locale === "ru" ? "Разделение" : isUzbek(locale) ? uzText(locale, "Bo‘lish") : "Split shipment noted", fragile: locale === "ru" ? "Хрупкий груз" : isUzbek(locale) ? uzText(locale, "Mo‘rt yuk") : "Fragile handling noted" }[tag])).join(", ")}` : ow.noOperations}</strong>{o.warehouseInspection.services.length > 0 && <small className="micro">{locale === "ru" ? "Это отметки осмотра, не подтверждение выполненной или платной услуги." : isUzbek(locale) ? uzText(locale, "Bu ko‘rik belgilari, bajarilgan yoki pullik xizmat tasdig‘i emas.") : "These are inspection notes, not proof of a completed or paid service."}</small>}{o.warehouseInspection.notes && <p>{o.warehouseInspection.notes}</p>}</div>
@@ -2069,17 +2177,25 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 <ArrowRight size={16} />
               </button>
             )}
-            {operations && <OperatorExtraCharges order={o} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
+            {operations && <OperatorExtraCharges order={o} run={runOrderAction} locale={locale} canRecord={hasPermission(user,'finance.write')} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorParcelClaims order={o} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
             {operations && <OperatorOrderTools order={o} notifications={orderAccount.get(o.id)?.state.notifications.filter((item) => item.orderId === o.id) ?? []} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
+              </TabsContent>
+              <TabsContent value="contact" className="ops-order-panel" forceMount>
+                <OperatorOrderContacts order={o} account={orderAccount.get(o.id)} locale={locale}/>
+                {hasPermission(user,"customers.manage")&&orderAccount.get(o.id)&&<Link className="btn secondary ops-customer-link" href={operatorCustomerPath(orderAccount.get(o.id)!.id)}>{desk.client}<ArrowUpRight size={16} aria-hidden="true"/></Link>}
             {operations && <OperatorOrderCommunication order={o} customerName={orderAccount.get(o.id)?.name ?? ""} customerEmail={orderAccount.get(o.id)?.id.replace(/^email:/, "") ?? ""} recipientAvailable={Boolean(orderAccount.get(o.id))} run={runOrderAction} locale={locale} telegram={orderAccount.get(o.id)?.state.communication.telegramEnabled === true} />}
+              </TabsContent>
+              <TabsContent value="quote" className="ops-order-panel">
+                {!o.checkoutSnapshot&&<section className="ops-legacy-quote"><h3>{desk.quotePrevious}</h3><CostLines q={o.quote} storeReserveWaived={o.product.sourceShippingEstimated === true} locale={locale} promoCode={o.promo?.code}/></section>}
+                <OrderCheckoutBreakdown order={o} entries={orderAccount.get(o.id)?.state.entries ?? []} locale={locale} embedded />
+              </TabsContent>
+              <TabsContent value="history" className="ops-order-panel">
             <OrderDocuments orderId={o.id} accountId={orderAccount.get(o.id)?.id} operatorMode={operations} locale={state.communication.language}/>
-            <div className="order-bottom">
-              <details>
-                <summary>{ow.calculationHistory}</summary>
-                <div className="order-detail-grid">
-                  <div>
-                    <CostLines q={o.quote} storeReserveWaived={o.product.sourceShippingEstimated === true} locale={state.communication.language} promoCode={o.promo?.code}/>
+            <div className="order-bottom ops-history">
+              <h3>{desk.events}</h3>
+              <div className="order-detail-grid">
+                <div>
                     {o.customsConsent && (
                       <p className="micro">
                         {ow.customsAccepted}:{" "}
@@ -2109,7 +2225,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     ))}
                   </ol>
                 </div>
-              </details>
               {!operations && o.status === 0 && !o.cancelled && (
                 <button
                   className="text-button"
@@ -2126,6 +2241,8 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 </button>
               )}
             </div>
+              </TabsContent>
+            </Tabs>
             </div>}
           </details>
         ))
@@ -2133,6 +2250,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
       {operations && viewReady && opsCursor && <button type="button" className="btn secondary full" disabled={opsRefreshing} onClick={() => void loadMoreOperations()}>
         {locale === "ru" ? `Показать ещё · ${opsPage.length} из ${opsTotal}` : isUzbek(locale) ? uzText(locale, `Yana ko‘rsatish · ${opsPage.length} / ${opsTotal}`) : `Show more · ${opsPage.length} of ${opsTotal}`}
       </button>}
+      {operations && canSetTracking && trackingOrder && (
+        <OperatorTrackingEditor key={trackingOrder.id} order={trackingOrder} locale={locale} run={runOrderAction} onClose={() => setTrackingOrderId(null)} />
+      )}
       <Modal
         open={!!confirmingCustoms}
         onClose={() => { if (!busy) setCustomsOrder(null); }}
@@ -2390,9 +2510,9 @@ export function PricingManager({
     onDirtyChange(isDirty);
   }, [isDirty, onDirtyChange]);
   const serviceWords = pickLocale({
-    ru: { title: "Услуги и тарифы склада", intro: "Настройте цену за единицу и при необходимости отдельные тарифы по стране отправки. Фиксированная цена показывается клиенту, но не входит в заказ к оплате: оператор сначала подтверждает возможность, клиент отдельно одобряет точную сумму. Процент от стоимости посылки (гарантия сохранности Atlas) считается сам и сразу входит в сумму заказа. Снимок условий сохраняется в заказе; списаний и реального выполнения пока нет.", add: "Добавить услугу", enabled: "Доступна клиентам", required: "Обязательна при оформлении", stage: "Когда показывать", checkout: "В корзине", warehouse: "После приёмки", unit: "Единица тарифа", pricing: "Ценообразование", fixed: "Фиксированный тариф", quote: "Цена после проверки оператором", baseFee: "Базовый тариф за единицу, сум", countryFee: "Тариф за единицу для страны, сум", titleLabel: "Название", description: "Описание", remove: "Отключить", percentMode: "Процент от стоимости посылки", percent: "Процент, %", percentHigh: "Процент выше порога, %", threshold: "Порог стоимости посылки, $" },
-    uz: { title: "Ombor xizmatlari va tariflari", intro: "Birlik narxini va kerak bo‘lsa jo‘natish mamlakati bo‘yicha alohida tarifni belgilang. Belgilangan tarif buyurtma summasiga kiritilmaydi: operator imkoniyatni tasdiqlaydi, mijoz esa aniq summaga alohida rozilik beradi. Posilka qiymatidan foiz (Atlas saqlash kafolati) o‘zi hisoblanadi va darhol buyurtma summasiga kiradi. Shartlar buyurtmada saqlanadi; haqiqiy yechib olish va bajarish hali yo‘q.", add: "Xizmat qo‘shish", enabled: "Mijozlarga ochiq", required: "Rasmiylashtirishda majburiy", stage: "Qachon ko‘rsatish", checkout: "Savatda", warehouse: "Qabuldan keyin", unit: "Tarif birligi", pricing: "Narxlash", fixed: "Belgilangan tarif", quote: "Operator tekshirgach narx", baseFee: "Birlik uchun asosiy tarif, so‘m", countryFee: "Mamlakat uchun birlik tarifi, so‘m", titleLabel: "Nomi", description: "Tavsif", remove: "O‘chirish", percentMode: "Posilka qiymatidan foiz", percent: "Foiz, %", percentHigh: "Chegaradan yuqori foiz, %", threshold: "Posilka qiymati chegarasi, $" },
-    en: { title: "Warehouse services and rates", intro: "Set a per-unit rate and optional dispatch-country overrides. A fixed rate is shown to customers but excluded from the checkout amount: an operator confirms feasibility, then the customer separately approves the exact amount. A percent of the parcel value (the Atlas safe-arrival guarantee) is calculated automatically and is part of the order total. Terms are snapshotted on the order; no real charge or fulfilment is connected yet.", add: "Add service", enabled: "Available to customers", required: "Required at checkout", stage: "When to offer", checkout: "In cart", warehouse: "After intake", unit: "Pricing unit", pricing: "Pricing mode", fixed: "Fixed tariff", quote: "Operator quote after review", baseFee: "Base rate per unit, UZS", countryFee: "Rate per unit for country, UZS", titleLabel: "Title", description: "Description", remove: "Deactivate", percentMode: "Percent of parcel value", percent: "Percent, %", percentHigh: "Percent above threshold, %", threshold: "Parcel value threshold, $" },
+    ru: { title: "Услуги и тарифы склада", intro: "Настройте цену за единицу и при необходимости отдельные тарифы по стране отправки. Фиксированная цена показывается клиенту, но не входит в заказ к оплате: оператор сначала подтверждает возможность, клиент отдельно одобряет точную сумму. Процент от стоимости посылки (гарантия сохранности Atlas) считается сам и сразу входит в сумму заказа. Снимок условий сохраняется в заказе; списаний и реального выполнения пока нет.", add: "Добавить услугу", enabled: "Доступна клиентам", required: "Обязательна при оформлении", stage: "Когда показывать", checkout: "В корзине", warehouse: "После приёмки", unit: "Единица тарифа", pricing: "Ценообразование", fixed: "Фиксированный тариф", quote: "Цена после проверки оператором", baseFee: "Базовый тариф за единицу, сум", countryFee: "Тариф за единицу для страны, сум", titleLabel: "Название", description: "Описание", remove: "Отключить", percentMode: "Процент от стоимости посылки", percent: "Процент, %", percentHigh: "Процент выше порога, %", threshold: "Порог стоимости посылки, $", minimum: "Минимум за посылку, сум" },
+    uz: { title: "Ombor xizmatlari va tariflari", intro: "Birlik narxini va kerak bo‘lsa jo‘natish mamlakati bo‘yicha alohida tarifni belgilang. Belgilangan tarif buyurtma summasiga kiritilmaydi: operator imkoniyatni tasdiqlaydi, mijoz esa aniq summaga alohida rozilik beradi. Posilka qiymatidan foiz (Atlas saqlash kafolati) o‘zi hisoblanadi va darhol buyurtma summasiga kiradi. Shartlar buyurtmada saqlanadi; haqiqiy yechib olish va bajarish hali yo‘q.", add: "Xizmat qo‘shish", enabled: "Mijozlarga ochiq", required: "Rasmiylashtirishda majburiy", stage: "Qachon ko‘rsatish", checkout: "Savatda", warehouse: "Qabuldan keyin", unit: "Tarif birligi", pricing: "Narxlash", fixed: "Belgilangan tarif", quote: "Operator tekshirgach narx", baseFee: "Birlik uchun asosiy tarif, so‘m", countryFee: "Mamlakat uchun birlik tarifi, so‘m", titleLabel: "Nomi", description: "Tavsif", remove: "O‘chirish", percentMode: "Posilka qiymatidan foiz", percent: "Foiz, %", percentHigh: "Chegaradan yuqori foiz, %", threshold: "Posilka qiymati chegarasi, $", minimum: "Posilka uchun minimum, so‘m" },
+    en: { title: "Warehouse services and rates", intro: "Set a per-unit rate and optional dispatch-country overrides. A fixed rate is shown to customers but excluded from the checkout amount: an operator confirms feasibility, then the customer separately approves the exact amount. A percent of the parcel value (the Atlas safe-arrival guarantee) is calculated automatically and is part of the order total. Terms are snapshotted on the order; no real charge or fulfilment is connected yet.", add: "Add service", enabled: "Available to customers", required: "Required at checkout", stage: "When to offer", checkout: "In cart", warehouse: "After intake", unit: "Pricing unit", pricing: "Pricing mode", fixed: "Fixed tariff", quote: "Operator quote after review", baseFee: "Base rate per unit, UZS", countryFee: "Rate per unit for country, UZS", titleLabel: "Title", description: "Description", remove: "Deactivate", percentMode: "Percent of parcel value", percent: "Percent, %", percentHigh: "Percent above threshold, %", threshold: "Parcel value threshold, $", minimum: "Minimum per parcel, UZS" },
   }, locale);
   const pricingWords = pickLocale({
     ru: {
@@ -2411,7 +2531,7 @@ export function PricingManager({
       lineFee: "Общий сбор за позицию, сум",
       reserve: "Резерв международной доставки",
       divisor: "Делитель объёмного веса",
-      storeFreeFrom: "Без резерва доставки магазина от, USD",
+      storeFreeFrom: "Бесплатная доставка магазина от, USD",
       lineFeeNote: "Общий сбор применяется к каждой товарной позиции. Он не заменяет тариф отдельно запрошенной услуги склада.",
       countryTitle: "Тарифы по фактической стране отправки",
       countryNote: "Выберите страну, откуда магазин фактически отправляет товар. Пустое поле наследует общий тариф. Смена настроек не пересчитывает оформленные заказы.",
@@ -2443,7 +2563,7 @@ export function PricingManager({
       lineFee: "Har bir tovar qatori uchun umumiy yig‘im, so‘m",
       reserve: "Xalqaro yetkazib berish zaxirasi",
       divisor: "Hajmiy vazn bo‘luvchisi",
-      storeFreeFrom: "Do‘kon yetkazishi zaxirasiz, USD dan",
+      storeFreeFrom: "Do‘kon yetkazishi bepul, USD dan",
       lineFeeNote: "Umumiy yig‘im har bir tovar qatoriga qo‘llanadi. U alohida so‘ralgan ombor xizmati tarifini almashtirmaydi.",
       countryTitle: "Haqiqiy jo‘natish mamlakati bo‘yicha tariflar",
       countryNote: "Do‘kon mahsulotni haqiqatda qaysi mamlakatdan yuborishini tanlang. Bo‘sh maydon umumiy tarifdan foydalanadi. Rasmiylashtirilgan buyurtmalar qayta hisoblanmaydi.",
@@ -2475,7 +2595,7 @@ export function PricingManager({
       lineFee: "General fee per item line, UZS",
       reserve: "International delivery reserve",
       divisor: "Dimensional-weight divisor",
-      storeFreeFrom: "No store-delivery reserve from, USD",
+      storeFreeFrom: "Free store delivery from, USD",
       lineFeeNote: "This general fee applies to each product line. It is separate from a requested warehouse service rate.",
       countryTitle: "Rates by actual dispatch country",
       countryNote: "Choose the country the merchant actually dispatches the item from. Blank fields inherit the global rate. Saved orders are not recalculated when settings change.",
@@ -2757,6 +2877,7 @@ export function PricingManager({
                 }} /></div>
                 {service.pricingMode === "value-percent" && <>
                   <div className="field"><label htmlFor={`service-percent-${service.id}`}>{serviceWords.percent}</label><input id={`service-percent-${service.id}`} type="number" min="0" max="50" step="0.1" value={Math.round((service.valuePercent ?? 0) * 1000) / 10} onChange={(event) => updateService(index, { valuePercent: Number(event.target.value) / 100 })} /></div>
+                  <div className="field"><label htmlFor={`service-minimum-${service.id}`}>{serviceWords.minimum}</label><input id={`service-minimum-${service.id}`} type="number" min="0" max="20000000" step="1000" value={service.valueMinimumUzs ?? ""} onChange={(event) => updateService(index, { valueMinimumUzs: event.target.value === "" ? undefined : Math.round(Number(event.target.value)) })} /></div>
                   <div className="field"><label htmlFor={`service-threshold-${service.id}`}>{serviceWords.threshold}</label><input id={`service-threshold-${service.id}`} type="number" min="0" max="100000" step="1" value={service.valueThresholdUsd ?? ""} onChange={(event) => updateService(index, { valueThresholdUsd: event.target.value === "" ? undefined : Number(event.target.value) })} /></div>
                   <div className="field"><label htmlFor={`service-percent-high-${service.id}`}>{serviceWords.percentHigh}</label><input id={`service-percent-high-${service.id}`} type="number" min="0" max="50" step="0.1" value={service.valuePercentHigh === undefined ? "" : Math.round(service.valuePercentHigh * 1000) / 10} onChange={(event) => updateService(index, { valuePercentHigh: event.target.value === "" ? undefined : Number(event.target.value) / 100 })} /></div>
                 </>}

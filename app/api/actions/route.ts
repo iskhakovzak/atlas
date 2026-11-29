@@ -8,8 +8,11 @@ import {codedActionError,editorialShippingFor,prepareAction,staleRevision,type E
 import {initialCatalog,synchronizeBundledCatalog,type CatalogDocument} from '@/lib/market/catalog-editor';
 import {cleanPassportNumber,cleanPinfl,type Product,type State} from '@/lib/market/domain';
 import {addCustomerLinkDraft,readStoredCatalogDocument} from '@/lib/market/catalog-server';
-import {customerPromoUses,findPromo,placeWithPromo,returnPromoUses} from '@/lib/market/promo-store';
+import {customerPromoUses,findPromo,reconcilePromoUses,returnPromoUses} from '@/lib/market/promo-store';
+import {customerState} from '@/lib/market/customer-state';
 import {promoReturnable,promoReturns,type PromoRule} from '@/lib/market/promo';
+import {needsContactPhone} from '@/lib/market/launch-contact';
+import {customerEvent, trackedCartEvent} from '@/lib/market/customer-activity';
 /**
  * The catalog's delivery record for a product link, read once per request and only when an action needs it.
  * Read-only: the bundled cards are merged in memory, nothing is written. Without the stored catalog
@@ -31,6 +34,14 @@ function editorialShippingLookup(){
     return editorialShippingFor(await document,product.sourceUrl);
   };
 }
+
+function notifyCheckout(request:Request,accountId:string,batchId:string) {
+  deferBackground(
+    import('@/lib/market/telegram-commerce-server').then(({flushCheckoutTelegram})=>flushCheckoutTelegram(request,accountId,batchId)),
+    'Telegram checkout alert failed',
+  );
+}
+
 export async function POST(request:Request){try{
   sameOrigin(request);
   const user=await identity();
@@ -56,22 +67,23 @@ export async function POST(request:Request){try{
     identityAction?.documentId?database().prepare('SELECT id FROM market_identity_documents WHERE id=? AND user_id=?').bind(identityAction.documentId,user.userId).first():undefined,
     promoCode?rateLimit(`${user.userId}:promo`,30,10*60_000).then(()=>readPromo(promoCode)).catch(error=>{if(error instanceof HttpError)throw error;console.error('Promo code read failed',error);return null}):undefined,
   ]);
-  // «Один раз на покупателя»: a use whose checkout this account has already cancelled in full but that was not given back
-  // (the return after that save failed) is returned now, so it never blocks the customer (owner, 2 November 2026).
-  let promo:PromoRule|null|undefined=promoRead;
-  if(promoRead?.usedBatches){
-    const {usedBatches,...rule}=promoRead;
-    const stale=promoReturnable(current.state,usedBatches);
-    if(stale.length)await returnPromoUses(database(),user.userId,stale).catch(error=>console.error('Promo use return failed',error));
-    promo={...rule,usedByCustomer:usedBatches.length>stale.length};
-  }
   if(status==='blocked')throw new HttpError(403, 'err_11');
+  if(parsed.data.type==='checkout'&&needsContactPhone(user.method,current.state.launchContact?.phone))throw new HttpError(400,'err_100');
+  if(parsed.data.type==='manual-payment-record'||parsed.data.type==='manual-extra-record')throw new HttpError(403,'err_18');
   if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
   if(identityAction){
     if(identityAction.documentId&&!owned)throw new HttpError(404, 'err_13');
     if(identityAction.recipientProfileId&&!current.state.deliveryProfiles.some(profile=>profile.id===identityAction.recipientProfileId))throw new HttpError(400, 'err_14');
   }
-  if(staleRevision(payload.revision,current.revision)){const locale=requestLocale(request);return json({error:locale==='ru'?'Данные изменились. Проверьте обновлённый заказ и повторите действие.':apiErrorMessage(409,locale),state:current.state,revision:current.revision},409)}
+  // A reply may be lost after the order was saved. A retry receives the saved state, even with the earlier revision.
+  if(parsed.data.type==='checkout'&&current.state.checkoutKeys.includes(parsed.data.key)){
+    notifyCheckout(request,user.userId,parsed.data.key);
+    return json({state:customerState(current.state),revision:current.revision});
+  }
+  if(staleRevision(payload.revision,current.revision)){const locale=requestLocale(request);return json({error:locale==='ru'?'Данные изменились. Проверьте обновлённый заказ и повторите действие.':apiErrorMessage(409,locale),state:customerState(current.state),revision:current.revision},409)}
+  const promo=promoRead?.usedBatches
+    ?await reconcilePromoUses(database(),promoRead,user.userId,promoRead.usedBatches,promoReturnable(current.state,promoRead.usedBatches))
+    :promoRead;
   // Telegram order notices: the route checks the attached Telegram, tests the bot and records the consent itself.
   if(parsed.data.type==='telegram-notify'){
     const {toggleTelegramNotices}=await import('@/lib/market/telegram-notices-server');
@@ -93,7 +105,7 @@ export async function POST(request:Request){try{
     const source=parsed.data.type==='cart-add'||parsed.data.type==='cart-add-many'
       ?withRecentImport(live,async(url,since)=>{const row=await database().prepare('SELECT payload,updated_at FROM market_import_cache WHERE url=? AND updated_at>?').bind(url,since).first<{payload:string;updated_at:number}>();return row?{payload:row.payload,updatedAt:row.updated_at}:undefined},now,recentCheckMs)
       :{fetchProduct:live,snapshotAt:undefined};
-    ({next,refusal,verifiedSource}=await prepareAction(current.state,action,{fetchProduct:source.fetchProduct,snapshotAt:source.snapshotAt,pricing,policy,operator:operator(user.email),now,recentCheckMs,editorialShipping:editorialShippingLookup(),promo}));
+    ({next,refusal,verifiedSource}=await prepareAction(current.state,action,{fetchProduct:source.fetchProduct,snapshotAt:source.snapshotAt,pricing,policy,operator:operator(user.email),now,recentCheckMs,editorialShipping:editorialShippingLookup(),promo,manualCheckout:true}));
   }catch(e){
     if(e instanceof HttpError)throw e;
     const coded=codedActionError(e);
@@ -105,17 +117,18 @@ export async function POST(request:Request){try{
     throw e;
   }
   // The promo code's use is counted only for a checkout that places its orders now (not a repeated key, not a refusal):
-  // the use and its record are written together before the save, so the cap holds when several customers pay at once,
-  // and both are given back if the save fails (lib/market/promo-store.ts placeWithPromo).
-  const placedBatch=action.type==='checkout'&&!refusal&&promo&&!current.state.checkoutKeys.includes(action.key)?next.orders.filter(order=>order.batchId===action.key&&order.promo):[];
-  const use=placedBatch.length&&promo&&action.type==='checkout'?{codeId:promo.id,code:promo.code,userId:user.userId,batchId:action.key,orderIds:placedBatch.map(order=>order.id),discount:placedBatch.reduce((sum,order)=>sum+(order.quote.promoDiscount??0),0),oncePerCustomer:promo.oncePerCustomer===true}:null;
-  const placed=await placeWithPromo(database(),use,()=>persist(user.userId,next,current.revision,current.state));
-  if(placed.usedUp)throw new HttpError(409,placed.code);
+  // The use, its record and the canonical account CAS commit in one transaction, so a crash cannot orphan a use.
+  const placedBatch=action.type==='checkout'&&!refusal&&promo?next.orders.filter(order=>order.batchId===action.key&&order.promo):[];
+  const use=placedBatch.length&&promo&&action.type==='checkout'?{rule:promo,userId:user.userId,batchId:action.key,orderIds:placedBatch.map(order=>order.id),discount:placedBatch.reduce((sum,order)=>sum+(order.quote.promoDiscount??0),0)}:null;
+  await persist(user.userId,next,current.revision,current.state,{promoUse:use});
+  if(action.type==='checkout'&&!refusal)notifyCheckout(request,user.userId,action.key);
   // A checkout with a code whose orders are now all cancelled before the purchase gives its use back, once (owner,
   // 2 November 2026). The cancel is already saved; a failed return is made good at the customer's next use of a code.
   const returning=promoReturns(current.state,next);
   if(returning.length)await returnPromoUses(database(),user.userId,returning).catch(error=>console.error('Promo use return failed',error));
-  if(refusal)return json({error:serverError(requestLocale(request),refusal),errorCode:refusal,state:next,revision:current.revision+1},409);
+  if(refusal)return json({error:serverError(requestLocale(request),refusal),errorCode:refusal,state:customerState(next),revision:current.revision+1},409);
+  const event=trackedCartEvent(action.type);
+  if(event)deferBackground(customerEvent(database(),user.userId,event,null,Date.now()),'Customer activity write failed');
   const addedProduct=parsed.data.type==='cart-add'?parsed.data.product:parsed.data.type==='cart-add-many'?parsed.data.items[0].product:undefined;
   if(addedProduct?.sourceUrl&&verifiedSource){
     deferBackground(addCustomerLinkDraft(addedProduct,verifiedSource,user),'Customer catalog draft sync failed');
@@ -141,5 +154,5 @@ export async function POST(request:Request){try{
     const rows=(['analytics','partners'] as const).map(category=>db.prepare('INSERT OR IGNORE INTO market_legal_consents (id,customer_id,document_key,document_version,accepted_at) VALUES (?,?,?,?,?)').bind(crypto.randomUUID(),user.userId,`cookies-${category}`,`${choice.version}:${choice[category]?'granted':'withdrawn'}:${at}`,at));
     try{await db.batch(rows)}catch(error){console.error('Cookie consent record failed',error)}
   }
-  return json({state:next,revision:current.revision+1})
+  return json({state:customerState(next),revision:current.revision+1})
 }catch(e){return failure(e,request)}}

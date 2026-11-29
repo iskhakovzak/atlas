@@ -8,23 +8,29 @@ import { renderLocale } from '../lib/market/i18n.ts';
 const russianOnly = ['legal', 'privacy', 'terms'];
 const paths = { home: '/', catalog: '/catalog', stores: '/stores', customs: '/customs', legal: '/legal', privacy: '/privacy', terms: '/terms', support: '/support', app: '/app', 'delete-account': '/delete-account' };
 
-test('every public page has self-canonical ?lang versions and an x-default', () => {
+test('public pages share the base URL for Uzbek Latin and x-default', () => {
   for (const [page, path] of Object.entries(paths)) {
     if (russianOnly.includes(page)) continue;
-    const languages = { uz: `${path}?lang=uz`, 'uz-Cyrl': `${path}?lang=oz`, ru: `${path}?lang=ru`, en: `${path}?lang=en`, 'x-default': path };
+    const languages = { uz: path, 'uz-Cyrl': `${path}?lang=oz`, ru: `${path}?lang=ru`, en: `${path}?lang=en`, 'x-default': path };
     for (const [lang, ogLocale] of [['uz', 'uz_UZ'], ['oz', 'uz_UZ'], ['ru', 'ru_RU'], ['en', 'en_US']]) {
       const metadata = publicMetadata(page, lang, 'ru');
-      assert.equal(metadata.alternates.canonical, `${path}?lang=${lang}`, `${page} ${lang}`);
-      assert.equal(metadata.openGraph.url, `${path}?lang=${lang}`);
+      const canonical = lang === 'uz' ? path : `${path}?lang=${lang}`;
+      assert.equal(metadata.alternates.canonical, canonical, `${page} ${lang}`);
+      assert.equal(metadata.openGraph.url, canonical);
+      assert.equal(metadata.openGraph.siteName, 'Atlas Market');
       assert.equal(metadata.openGraph.locale, ogLocale, 'the explicit version wins over the visitor language');
       assert.ok(!metadata.openGraph.alternateLocale.includes(ogLocale), 'og:locale:alternate lists the other languages');
       assert.equal(metadata.openGraph.alternateLocale.length, 2);
-      assert.deepEqual(metadata.alternates.languages, languages);
+      assert.deepEqual(metadata.alternates.languages, lang === 'uz' ? undefined : languages);
       assert.equal(metadata.twitter.card, 'summary_large_image');
       assert.equal(metadata.openGraph.images[0].width, 1200);
       assert.equal(metadata.openGraph.images[0].height, 630);
     }
-    for (const lang of [undefined, '', 'xx', 'RU']) assert.equal(publicMetadata(page, lang, 'uz').alternates.canonical, path);
+    for (const lang of [undefined, '', 'xx', 'RU']) {
+      const metadata = publicMetadata(page, lang, 'uz');
+      assert.equal(metadata.alternates.canonical, path);
+      assert.deepEqual(metadata.alternates.languages, languages);
+    }
   }
 });
 
@@ -34,7 +40,7 @@ test('the Russian-only legal documents canonicalize every address to ?lang=ru an
     for (const lang of [undefined, 'uz', 'oz', 'ru', 'en']) {
       const metadata = publicMetadata(page, lang, 'uz');
       assert.equal(metadata.alternates.canonical, `${path}?lang=ru`, `${page} ${lang}`);
-      assert.deepEqual(metadata.alternates.languages, { ru: `${path}?lang=ru`, 'x-default': `${path}?lang=ru` });
+      assert.deepEqual(metadata.alternates.languages, lang === 'ru' ? { ru: `${path}?lang=ru`, 'x-default': `${path}?lang=ru` } : undefined);
     }
     assert.equal(publicMetadata(page, 'en').openGraph.locale, 'en_US', 'the frame is still titled in the page language');
   }
@@ -55,7 +61,7 @@ test('the x-default page is titled in the language it renders in', () => {
   assert.match(publicMetadata('stores', undefined, 'ru').title, /Магазины/);
   assert.match(publicMetadata('stores', undefined, 'uz').title, /do‘konlar/);
   assert.match(publicMetadata('customs', 'en', 'ru').title, /Customs/);
-  assert.match(publicMetadata('support', undefined, 'ru').title.absolute, /^Поддержка Atlas$/);
+  assert.equal(publicMetadata('support', undefined, 'ru').title.absolute, 'Поддержка Atlas Market');
   assert.match(publicMetadata('delete-account', 'en', 'uz').title, /Delete/);
   assert.match(publicMetadata('app', 'uz').title.absolute, /ilovasi/);
   assert.equal(homeMetadata('en').title, `Shop Amazon, Nike, Zara and ${storeBrands.length - 3} more from Tashkent`);
@@ -70,6 +76,7 @@ test('owner decision 2 November 2026: the home title and description name the st
   for (const lang of ['uz', 'oz', 'ru', 'en']) {
     const { title, description } = homeMetadata(lang);
     assert.match(description, new RegExp(`Amazon, eBay, Nike, Zara .*${storeBrands.length - 4}`), lang);
+    assert.match(description, /\bAtlas Market\b/, lang);
     assert.ok(`${title} · Atlas`.length <= 60, `${lang}: ${title}`);
     assert.ok(description.length >= 70 && description.length <= 160, `${lang}: ${description.length}`);
   }
@@ -105,6 +112,8 @@ test('root metadata points at the app icons and manifest', () => {
   assert.equal(metadata.manifest, '/manifest.webmanifest');
   assert.equal(metadata.icons.apple, '/apple-touch-icon.png');
   assert.equal(metadata.title.template, '%s · Atlas');
+  assert.equal(metadata.applicationName, 'Atlas Market');
+  assert.equal(metadata.openGraph.siteName, 'Atlas Market');
   assert.equal(metadata.openGraph.locale, 'ru_RU');
   assert.deepEqual(metadata.openGraph.alternateLocale, ['uz_UZ', 'en_US']);
 });

@@ -304,3 +304,28 @@
     scroll-margin-top: 96px;
   }
 }
+
+/* Operator order details and filters. */
+.site-main[data-view="operations"] .ops-search-row { flex-wrap: wrap; }
+.ops-stage-filter { display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-2);font-size:13px; }
+.ops-stage-filter select { min-width:0;max-width:100%;min-height:44px;padding:0 10px;background:var(--surface);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--r-control);font:inherit; }
+.ops-queue-result { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px;color:var(--text-2); }
+.ops-queue-result p { margin:0;color:var(--danger); }
+.ops-order-desk { min-width:0;margin-top:16px; }
+.ops-order-desk .ops-order-desk-tabs { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%;height:auto;gap:4px;padding:4px;background:var(--sunken);border-radius:var(--r-control);scroll-margin-top:84px; }
+.ops-order-desk-tabs [role="tab"] { gap:8px;min-width:0;min-height:44px;white-space:normal;color:var(--text-2); }
+.ops-order-desk-tabs [role="tab"][data-state="active"] { background:var(--surface);color:var(--text);box-shadow:var(--shadow-1); }
+.ops-order-desk-tabs [role="tab"] svg { flex:none; }
+.ops-order-desk .ops-order-panel { min-width:0;padding-top:10px; }
+.ops-order-desk .ops-order-panel[data-state="inactive"] { display:none; }
+.ops-batch-reference { overflow-wrap:anywhere; }
+.ops-history h3,.ops-quote h3,.ops-legacy-quote h3 { margin:0 0 12px; }
+.ops-quote,.ops-legacy-quote { padding:16px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface); }
+.ops-legacy-quote,.ops-customer-link { margin-bottom:12px; }
+@media(max-width:700px) {
+ .site-main[data-view="operations"] .ops-search-row .search-field { flex:1 1 calc(100% - 64px); }
+ .site-main[data-view="operations"] .ops-stage-filter { order:2;width:100%; }
+ .site-main[data-view="operations"] .ops-stage-filter select { flex:1 1 auto; }
+ .ops-order-desk .ops-order-desk-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .ops-history .order-detail-grid { grid-template-columns:minmax(0,1fr); }
+}

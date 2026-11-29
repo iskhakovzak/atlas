@@ -15,7 +15,7 @@ const kinds = (signals) => signals.map((signal) => signal.kind);
 const colours = (signals) => signals.filter((signal) => signal.tone !== 'neutral');
 
 test('never more than two chips, and at most one of them coloured', () => {
-  const item = itemOf({ sourceVariants: sized });
+  const item = itemOf({ usd: 100, sourceVariants: sized });
   // Everything at once: a shared parcel, an allowance that fits, free store delivery, in the cart, three sizes.
   const signals = signalsFor(item, { ...member(200), parcel: { store: 'nike.com', extra: 118_000 }, inCart: true });
   assert.ok(signals.length <= 2);
@@ -27,18 +27,18 @@ test('never more than two chips, and at most one of them coloured', () => {
   assert.match(signals[0].hint, /товар из Nike.*добавится 118\D000 сум, а не \d/);
 });
 
-test('mint priority: the parcel, then the allowance, then free store delivery', () => {
-  const item = itemOf({ sourceVariants: sized });
+test('mint priority: the parcel, then the allowance, then the waived store-delivery reserve', () => {
+  const item = itemOf({ usd: 100, sourceVariants: sized });
   assert.deepEqual(kinds(signalsFor(item, { ...member(200), parcel: { store: 'nike.com', extra: 50_000 } })), ['parcel', 'sizes']);
   const limit = signalsFor(item, member(200));
   assert.deepEqual(kinds(limit), ['limit', 'sizes']);
   assert.equal(limit[0].text, 'В лимите $200');
   assert.equal(limit[1].text, '3 размера');
-  // Above $50 from the store its unknown delivery is free: the guest's one win.
+  // At $100 the default delivery reserve is waived.
   const free = signalsFor(item, guest);
   assert.deepEqual(kinds(free), ['free-shipping', 'sizes']);
   assert.equal(free[0].tone, 'mint');
-  assert.match(free[0].hint, /\$50/);
+  assert.match(free[0].hint, /\$100/);
   // Below the threshold the hold applies, so nothing is free and nothing is coloured.
   assert.deepEqual(kinds(signalsFor(itemOf({ usd: 20 }), guest)), []);
   // A store that states its delivery price has no "free" chip either.
@@ -53,7 +53,7 @@ test('a guest never sees "within the allowance"', () => {
 });
 
 test('no "over the allowance" chip: an expensive item keeps its win and neutral notes (owner, 30 October 2026)', () => {
-  const item = itemOf({ sourceVariants: sized });
+  const item = itemOf({ usd: 100, sourceVariants: sized });
   const over = signalsFor(item, { ...member(40), parcel: { store: 'nike.com', extra: 50_000 } });
   assert.deepEqual(kinds(over), ['parcel', 'sizes']);
   assert.ok(!signalsFor(itemOf({ usd: 290, boxedWeight: 2.5, weight: 3 }), guest).some((signal) => /лимит/i.test(signal.text)));
@@ -82,7 +82,7 @@ test('neutral chips: in the cart first, then stale, eBay stock, sizes', () => {
 });
 
 test('every language has its own wording', () => {
-  const item = itemOf({ sourceVariants: sized });
+  const item = itemOf({ usd: 100, sourceVariants: sized });
   assert.equal(signalsFor(item, { ...member(200), locale: 'en' })[0].text, 'Within the $200 allowance');
   assert.equal(signalsFor(item, { ...member(200), locale: 'uz' })[0].text, '$200 limit ichida');
   assert.equal(signalsFor(item, { ...member(200), locale: 'en' })[1].text, '3 sizes');

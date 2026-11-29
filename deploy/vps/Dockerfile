@@ -6,6 +6,12 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN ATLAS_DEPLOY_TARGET=vps npm run build && node scripts/check-vps-build.mjs
 ENV NODE_ENV=production ATLAS_DATA_DIR=/atlas-data ATLAS_ENV_FILE=/run/atlas/environment.json VINEXT_TRUSTED_HOSTS=atlasmarket.uz,www.atlasmarket.uz
+# Production Contabo has US egress; Amazon verifies the warehouse ZIP on each new session.
+ENV ATLAS_AMAZON_US_VPS_DIRECT=1
+# Oh Polly US uses the public Shopify product and currency endpoints from Contabo.
+ENV ATLAS_OH_POLLY_US_VPS_DIRECT=1
+# Target US product pages and their public product service use Contabo US egress.
+ENV ATLAS_TARGET_US_VPS_DIRECT=1
 USER node
 EXPOSE 3000
 CMD ["node","node_modules/vinext/dist/cli.js","start","--port","3000","--hostname","0.0.0.0"]

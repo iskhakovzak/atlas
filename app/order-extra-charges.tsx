@@ -8,6 +8,8 @@ import { formatSum } from "@/lib/market/format";
 import { formatDateTime } from "@/lib/market/customer-copy";
 import { withCyrillic } from "@/lib/market/uz-cyrl";
 import { OperatorTelegramHint } from "./telegram-notices-link";
+import Link from '@/components/site-link';
+import {launchCopy} from '@/lib/market/launch-copy';
 
 /**
  * Extra invoices on a paid order (since 10 October 2026). The operator issues one with an amount and a reason;
@@ -35,7 +37,7 @@ export function CustomerExtraCharge({ order, locale, busy, onPay }: { order: Ord
   return <div className="order-x-action-item">
     <Receipt size={20} aria-hidden="true" />
     <div><h3>{t.title}</h3><p>{charge.reason}</p>{charge.insuranceAmount ? <p className="micro">{insuranceShare[locale](formatSum(charge.insuranceAmount, locale))}</p> : null}</div>
-    <button type="button" className="btn primary" disabled={busy} onClick={() => onPay(charge)}>{t.pay(formatSum(charge.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>
+    {order.manualCheckout&&order.batchId?<Link className="btn primary" href={'/cart/checkout?placed='+encodeURIComponent(order.batchId)}>{launchCopy[locale].proceed}<ArrowRight size={16} aria-hidden="true"/></Link>:<button type="button" className="btn primary" disabled={busy} onClick={() => onPay(charge)}>{t.pay(formatSum(charge.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>}
   </div>;
 }
 
@@ -51,7 +53,7 @@ export function ExtraChargeHistory({ order, locale }: { order: Order; locale: Lo
 }
 
 /** Operator: issue an extra invoice on a paid order (USD at the order's rate), see the invoices, withdraw a waiting one. */
-export function OperatorExtraCharges({ order, run, locale, telegram = false }: { order: Order; run: (action: Action) => Promise<boolean>; locale: Locale; /** The customer's Telegram notices are on: the reason goes there too, as typed. */ telegram?: boolean }) {
+export function OperatorExtraCharges({ order, run, locale, telegram = false, canRecord=false }: { order: Order; run: (action: Action) => Promise<boolean>; locale: Locale; canRecord?:boolean; /** The customer's Telegram notices are on: the reason goes there too, as typed. */ telegram?: boolean }) {
   const [amountUsd, setAmountUsd] = useState("");
   const [reason, setReason] = useState("");
   // Goods (a dearer price, the default) carry the insurance on an insured line; delivery or a fee does not.
@@ -80,7 +82,9 @@ export function OperatorExtraCharges({ order, run, locale, telegram = false }: {
       <h3>Доплата по заказу</h3>
       {charges.length > 0 && <ul className="micro">{charges.map((charge) => <li key={charge.id}>
         <b>{formatSum(charge.amount, "ru")}</b> (${charge.amountUsd.toFixed(2)}{charge.insuranceAmount ? ` + гарантия сохранности ${formatSum(charge.insuranceAmount, "ru")}` : ""}) · {charge.reason} · {status(charge)}
-        {charge.status === "pending" && <> <button type="button" className="text-button" disabled={busy} onClick={() => void save({ type: "extra-charge-cancel", id: order.id, chargeId: charge.id }, "Счёт на доплату отменён")}>Отменить счёт</button></>}
+        {charge.status === "pending" && <> <button type="button" className="text-button" disabled={busy} onClick={() => void save({ type: "extra-charge-cancel", id: order.id, chargeId: charge.id }, "Счёт на доплату отменён")} >Отменить счёт</button>{order.manualCheckout&&canRecord&&<button type="button" className="text-button" disabled={busy} onClick={()=>{
+          if(window.confirm('Отметить доплату после сверки · '+formatSum(charge.amount,locale)+'?'))void save({type:'manual-extra-record',id:order.id,chargeId:charge.id,amount:charge.amount},'Доплата отмечена в Atlas');
+        }}>Отметить доплату</button>}</>}
       </li>)}</ul>}
       {canIssue && !waiting && <form onSubmit={(event) => {
         event.preventDefault();

@@ -64,13 +64,8 @@ html[data-theme="dark"] .consent-btn { background: transparent; color: var(--tex
 html[data-theme="dark"] .consent-btn:hover { background: var(--selected); }
 html[data-theme="dark"] .consent-switch > span::after { background: #eef0eb; }
 
-/* Desktop: keep clear of a pinned pay bar (checkout) and the cart's summary column on the right. */
-@media (min-width: 761px) {
-  body:has(.co-paybar) .consent-card { --consent-bottom: 112px; }
-}
-@media (min-width: 901px) {
-  body:has(.co-paybar) .consent-card { --consent-bottom: 24px; }
-}
+.consent-card[data-inline] { position: static; width: 100%; max-height: none; box-shadow: none; animation: none; }
+.page-consent-slot:not(:empty) { margin-block-end: var(--space-4); }
 
 /* Phone: above the bottom bar (+22px for the raised centre button), above the pinned cart, product and pay bars. */
 @media (max-width: 760px) {
@@ -82,8 +77,16 @@ html[data-theme="dark"] .consent-switch > span::after { background: #eef0eb; }
   body:has(.co-paybar) .consent-card { bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
   .consent-body { font-size: 13px; }
   /* The page ends above the card, so its last block is never left underneath. */
-  body:has(.mobile-nav):has(.consent-card) .site-main { padding-bottom: calc(var(--atlas-mobile-nav-clearance, 64px) + 150px); }
-  body:has(.mobile-nav):has(.consent-card) main.site-main:is([data-view="link"]:has(.lo-sticky), [data-view="cart"]:has(.basket-sticky)) { padding-bottom: calc(var(--atlas-mobile-nav-clearance, 64px) + 230px); }
+  body:has(.mobile-nav):has(.consent-card:not([data-inline])) .site-main { padding-bottom: calc(var(--atlas-mobile-nav-clearance, 64px) + 150px); }
+  body:has(.mobile-nav):has(.consent-card:not([data-inline])) main.site-main:is([data-view="link"]:has(.lo-sticky), [data-view="cart"]:has(.basket-sticky)) { padding-bottom: calc(var(--atlas-mobile-nav-clearance, 64px) + 230px); }
+}
+@media (max-width: 380px) {
+  .consent-card { gap: 0; padding: 12px; }
+  .consent-head { display: block; }
+  .consent-icon { display: none; }
+  .consent-panel ul { margin-top: 8px; }
+  .consent-actions { margin-top: 10px; }
+  .consent-customise { margin: 4px 0 -4px; }
 }
 /* Phones: a toast rises above the bottom bars, where the card is; the card steps aside while one is up and comes back
    after it (a filter fade, since the entrance animation holds the opacity). */

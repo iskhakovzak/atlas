@@ -6,8 +6,11 @@ import { catalogSeed, catalogSeedMaxChars, storeCatalogSeed } from '../lib/marke
 import { catalogCountsBySlug, productStoreSlug, storeProductIds } from '../lib/market/store-pages.ts';
 import { collectionPage } from '../lib/seo/structured-data.ts';
 import { productPath } from '../lib/seo/routes.ts';
-import { initialCatalog, publicCatalog } from '../lib/market/catalog-editor.ts';
+import { importDraft, initialCatalog, publicCatalog } from '../lib/market/catalog-editor.ts';
+import { publicCatalogList } from '../lib/market/catalog-list.ts';
+import { readCatalogQuery } from '../lib/market/catalog-query.ts';
 import { tariff } from '../lib/market/domain.ts';
+import { routeHarness } from './support/route-harness.mjs';
 
 const root = new URL('../', import.meta.url);
 const source = (file) => readFileSync(new URL(file, root), 'utf8').replace(/\r\n/g, '\n');
@@ -18,7 +21,9 @@ test('the seed is what GET /api/catalog answers: the public catalog and the tari
   const pricing = { ...tariff, managedBy: 'operator@example.com' };
   const seed = catalogSeed(document, pricing, now);
   assert.ok(seed);
-  assert.deepEqual({ products: seed.products, collections: seed.collections }, publicCatalog(document, pricing, now));
+  // The public list (3 November 2026): no options, galleries or descriptions (lib/market/catalog-list.ts).
+  assert.deepEqual({ products: seed.products, collections: seed.collections }, publicCatalogList(publicCatalog(document, pricing, now)));
+  assert.ok(seed.products.every((product) => product.listing === true && product.sourceVariants === undefined && product.sourceImages === undefined));
   assert.equal('managedBy' in seed.pricing, false);
   assert.ok(seed.products.length > 0);
   assert.ok(JSON.stringify(seed).length <= catalogSeedMaxChars);
@@ -34,8 +39,8 @@ test('nothing published or a catalog too large to inline: the page loads it in t
 
 test('the server reads the seed as the API does; /stores passes it on, /catalog only its first page', () => {
   const data = source('lib/market/initial-data.ts');
-  assert.match(data, /export async function initialPublicCatalog\(\):Promise<CatalogSeedValue\|null>\{\n try\{\n  const \[\{document\},pricing\]=await Promise\.all\(\[readCatalog\(\{backfill:true\}\),currentPricing\(\)\]\);\n  return catalogSeed\(document,pricing\);\n \}catch\{return null\}\n\}/);
-  assert.match(source('app/api/catalog/route.ts'), /const \[\{document\},currentPricing\]=await Promise\.all\(\[readCatalog\(\{backfill:!admin\}\),pricing\(\)\]\);/);
+  assert.match(data, /const \{catalog,pricing\}=await loadPublicCatalog\(\);\s*return catalogSeedFromList\(catalog\.list\(\),pricing\);/);
+  assert.match(source('app/api/catalog/route.ts'), /await loadPublicCatalogList\(\)/);
   // /catalog keeps loading the whole catalog in the browser: inlined, Lighthouse's mobile simulation scored it 79 instead
   // of 85 (14.10.2026). Since 2 November 2026 only the first page's cards are in the HTML (tests/catalog-first-page.test.mjs).
   const catalogPage = source('app/catalog/page.tsx');
@@ -91,6 +96,41 @@ test('a store page gets its own store’s part of the catalog and its Collection
 test('the store page lists its products from the whole catalog, and its seed is scoped', () => {
   const page = source('app/stores/[slug]/page.tsx');
   assert.match(page, /const itemPaths = productIds\.map\(productPath\);/);
-  assert.doesNotMatch(page, /seed \? catalogItems/);
-  assert.match(source('lib/market/initial-data.ts'), /seed:storeCatalogSeed\(catalog,pricing,slug,productStoreSlug\)/);
+  assert.match(page, /<CatalogView mode="catalog" initial=\{initial\} firstPage=\{firstPage\?\.\(initial, locale\)\}/);
+});
+
+test('a store over the seed limit supplies its scoped, filtered first page without sending the full catalog', async (t) => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  const checkedAt = Date.now();
+  const entry = (index, sourceUrl) => {
+    const draft = importDraft({
+      title: `Test running shoes ${index}`, sourceUrl, brand: 'Nike', category: 'Обувь',
+      image: 'https://i.ebayimg.com/images/g/test/s-l960.jpg', currency: 'USD', price: 50 + index, warnings: [],
+      variants: [{ id: '9', label: 'US 9', size: '9', available: true, availabilityKnown: true, price: 50 + index }],
+    }, [], 'США', checkedAt);
+    return { id: `test-${index}`, draft, published: draft, publishedAt: checkedAt };
+  };
+  const entries = Array.from({ length: 400 }, (_, index) => entry(index, `https://www.ebay.com/itm/${100000000000 + index}`));
+  entries.push(entry(-1, 'https://www.nike.com/t/test-shoes'));
+  const settings = h.db.sqlite.prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)');
+  settings.run('catalog', JSON.stringify({ revision: 1, entries, collections: [], bundledSyncDisabled: true }), checkedAt, 'fixture');
+  settings.run('pricing', JSON.stringify({ ...tariff, fxSource: 'manual' }), checkedAt, 'fixture');
+
+  const { storeCatalog } = await h.route('lib/market/initial-data.ts');
+  const store = await storeCatalog('ebay');
+  assert.equal(store.seed, null);
+  assert.equal(store.counts.get('ebay'), 400);
+  assert.equal(store.productIds.length, 400);
+  const { items, singleStore } = store.firstPage(readCatalogQuery('cat=shoes&sort=cheap'), 'en');
+  assert.equal(singleStore, true);
+  assert.deepEqual(items.map(({ product }) => product.id), entries.slice(0, 24).map(({ id }) => id));
+  assert.ok(items.every(({ product }) => product.listing && product.sourceVariants === undefined));
+  assert.equal(store.firstPage(readCatalogQuery('page=2'), 'en').items, null);
+  assert.equal(store.firstPage(readCatalogQuery('q=out-of-fixture'), 'en').items, null);
+
+  const small = await storeCatalog('nike');
+  assert.equal(small.seed.products.length, 1);
+  assert.equal(small.firstPage, null);
+  await h.settle();
 });

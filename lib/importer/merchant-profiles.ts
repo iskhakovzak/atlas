@@ -65,6 +65,7 @@ export const priorityMerchantProfiles: MerchantProfile[] = [
   p({root: 'zalando.es', name: 'Zalando España', priority: 2, focus: 'Одежда', defaultCountry: 'Испания', regions: ['Европа'], adapter: 'embedded-json'}),
   p({root: 'zalando.fr', name: 'Zalando France', priority: 2, focus: 'Одежда', defaultCountry: 'Франция', regions: ['Европа'], adapter: 'embedded-json'}),
   p({root: 'zalando.it', name: 'Zalando Italia', priority: 2, focus: 'Одежда', defaultCountry: 'Италия', regions: ['Европа'], adapter: 'embedded-json'}),
+  p({root: 'casio.com', name: 'CASIO', priority: 2, focus: 'Техника', defaultBrand: 'CASIO', regions: ['Европа'], adapter: 'json-ld'}),
   p({root: 'asos.com', name: 'ASOS', priority: 2, focus: 'Одежда', defaultCountry: 'Великобритания', regions: ['Европа'], adapter: 'asos-page'}),
   p({root: 'zara.com', name: 'Zara', priority: 2, focus: 'Одежда', defaultBrand: 'Zara', regions: ['Европа'], adapter: 'embedded-json'}),
   p({root: 'mango.com', name: 'Mango', priority: 2, focus: 'Одежда', defaultBrand: 'Mango', regions: ['Европа'], adapter: 'embedded-json'}),

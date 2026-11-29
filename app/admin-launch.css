@@ -1,0 +1,65 @@
+.atlas-customer-modal:not([data-side]) { width: min(calc(100% - 24px), 60rem); max-width: 60rem; }
+.atlas-customer-modal .admin-card { min-width: 0; }
+.admin-customer-cart li, .admin-customer-activity li { display: grid; gap: 4px 16px; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; overflow-wrap: anywhere; }
+.admin-customer-links { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+.admin-customer-links a, .admin-customer-ranked a, .admin-customer-order-heading a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.admin-customer-contact, .admin-customer-insights { display: grid; gap: var(--space-3); min-width: 0; }
+.admin-customer-contact { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--r-control); }
+.admin-customer-contact h3, .admin-customer-insights h3, .admin-customer-insights h4, .admin-customer-insights p { margin: 0; }
+.admin-customer-contact-profile, .admin-customer-order-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px var(--space-3); flex-wrap: wrap; overflow-wrap: anywhere; }
+.admin-customer-contact-profile > b { min-width: 0; }
+.admin-telegram-contact { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); min-width: 0; }
+.admin-telegram-contact-value { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.admin-telegram-contact .admin-telegram-contact-value a, .admin-support-customer { text-decoration: underline; text-underline-offset: 3px; }
+.admin-telegram-contact .admin-telegram-contact-value a { -webkit-user-select: text; user-select: text; }
+.admin-telegram-contact-value .copy-text-btn { flex: none; min-width: 44px; min-height: 44px; }
+.admin-customer-dialogs a { display: grid; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.admin-customer-confirmation { width: fit-content; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--r-control); font-size: var(--fs-12); }
+.admin-customer-orders li { overflow-wrap: anywhere; }
+.admin-customer-order-details, .admin-customer-measures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: var(--space-2); margin: 0; }
+.admin-customer-order-details { padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.admin-customer-order-details dt, .admin-customer-measures dt { color: var(--text-2); font-size: var(--fs-12); }
+.admin-customer-order-details dd, .admin-customer-measures dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-customer-overview { margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--r-control); }
+.admin-customer-overview > summary { min-height: 48px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); list-style: none; cursor: pointer; }
+.admin-customer-overview > summary::-webkit-details-marker { display: none; }
+.admin-customer-overview[open] > summary > svg:last-child { transform: rotate(180deg); }
+.admin-customer-overview > .admin-customer-insights { padding: var(--space-3); border-top: 1px solid var(--line); }
+.admin-customer-insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--space-3); }
+.admin-customer-insight-grid > div { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
+.admin-customer-measures > div { min-width: 0; background: var(--hover); border-radius: var(--r-control); padding: var(--space-2); }
+.admin-customer-ranked li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; overflow-wrap: anywhere; }
+.admin-customer-ranked a { min-width: 0; }
+.admin-customer-ranked small { display: block; }
+.admin-customer-ranked svg { flex: none; }
+.admin-customer-insight-retry { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.admin-customer-activity { max-height: 17rem; overflow-y: auto; }
+.admin-customer-activity time { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.admin-customer-delete { border-top: 1px solid var(--line); padding-top: var(--space-3); margin-top: var(--space-2); }
+.admin-delete-button { color: var(--danger, #a1261c); }
+.admin-delete-ack { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
+.admin-telegram h2 { display: flex; gap: 8px; align-items: center; margin: 0; }
+.admin-telegram-grid { display: grid; grid-template-columns: minmax(14rem, .55fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--r-card); }
+.admin-telegram-list { padding: var(--space-3); border-inline-end: 1px solid var(--line); min-width: 0; }
+.admin-telegram-list ul { list-style: none; display: grid; gap: 3px; max-height: 31rem; overflow-y: auto; padding: 0; margin: var(--space-2) 0 0; }
+.admin-telegram-list button { text-align: start; display: grid; width: 100%; min-height: 48px; padding: 8px 10px; border-radius: var(--r-control); overflow-wrap: anywhere; }
+.admin-telegram-list button[aria-pressed=true] { background: var(--hover); }
+.admin-telegram-late { font-size: var(--fs-13); color: var(--danger, #a1261c); }
+.admin-telegram-thread { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
+.admin-telegram-thread h3 { margin: 0; overflow-wrap: anywhere; }
+.admin-telegram-references, .admin-telegram-templates { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.admin-telegram-references a { display: inline-flex; gap: 5px; align-items: center; min-height: 36px; }
+.admin-telegram-messages { list-style: none; display: grid; justify-items: start; gap: var(--space-2); max-height: min(50vh, 31rem); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 0 0; margin: 0; }
+.admin-telegram-messages li { display: grid; gap: 5px; width: fit-content; max-width: 94%; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-control); }
+.admin-telegram-messages li[data-author=operator] { justify-self: end; background: var(--hover); }
+.admin-telegram-messages li div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--space-2); }
+.admin-telegram-messages p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.admin-telegram-messages time, .admin-telegram-messages small { color: var(--text-2); font-size: var(--fs-12); }
+.admin-telegram-thread form { display: grid; justify-items: start; gap: var(--space-2); }
+.admin-telegram-thread form .field { width: 100%; }
+@media (max-width: 720px) {
+  .admin-telegram-grid, .admin-customer-cart li, .admin-customer-activity li { grid-template-columns: 1fr; }
+  .admin-telegram-list { border-inline-end: 0; border-block-end: 1px solid var(--line); }
+  .admin-telegram-list ul { max-height: 13rem; }
+  .admin-telegram-thread { padding: var(--space-3); }
+}

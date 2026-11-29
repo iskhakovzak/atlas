@@ -30,3 +30,16 @@ html[data-theme="dark"] .not-found-code { color: var(--link); }
 }
 /* The dark theme fills every input (theme-night.css); the 404 search is one composite control. */
 html[data-theme="dark"] .not-found .not-found-search > input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) { border: 0; background: transparent; box-shadow: none; }
+
+.launch-contact {
+  width: min(100%, 35rem);
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+.launch-contact h2, .launch-contact p { margin: 0; }
+.launch-contact form, .launch-contact-saved { display: grid; justify-items: start; gap: var(--space-3); width: 100%; text-align: start; }
+.launch-contact form .field { width: 100%; min-width: 0; }
+.launch-contact button, .co-telegram-action { min-height: 46px; }
+.launch-contact .field small { color: var(--danger, #a1261c); }
+@media (max-width: 480px) { .launch-contact { padding: var(--space-4); } }

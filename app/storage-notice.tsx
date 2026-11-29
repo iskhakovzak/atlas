@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { Cookie } from "lucide-react";
 import Link from "@/components/site-link";
@@ -19,7 +20,7 @@ const copy = /*@__PURE__*/withCyrillic({
     always: "Всегда",
     categories: {
       necessary: ["Необходимые", "Вход, корзина, язык и тема, защита от злоупотреблений и отчёты об ошибках. Работают всегда."],
-      analytics: ["Аналитика", "Скорость страниц без привязки к вам — чтобы ускорять сайт."],
+      analytics: ["Аналитика", "Замеры скорости страниц. После входа также сохраняем поисковые запросы о товарах, просмотры, клики и примерное активное время в магазине за 30 дней."],
       partners: ["Партнёрские ссылки", "Impact учитывает переходы по партнёрским ссылкам магазинов."],
     },
   },
@@ -31,7 +32,7 @@ const copy = /*@__PURE__*/withCyrillic({
     always: "Doim",
     categories: {
       necessary: ["Zarur", "Kirish, savat, til va mavzu, suiiste’moldan himoya va xatolar haqida hisobotlar. Doim ishlaydi."],
-      analytics: ["Analitika", "Sahifalar tezligi, sizga bog‘lanmagan holda — saytni tezlashtirish uchun."],
+      analytics: ["Analitika", "Sahifalar tezligini o‘lchaymiz. Hisobga kirgandan keyin mahsulot qidiruvlari, ko‘rishlar, bosishlar va do‘kondagi taxminiy faol vaqtni 30 kun saqlaymiz."],
       partners: ["Hamkor havolalari", "Impact do‘konlarning hamkor havolalari bo‘yicha o‘tishlarni hisobga oladi."],
     },
   },
@@ -43,7 +44,7 @@ const copy = /*@__PURE__*/withCyrillic({
     always: "Always on",
     categories: {
       necessary: ["Necessary", "Sign-in, cart, language and theme, abuse protection and error reports. Always on."],
-      analytics: ["Analytics", "Page speed, not linked to you — so we can make the site faster."],
+      analytics: ["Analytics", "Page speed measurements. After sign-in we also keep product searches, views, clicks and approximate active shopping time for 30 days."],
       partners: ["Partner links", "Impact counts visits through stores’ partner links."],
     },
   },
@@ -65,18 +66,28 @@ const reducedMotion = () => { try { return window.matchMedia("(prefers-reduced-m
 const keepClearOf = ".mobile-nav, .mobile-nav a, .mobile-nav a > *, .co-paybar, .basket-sticky:not(.is-hidden), main[data-view=\"link\"] .lo-sticky";
 
 export function StorageNotice({ choice, known }: { choice: CookieChoice | null; known: boolean }) {
-  const { state, ready, act } = useMarket();
+  const { state, status, ready, act } = useMarket();
   const pathname = usePathname() ?? "";
   const [phase, setPhase] = useState<Phase>("hidden");
   const [settings, setSettings] = useState(false);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null);
   const [draft, setDraft] = useState({ analytics: false, partners: false });
   const panelId = useId();
   const titleId = useId();
   const card = useRef<HTMLElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
   const missingKey = ready ? missingConsents(state).join(",") : "";
-  const needed = known && (choice === null || missingKey.length > 0);
+  const accountChoice = state.cookieConsent?.version === cookieConsentVersion ? state.cookieConsent : null;
+  const confirmAnalytics = status === "authenticated" && ready && choice?.analytics === true && !accountChoice?.analytics;
+  const needed = known && (choice === null || missingKey.length > 0 || confirmAnalytics);
   const onLogin = pathname.startsWith("/login");
+
+  // The order flow provides a slot so the notice cannot cover the controls the customer needs.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setNoticeSlot(document.querySelector<HTMLElement>("#main .inline-consent-slot")));
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, phase]);
+  const inlineSlot = noticeSlot?.isConnected ? noticeSlot : null;
 
   // Asked by itself: after the first paint and a short pause, so the card is never the page's largest paint.
   useEffect(() => {
@@ -93,7 +104,10 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
       setDraft({ analytics: choice?.analytics === true, partners: choice?.partners === true });
       setSettings(true);
       setPhase("shown");
-      window.requestAnimationFrame(() => card.current?.querySelector<HTMLElement>("[role=switch]:not(:disabled)")?.focus({ preventScroll: true }));
+      window.requestAnimationFrame(() => {
+        const element = card.current;
+        element?.querySelector<HTMLElement>("[role=switch]:not(:disabled)")?.focus({ preventScroll: !element.closest(".inline-consent-slot") });
+      });
     };
     window.addEventListener(consentOpenEvent, open);
     return () => window.removeEventListener(consentOpenEvent, open);
@@ -105,7 +119,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
   // heights; a bar that grew (a two-line button in Uzbek, a 360 px screen) would still reach under it. While the card is
   // up it is lifted, when needed, to 12 px above the highest of those bars as measured.
   useEffect(() => {
-    if (phase === "hidden") return;
+    if (phase === "hidden" || inlineSlot) return;
     const place = () => {
       const element = card.current;
       if (!element) return;
@@ -125,7 +139,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     const timer = window.setInterval(place, 400);
     window.addEventListener("resize", place);
     return () => { window.clearInterval(timer); window.removeEventListener("resize", place); };
-  }, [phase]);
+  }, [phase, inlineSlot]);
 
   if (phase === "hidden" || (onLogin && phase === "shown" && !settings)) return null;
   const c = copy[state.communication.language];
@@ -156,7 +170,7 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     </li>;
   };
 
-  return <aside ref={card} className="consent-card" data-phase={phase} data-settings={settings} role="region" aria-labelledby={titleId}>
+  const notice = <aside ref={card} className="consent-card" data-inline={inlineSlot ? true : undefined} data-phase={phase} data-settings={settings} role="region" aria-labelledby={titleId}>
     <div className="consent-head">
       <span className="consent-icon" aria-hidden="true"><Cookie /></span>
       <div className="consent-copy">
@@ -176,4 +190,5 @@ export function StorageNotice({ choice, known }: { choice: CookieChoice | null; 
     </div>
     <button type="button" className="consent-customise" aria-expanded={settings} aria-controls={panelId} onClick={() => setSettings((value) => !value)}>{settings ? c.collapse : c.customise}</button>
   </aside>;
+  return inlineSlot ? createPortal(notice, inlineSlot) : notice;
 }

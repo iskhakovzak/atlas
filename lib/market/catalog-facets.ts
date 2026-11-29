@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import type { Locale } from './i18n.ts';
+import { uzText } from './uz-cyrl.ts';
 
 // Catalog filter facets derived from a product's store data (eBay aspects, title, category path).
-// Derivation runs on the server at import; the labels below are read in the browser, so the rule
-// tables are compiled lazily and the module imports nothing but zod.
+// Derivation runs on the server at import. The labels are also used in the browser, so the
+// rules for deriving facets are compiled lazily.
 
 export const catalogFacetsVersion = 1;
 
@@ -164,6 +166,14 @@ export function facetValueLabel(key: FacetKey, value: string, locale: FacetLocal
   if (found) return found.label[locale] ?? found.label.ru;
   const text = value.replace(/-/g, ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A localized color for a listing whose stored facets identify one color family. */
+export function singleCatalogColorLabel(facets: CatalogFacets | undefined, locale: Locale): string | undefined {
+  const colors = facets?.colors;
+  if (colors?.length !== 1) return undefined;
+  const label = colorTable.find(([slug]) => slug === colors[0])?.[1];
+  return locale === 'oz' ? uzText(locale, label?.uz) : label?.[locale];
 }
 
 // ---------- Derivation ----------

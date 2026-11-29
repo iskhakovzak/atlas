@@ -4,14 +4,15 @@ import Link from "@/components/site-link";
 import { ArrowRight, ArrowUpRight, ClipboardPaste, Info, Minus, Plus, ShoppingBag, Store, TriangleAlert, X } from "lucide-react";
 import { useMarket } from "@/lib/market/store";
 import { estimateGuestCart, maxGuestQuantity, type GuestLine } from "@/lib/market/guest-cart";
-import { storeParcelKey, type CartItem } from "@/lib/market/domain";
+import { orderBill, storeParcelKey, type CartItem } from "@/lib/market/domain";
 import { cartCopy, countryLabel, itemCount, parcelCount } from "@/lib/market/customer-copy";
 import { checkoutCopy } from "@/lib/market/checkout-copy";
 import { countryName } from "@/lib/market/world";
+import {launchCopy} from '@/lib/market/launch-copy';
 import { formatSum } from "@/lib/market/format";
 import type { Locale } from "@/lib/market/i18n";
 import { shownBrand } from "@/lib/importer/brand-name";
-import { CalcLines, sumQuotes } from "./calc-summary";
+import { StoreDeliveryNote, CalcLines, sumQuotes } from "./calc-summary";
 import { ProductImage } from "./market-ui";
 import { Money } from "./money";
 import { SafeDeleteButton } from "./safe-delete-button";
@@ -58,6 +59,7 @@ export function GuestCartView() {
   const problems = guest.cart.lines.filter((line) => line.problem);
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const sums = sumQuotes(items.map((item) => item.quote));
+  const payable = orderBill(sums.total).total;
   const weight = Math.round(items.reduce((sum, item) => sum + item.quote.weight, 0) * 100) / 100;
   const parcels = items.reduce<{ key: string; title: string; country: string; items: CartItem[] }[]>((groups, item) => {
     const key = storeParcelKey(item);
@@ -82,6 +84,7 @@ export function GuestCartView() {
         <GuestProblems lines={problems} locale={locale} onDismiss={(key) => guest.remove([key])} />
         {parcels.map((parcel) => <section className="basket-parcel" key={parcel.key} aria-label={parcel.title}>
           <h2 className="basket-parcel-title"><Store size={16} aria-hidden="true" /><span>{parcel.title}</span><small>{parcel.country}</small></h2>
+          <StoreDeliveryNote items={parcel.items} locale={locale} pricing={pricing} />
           {parcel.items.map((item) => {
             const name = [productTitle(item.product.name, item.product.brand), shownVariant(item.variant, item.product.sourceOptions)].filter(Boolean).join(" · ");
             return <article className="basket-item" key={item.id}>
@@ -99,7 +102,7 @@ export function GuestCartView() {
                   <output aria-live="polite">{item.quantity}</output>
                   <button type="button" aria-label={`${c.item.increase}: ${name}`} disabled={item.quantity >= maxGuestQuantity} onClick={() => guest.setQuantity(item.id, item.quantity + 1)}><Plus size={16} aria-hidden="true" /></button>
                 </div>
-                <SafeDeleteButton label={c.item.remove} itemName={productTitle(item.product.name, item.product.brand)} locale={locale} instant onConfirm={async () => guest.remove([item.id])} />
+                <SafeDeleteButton label={c.item.remove} itemName={productTitle(item.product.name, item.product.brand)} locale={locale} onConfirm={() => guest.remove([item.id])} />
               </div>
             </article>;
           })}
@@ -113,14 +116,14 @@ export function GuestCartView() {
         <div className="folio-sheet">
           <h2 id="guest-summary-title">{c.summary.title}</h2>
           <CalcLines sums={sums} locale={locale} pricing={pricing} weightKg={weight} storeShippingState="none" speed="standard" />
-          <div className="basket-total bill-total"><span>{c.summary.payable}</span><strong>≈ <Money value={sums.total} locale={locale} /></strong></div>
-          <p className="guest-estimate"><Info size={16} aria-hidden="true" />{t.guest.estimate}</p>
+          <div className="basket-total bill-total"><span>{c.summary.payable}</span><strong>≈ <Money value={payable} locale={locale} /></strong></div>
+          <p className="guest-estimate"><Info size={16} aria-hidden="true" />{launchCopy[locale].price}</p>
           <Link className="btn primary basket-cta" href="/cart/checkout">{t.guest.checkout}<ArrowRight size={18} aria-hidden="true" /></Link>
         </div>
       </aside>
     </div>
     <div className="basket-sticky" role="region" aria-label={c.sticky.label}>
-      <div><span>{c.summary.payable}</span><strong>≈ {formatSum(sums.total, locale)}</strong></div>
+      <div><span>{c.summary.payable}</span><strong>≈ {formatSum(payable, locale)}</strong></div>
       <Link className="btn primary" href="/cart/checkout">{t.guest.checkout}<ArrowRight size={18} aria-hidden="true" /></Link>
     </div>
   </div>;

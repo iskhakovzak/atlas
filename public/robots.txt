@@ -1,4 +1,6 @@
 User-agent: OAI-SearchBot
+User-agent: PerplexityBot
+User-agent: Claude-SearchBot
 Allow: /
 Allow: /customs
 Allow: /legal
@@ -7,7 +9,7 @@ Allow: /terms
 Allow: /support
 Allow: /app
 Allow: /delete-account
-# The public catalog feed only: until the catalog grid is rendered on the server, Google renders /catalog with it.
+# The public listing only. Clients use this feed for filtering and pagination.
 Allow: /api/catalog$
 Disallow: /api/
 Disallow: /auth/
@@ -40,7 +42,7 @@ Allow: /terms
 Allow: /support
 Allow: /app
 Allow: /delete-account
-# The public catalog feed only: until the catalog grid is rendered on the server, Google renders /catalog with it.
+# The public listing only. Clients use this feed for filtering and pagination.
 Allow: /api/catalog$
 Disallow: /api/
 Disallow: /auth/
@@ -71,7 +73,7 @@ Allow: /terms
 Allow: /support
 Allow: /app
 Allow: /delete-account
-# The public catalog feed only: until the catalog grid is rendered on the server, Google renders /catalog with it.
+# The public listing only. Clients use this feed for filtering and pagination.
 Allow: /api/catalog$
 Disallow: /api/
 Disallow: /auth/

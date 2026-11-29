@@ -1,11 +1,14 @@
+import {casioUkWatchModel} from './source-identity.ts';
 import {env} from 'cloudflare:workers';
 import {createMerchantProxyFetch} from './proxy-client.mjs';
 import {withDirectFallback} from './egress.ts';
-import type {MerchantFetch} from './fetch.ts';
+import {isAmazonUsUrl,type MerchantFetch} from './fetch.ts';
 import type {EbayBrowseConfig} from './ebay.ts';
+import {targetApiHost} from './target.ts';
 import {createEbayAwareMerchantFetch} from './ebay-transport.ts';
 import {createRouteMemory, withMerchantRoutes, type MerchantRoute} from './route-ladder.ts';
 import {needsLongGatewayTurn} from './stores.ts';
+import {macysProductId} from './source-identity.ts';
 import type {BrightDataPurpose, BrightDataRuntime} from './brightdata.ts';
 import {d1BrightDataJobs, readBrightDataSettings, type D1Like} from './brightdata-d1.ts';
 
@@ -13,24 +16,52 @@ import {d1BrightDataJobs, readBrightDataSettings, type D1Like} from './brightdat
 const routeMemory=createRouteMemory();
 let cached:{endpoint:string;secret:string;fetcher:(input:string|URL,init?:RequestInit)=>Promise<Response>}|undefined;
 
+function prefersTashkentGateway(target: URL) {
+  const host = target.hostname.replace(/^www2?\./, '');
+  if (host === 'hm.com') return true;
+  if (host === 'farfetch.com') return /^\/(?:us\/)?shopping\/[^/]+\/[^/]+-item-\d+\.aspx$/i.test(target.pathname);
+  return macysProductId(target) !== undefined;
+}
+
 /** Use NYC egress only when the complete proxy configuration is present. */
 const pageRequest:MerchantFetch=createEbayAwareMerchantFetch(
 async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Response>{
   const endpoint=env.ATLAS_IMPORT_PROXY_URL?.trim()??'';
   const secret=env.ATLAS_IMPORT_PROXY_SECRET??'';
-  const routing=env as unknown as {ATLAS_TASHKENT_PROXY_URL?:string;ATLAS_TASHKENT_PROXY_SECRET?:string;ATLAS_RESIDENTIAL_PROXY_URL?:string;ATLAS_RESIDENTIAL_PROXY_SECRET?:string};
+  const routing=env as unknown as {ATLAS_TASHKENT_PROXY_URL?:string;ATLAS_TASHKENT_PROXY_SECRET?:string;ATLAS_RESIDENTIAL_PROXY_URL?:string;ATLAS_RESIDENTIAL_PROXY_SECRET?:string;ATLAS_AMAZON_US_VPS_DIRECT?:string;ATLAS_OH_POLLY_US_VPS_DIRECT?:string;ATLAS_TARGET_US_VPS_DIRECT?:string};
   const tashkent=routing.ATLAS_TASHKENT_PROXY_URL?.trim()??'';
   const tashkentSecret=routing.ATLAS_TASHKENT_PROXY_SECRET??'';
   const residential=routing.ATLAS_RESIDENTIAL_PROXY_URL?.trim()??'';
   const residentialSecret=routing.ATLAS_RESIDENTIAL_PROXY_SECRET??'';
-  if(tashkent||tashkentSecret||residential||residentialSecret){
+  // The Contabo host has US egress. Amazon still confirms the warehouse ZIP before trusting the quote.
+  const target=new URL(input);
+  const localAmazon=routing.ATLAS_AMAZON_US_VPS_DIRECT==='1'&&isAmazonUsUrl(target);
+  // Oh Polly US exposes both the product and its USD currency over the public Shopify API.
+  const localOhPolly=routing.ATLAS_OH_POLLY_US_VPS_DIRECT==='1'&&target.hostname==='us.ohpolly.com';
+  // Target's page and public product endpoint answer from the US VPS.
+  const localTarget=routing.ATLAS_TARGET_US_VPS_DIRECT==='1'&&['target.com','www.target.com',targetApiHost].includes(target.hostname);
+  // Chanel US product pages deny server HTTP requests and answer the configured browser gateway.
+  const chanelUsProduct=['chanel.com','www.chanel.com'].includes(target.hostname)
+    && /^\/us\/(?:makeup|fragrance|skincare)\/p\/\d{6}(?:\/|$)/i.test(target.pathname);
+  // These product pages answer the desktop gateway. A brief outage must not skip it for five minutes
+  // or leave the request waiting for the older US proxy, which did not return the requested product pages.
+  const casioUkProduct=Boolean(casioUkWatchModel(target));
+  const preferTashkent=Boolean(tashkent)&&(prefersTashkentGateway(target)||casioUkProduct);
+  if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon||localOhPolly||localTarget){
     if(Boolean(tashkent)!==Boolean(tashkentSecret)||Boolean(residential)!==Boolean(residentialSecret)||Boolean(endpoint)!==Boolean(secret))throw new Error('Importer route is not fully configured.');
     const routes:MerchantRoute[]=[];
+    if(localOhPolly||localTarget)routes.push({name:'us-vps',fetch});
     // Stores only the gateway's own Chrome reads, and slow pages like Amazon, get time for it (1-10 s); the rest keep 3 s.
-    if(tashkent)routes.push({name:'tashkent',fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret}),attemptMs:target=>needsLongGatewayTurn(target.hostname)?9_000:undefined});
-    if(endpoint)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
+    if(tashkent)routes.push({
+      name:'tashkent',
+      fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret,engine:chanelUsProduct||casioUkProduct?'browser':'auto'}),
+      attemptMs:target=>chanelUsProduct||casioUkProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
+    });
+    if(localAmazon)routes.push({name:'us-vps',fetch});
+    else if(endpoint&&!localOhPolly&&!localTarget&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
     if(residential)routes.push({name:'residential',fetch:createMerchantProxyFetch({endpoint:residential,secret:residentialSecret})});
-    return withDirectFallback(withMerchantRoutes(routes,undefined,routeMemory),(target,options)=>fetch(target,options))(input,init);
+    const routed=withMerchantRoutes(routes,undefined,preferTashkent||chanelUsProduct?undefined:routeMemory);
+    return (preferTashkent?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
   }
   if(!endpoint&&!secret)return fetch(input,init);
   if(!endpoint||!secret)throw new Error('Importer egress proxy is not fully configured.');

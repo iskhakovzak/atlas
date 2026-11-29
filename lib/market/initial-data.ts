@@ -1,10 +1,9 @@
-import {database,pricing as currentPricing} from './server.ts';
-import {readCatalog} from './catalog-server.ts';
-import {catalogSeed,storeCatalogSeed,type CatalogSeedValue} from './catalog-seed.ts';
-import {catalogFirstPage} from './catalog-first-page.ts';
-import type {CatalogItem,CatalogQuery} from './catalog-query.ts';
+import {database} from './server.ts';
+import {catalogSeedFromList,storeCatalogSeed,type CatalogSeedValue} from './catalog-seed.ts';
+import {catalogFirstPage,catalogHasOneStore,catalogPage,type CatalogFirstView} from './catalog-first-page.ts';
+import type {CatalogQuery} from './catalog-query.ts';
 import type {Locale} from './i18n.ts';
-import {publicCatalog} from './catalog-editor.ts';
+import {loadPublicCatalog,loadPublicCatalogList} from './public-catalog-server';
 import {catalogCountsBySlug,productStoreSlug,storeProductIds} from './store-pages.ts';
 import type {MerchantFind} from './catalog.ts';
 import type {Pricing} from './domain.ts';
@@ -58,23 +57,19 @@ export async function initialSettings():Promise<{pricing:Pricing|null;siteConten
  */
 export async function initialPublicCatalog():Promise<CatalogSeedValue|null>{
  try{
-  const [{document},pricing]=await Promise.all([readCatalog({backfill:true}),currentPricing()]);
-  return catalogSeed(document,pricing);
+  const {catalog,pricing}=await loadPublicCatalog();
+  return catalogSeedFromList(catalog.list(),pricing);
  }catch{return null}
 }
 
 /**
- * The first page of /catalog for the server HTML (lib/market/catalog-first-page.ts): the catalog read as GET /api/catalog
- * reads it, ordered as a guest's browser orders it for this address. Null (the page keeps its skeleton and loads the
- * catalog in the browser as before) when nothing is published, the address asks for a later page, or the database is
- * unavailable.
+ * The requested page of /catalog for the server HTML, ordered as the public feed is in a guest's browser.
+ * A database failure leaves the browser free to retry loading the feed.
  */
-export async function initialCatalogFirstPage(query:CatalogQuery,locale:Locale):Promise<CatalogItem[]|null>{
- if(query.page!==1)return null;
+export async function initialCatalogPage(query:CatalogQuery,locale:Locale):Promise<CatalogFirstView|null>{
  try{
-  const [{document},pricing]=await Promise.all([readCatalog({backfill:true}),currentPricing()]);
-  const {products,collections}=publicCatalog(document,pricing);
-  return catalogFirstPage(products,collections,pricing,query,locale);
+  const {products,collections,pricing}=await loadPublicCatalogList();
+  return {...catalogPage(products,collections,pricing,query,locale),singleStore:catalogHasOneStore(products)};
  }catch{return null}
 }
 
@@ -83,23 +78,28 @@ export async function initialCatalogFirstPage(query:CatalogQuery,locale:Locale):
  * tariff the page prices it with. Null when no published card has this id (the page answers 404). A database failure
  * is thrown, not turned into a 404: a product page must not drop out of search because one read failed.
  */
-export async function publicCatalogProduct(id:string):Promise<{product:MerchantFind;pricing:Pricing}|null>{
- const [{document},pricing]=await Promise.all([readCatalog({backfill:true}),currentPricing()]);
- const product=publicCatalog(document,pricing).products.find(item=>item.id===id);
- return product?{product,pricing:withoutAuthor(pricing)}:null;
+export async function publicCatalogProduct(id:string,now=Date.now()):Promise<{product:MerchantFind;pricing:Pricing}|null>{
+ const {catalog,pricing}=await loadPublicCatalog({now});
+ const product=catalog.product(id);
+ return product?{product,pricing}:null;
 }
 
 /**
  * A store page (/stores/[slug]) reads the catalog once: that store's part of it to render its products with
- * (catalog-seed.ts storeCatalogSeed: null only when that part alone is too large to inline, the browser then asks
- * /api/catalog), the ids of its products for the CollectionPage (from the whole catalog, whatever fits into the HTML)
+ * (catalog-seed.ts storeCatalogSeed), or slim first-page cards while the browser loads /api/catalog when the seed
+ * is too large. The ids of its products for the CollectionPage come from the whole catalog, whatever fits into the HTML,
  * and every store's product count, which decides the empty state, the description and whether the page is indexed.
  * `pricing` is the tariff it was priced with. Seed, counts and pricing are null and the ids empty when the database is unavailable.
  */
-export async function storeCatalog(slug:string):Promise<{seed:CatalogSeedValue|null;counts:Map<string,number>|null;productIds:string[];pricing:Pricing|null}>{
+export async function storeCatalog(slug:string){
  try{
-  const [{document},pricing]=await Promise.all([readCatalog({backfill:true}),currentPricing()]);
-  const catalog=publicCatalog(document,pricing);
-  return {seed:storeCatalogSeed(catalog,pricing,slug,productStoreSlug),counts:catalogCountsBySlug(catalog.products),productIds:storeProductIds(catalog.products,slug),pricing:withoutAuthor(pricing)};
- }catch{return {seed:null,counts:null,productIds:[],pricing:null}}
+  const {catalog,pricing}=await loadPublicCatalog();
+  const list=catalog.list();
+  const seed=storeCatalogSeed(list,pricing,slug,productStoreSlug);
+  const firstPage=seed?null:(query:CatalogQuery,locale:Locale):CatalogFirstView=>({
+   items:catalogFirstPage(list.products.filter(product=>productStoreSlug(product)===slug),list.collections,pricing,query,locale),
+   singleStore:true,
+  });
+  return {seed,firstPage,counts:catalogCountsBySlug(list.products),productIds:storeProductIds(list.products,slug),pricing};
+ }catch{return {seed:null,firstPage:null,counts:null,productIds:[],pricing:null}}
 }

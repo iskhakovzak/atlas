@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createEnginePlanner, fetchWithEngines} from '../deploy/upcloud/merchant-engines.mjs';
 import {loadBrowserEngine} from '../deploy/upcloud/browser-engine.mjs';
 import {extractProduct} from '../lib/importer/extract.ts';
+import {fetchProduct} from '../lib/importer/fetch.ts';
+import {newBalanceModelUrl} from '../lib/importer/newbalance.ts';
 
 const page = (body, status = 200) => new Response(body, {status, headers: {'content-type': 'text/html; charset=utf-8'}});
 const productHtml = '<html><script type="application/ld+json">{"@type":"Product","name":"Cologne","offers":{"price":"20","priceCurrency":"USD"}}</script></html>';
@@ -94,6 +96,52 @@ test('New Balance: a group that is the linked listing prices its sizes when they
   assert.deepEqual(result.variants.map(v => v.size), ['7', '8']);
   // Different prices per size: no single price for the listing.
   assert.equal(extractProduct(group([size('7', '144.99'), size('8', '99.99')]), source).price, undefined);
+});
+
+test('New Balance imports the selected SKU and every in-stock size and width from its model', async () => {
+  const base = 'https://www.newbalance.com/pd/fuelcell-rebel-v5/';
+  const source = base + 'MFCXLC5-2E-16.html', model = base + 'MFCXV5-50690.html';
+  const image = style => 'https://nb.scene7.com/is/image/NB/' + style.toLowerCase() + '_nb_02_i';
+  const child = (sku, size, color, price, inStock = true) => ({
+    '@type': 'Product', name: 'FuelCell Rebel v5', sku, size, color, image: image(sku.split('-')[0]),
+    offers: {'@type': 'Offer', url: base + sku + '.html', price, priceCurrency: 'USD', availability: 'https://schema.org/' + (inStock ? 'InStock' : 'OutOfStock')},
+  });
+  const exact = child('MFCXLC5-2E-16', '16', 'BLACK', 110.19);
+  const detail = `<link href="${model}" rel="canonical">${ld({...exact, url: source, productID: exact.sku})}`;
+  const siblings = [
+    child('MFCXLD5-D-07', '7', 'RAINCLOUD', 120),
+    child('MFCXLC5-D-09', '9', 'BLACK', 99),
+    child('MFCXLC5-2E-09', '9', 'BLACK', 110.19),
+    child('MFCXLC5-2E-17', '17', 'BLACK', 110.19, false),
+  ];
+  const group = hasVariant => ld({'@type':'ProductGroup',name:'FuelCell Rebel v5',url:model,productGroupID:'MFCXV5-50690',hasVariant});
+  const calls = [];
+  const fetcher = async input => {
+    calls.push(String(input));
+    return page(String(input) === source ? detail : group([...siblings, exact]));
+  };
+  const imported = await fetchProduct(source, fetcher);
+  assert.deepEqual(calls, [source, model]);
+  assert.equal(imported.selectedVariantId, exact.sku);
+  assert.equal(imported.selectedVariantColor, 'BLACK');
+  assert.equal(imported.price, 110.19);
+  assert.equal(imported.image, exact.image);
+  assert.deepEqual(imported.colorwayImages.map(item => item.images[0]), [image('MFCXLD5'), image('MFCXLC5')]);
+  assert.deepEqual(imported.variants.filter(item => item.color === 'BLACK').map(v => [v.size, v.options.find(o => o.name === 'Width').value, v.price]), [['9','D',99], ['9','2E',110.19], ['16','2E',110.19]]);
+  assert.ok(imported.variants.every(v => v.available && v.availabilityKnown));
+
+  const modelImport = await fetchProduct(model, fetcher);
+  assert.equal(modelImport.image, image('MFCXLD5'), 'model image comes from its first available colorway');
+  assert.equal(modelImport.variants.length, 4);
+  const doubleBlack = await fetchProduct(source, async input => page(String(input) === source ? detail :
+    group([...siblings, exact, child('MFCXLO5-2E-16', '16', 'BLACK', 109)])));
+  assert.equal(doubleBlack.selectedVariantColor, 'BLACK (MFCXLC5)');
+  assert.notEqual(doubleBlack.colorwayImages.find(item => item.color === 'BLACK (MFCXLO5)').images[0], doubleBlack.image);
+  assert.deepEqual(doubleBlack.variants.filter(item => item.size === '16').map(v => v.color), ['BLACK (MFCXLC5)', 'BLACK (MFCXLO5)']);
+  const unrelated = await fetchProduct(source, async input => page(String(input) === source ? detail : group(siblings)));
+  assert.equal(unrelated.image, exact.image);
+  assert.notEqual(unrelated.variantScope, 'group', 'a claimed parent must actually list the requested SKU');
+  assert.equal(newBalanceModelUrl(detail.replace(model, 'https://example.com/pd/fuelcell-rebel-v5/MFCXV5-50690.html'), new URL(source)), undefined);
 });
 
 test("Levi's: a stray array among a group's children does not hide the linked child's price", () => {
