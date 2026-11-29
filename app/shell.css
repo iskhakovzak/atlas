@@ -182,9 +182,7 @@ html[data-theme="dark"] .mobile-nav .shell-dot { box-shadow: 0 0 0 2px var(--bg)
   :root .catalog-page:is([data-mode="catalog"], [data-mode="store"]) .catalog-sticky > .catalog-search { display: none; }
   :root .catalog-page .catalog-sticky > .catalog-search-jump { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-control); background-color: var(--surface); color: var(--text); cursor: pointer; }
   :root .catalog-page .catalog-sticky > .catalog-search-jump:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-  :root .catalog-page:is([data-mode="catalog"], [data-mode="store"]) .catalog-sticky .catalog-facets-button { flex: 1 1 auto; width: auto; padding: 0 12px; justify-content: center; }
-  /* Without the field the row has room for the word «Фильтры» on every phone (catalog-pages.css hides it under 380 px). */
-  :root .catalog-page:is([data-mode="catalog"], [data-mode="store"]) .catalog-sticky .catalog-facets-button > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  :root .catalog-page:is([data-mode="catalog"], [data-mode="store"]) .catalog-sticky .catalog-facets-button { padding: 0 10px; justify-content: center; }
 }
 
 @media (max-width: 359px) {

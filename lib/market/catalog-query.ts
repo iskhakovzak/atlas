@@ -1,5 +1,5 @@
-import { quote, repriceCart, merchantParcelKey, type CartItem, type Pricing, type Product } from './domain.ts';
-import { dealQuote } from './deals.ts';
+import { quote, repriceCart, merchantParcelKey, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
+import { catalogDeliverySpeed, dealQuote } from './deals.ts';
 import type { MerchantFind } from './catalog.ts';
 import { variantSummaryOf } from './catalog-summary.ts';
 import { brandForHost, storefrontLabel } from './store-brands.ts';
@@ -250,7 +250,7 @@ export type CatalogItem = Omit<ReturnType<typeof dealQuote>, 'product'> & {
  * Catalog items priced for the storefront. `records` are the records whose `referenceUsd` gives the
  * store discount: by default the products themselves, so an imported snapshot's discount shows too.
  */
-export function catalogItems(products: MerchantFind[], pricing: Pricing, records: MerchantFind[] = products): CatalogItem[] {
+export function catalogItems(products: MerchantFind[], pricing: Pricing, records: MerchantFind[] = products, speed: DeliverySpeed = catalogDeliverySpeed): CatalogItem[] {
   const recordsById = new Map<string, MerchantFind[]>();
   for (const record of records) {
     const matches = recordsById.get(record.id);
@@ -258,7 +258,7 @@ export function catalogItems(products: MerchantFind[], pricing: Pricing, records
     else recordsById.set(record.id, [record]);
   }
   const items: CatalogItem[] = products.map((product) => {
-    const deal = dealQuote(product, pricing, recordsById.get(product.id) ?? []);
+    const deal = dealQuote(product, pricing, recordsById.get(product.id) ?? [], speed);
     const usd = deal.costs ? deal.costs.merchandise / pricing.fx : undefined;
     const addedAt = product.addedAt ?? (Date.parse(product.observedOn ?? '') || 0);
     const checkedAt = product.sourceCheckedAt ?? (Date.parse(product.observedOn ?? '') || 0);
@@ -443,11 +443,15 @@ export function quickChipActive(query: CatalogQuery, chip: QuickChip) {
   }
 }
 const toggled = (list: string[], value: string) => list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
-/** The query with the chip's value added or (when it is on) removed; other filters stay. */
+const changeCategories = (query: CatalogQuery, categories: string[]): CatalogQuery => ({ ...query, categories, sizes: [], stock: false });
+/** Sizes and stock checks are scoped to the category selection. */
+export const toggleCatalogCategory = (query: CatalogQuery, value: string) => changeCategories(query, toggled(query.categories, value));
+
+/** Toggle the chip using the same rules as the corresponding filter group. */
 export function toggleQuickChip(query: CatalogQuery, chip: QuickChip): CatalogQuery {
   const on = quickChipActive(query, chip);
   switch (chip.kind) {
-    case 'category': return { ...query, categories: toggled(query.categories, chip.value) };
+    case 'category': return toggleCatalogCategory(query, chip.value);
     case 'attr': return { ...query, attrs: { ...query.attrs, [chip.key]: toggled(query.attrs[chip.key] ?? [], chip.value) } };
     case 'discount': return { ...query, discount: on ? 0 : chip.value };
     case 'priceMax': return { ...query, priceMin: 0, priceMax: on ? 0 : chip.value };
@@ -462,7 +466,7 @@ export type FilterKey =
 export function withoutFilter(query: CatalogQuery, key: FilterKey): CatalogQuery {
   switch (key.kind) {
     // Sizes belong to the categories they were picked in: dropping a category drops them too.
-    case 'category': return { ...query, categories: query.categories.filter((category) => category !== key.value), sizes: [], stock: false };
+    case 'category': return changeCategories(query, query.categories.filter((category) => category !== key.value));
     case 'store': return { ...query, stores: query.stores.filter((store) => store !== key.value) };
     case 'brand': return { ...query, brands: query.brands.filter((brand) => brand !== key.value) };
     case 'price': return { ...query, priceMin: 0, priceMax: 0 };
