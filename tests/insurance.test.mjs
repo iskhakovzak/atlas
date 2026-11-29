@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {products,blank,addToCart,cartSignature,checkoutCart,setCartServices,setCartSelection,renewCart,serviceFeesOf,insuredDeliveryOf,upgradePricing,pricingSchema,tariff,stateSchema} from '../lib/market/domain.ts';
+import {products,blank,addToCart,cartSignature,checkoutCart,setCartServices,setCartSelection,renewCart,serviceFeesOf,insuredDeliveryOf,upgradePricing,pricingSchema,tariff,stateSchema,withoutCustomsHelp} from '../lib/market/domain.ts';
 import {applyAction} from '../lib/market/actions.ts';
 import {serviceDescription} from '../lib/market/domain.ts';
 import {orderFinance} from '../lib/market/finance.ts';
@@ -21,19 +21,27 @@ const fee=(line,rate)=>{const delivery=insuredDeliveryOf(line.quote);return {id:
 test('the guarantee is on by default: 3.9% of the parcel goods and delivery, at least 25 000 soum a parcel',()=>{
  assert.equal(insurance.enabled,true);assert.equal(insurance.pricingMode,'value-percent');
  assert.equal(insurance.valuePercent,0.039);assert.equal(insurance.valuePercentHigh,undefined);assert.equal(insurance.valueThresholdUsd,undefined);assert.equal(insurance.valueMinimumUzs,25000);
+ // Owner, 29.11.2026: every new store parcel starts with the guarantee ticked; the customer can take it off.
  // One size, $99 with its delivery: 3.9% of goods and delivery, well over the minimum.
- let s=withSizes(1);const before=s.cart[0].quote.total;
- s=insure(s,nikeLines(s));
+ let s=withSizes(1);
  const line=s.cart[0];
  assert.ok(insuredDeliveryOf(line.quote)>0);
+ assert.deepEqual(line.requestedServiceIds,['shipping-insurance']);
  assert.deepEqual(line.quote.serviceFees,[fee(line,0.039)]);assert.ok(serviceFeesOf(line.quote)>25000);
- assert.equal(line.quote.total,before+serviceFeesOf(line.quote));
- // Another store's parcel is not insured by this choice.
- assert.equal(s.cart.find(item=>item.product.id===zara.id).quote.serviceFees,undefined);
+ const off=setCartServices(s,line.id,[]);
+ assert.equal(line.quote.total,off.cart[0].quote.total+serviceFeesOf(line.quote));
+ // Taking it off one store's parcel leaves the other store's parcel guaranteed.
+ assert.ok(serviceFeesOf(off.cart.find(item=>item.product.id===zara.id).quote)>0);
+ // A new size joins its parcel's choice: once taken off, it stays off.
+ const more=addToCart(off,nike,nike.variants[1],1000);
+ assert.deepEqual(nikeLines(more)[1].requestedServiceIds,[]);assert.equal(nikeLines(more)[1].quote.serviceFees,undefined);
  // Three sizes: the same 3.9% on each line's own goods and delivery, however much the parcel is worth.
  const three=withSizes(3);
- // Ticking it on one size insures the whole parcel.
- const big=insure(three,[nikeLines(three)[0]]);
+ for(const item of nikeLines(three))assert.deepEqual(item.quote.serviceFees,[fee(item,0.039)]);
+ // Taken off every size, ticking it on one size insures the whole parcel again.
+ const bare=nikeLines(three).reduce((state,item)=>setCartServices(state,item.id,[]),three);
+ assert.ok(nikeLines(bare).every(item=>item.quote.serviceFees===undefined));
+ const big=insure(bare,[nikeLines(bare)[0]]);
  for(const item of nikeLines(big))assert.deepEqual(item.quote.serviceFees,[fee(item,0.039)]);
 });
 
@@ -53,13 +61,14 @@ test('a cheap parcel pays the 25 000 soum minimum, split over its lines by goods
 });
 
 test('switching insurance off takes the fee out of the total; renewing the cart keeps the choice and its fee',()=>{
- let s=withSizes(1);const before=s.cart[0].quote.total;
- s=insure(s,nikeLines(s));
- const insured=s.cart[0].quote.total;assert.ok(insured>before);
+ let s=withSizes(1);
+ const insured=s.cart[0].quote.total,paid=serviceFeesOf(s.cart[0].quote);assert.ok(paid>0);
  const renewed=renewCart(s,2000);
- assert.equal(renewed.cart[0].quote.total,insured);assert.equal(serviceFeesOf(renewed.cart[0].quote),serviceFeesOf(s.cart[0].quote));
+ assert.equal(renewed.cart[0].quote.total,insured);assert.equal(serviceFeesOf(renewed.cart[0].quote),paid);
  s=setCartServices(s,s.cart[0].id,[]);
- assert.equal(s.cart[0].quote.total,before);assert.equal(s.cart[0].quote.serviceFees,undefined);
+ assert.equal(s.cart[0].quote.total,insured-paid);assert.equal(s.cart[0].quote.serviceFees,undefined);
+ // Renewing the cart does not tick it again: the customer's choice stays.
+ assert.equal(renewCart(s,2000).cart[0].quote.serviceFees,undefined);
 });
 
 test('a size left for later is its own parcel: the insured rate follows what is checked out',()=>{
@@ -76,12 +85,16 @@ test('the parcel action insures every size at once and the order carries the ins
  s=applyAction(s,{type:'cart-services',id:ids[0],ids,serviceIds:['shipping-insurance']},false,tariff);
  const fees=nikeLines(s).reduce((sum,line)=>sum+serviceFeesOf(line.quote),0);
  assert.ok(fees>0);
- const total=s.cart.reduce((sum,line)=>sum+line.quote.total,0);
+ // No duty on this cart: the "Atlas pays customs" fee chosen by default comes off at checkout.
+ const total=withoutCustomsHelp(s.cart).reduce((sum,line)=>sum+line.quote.total,0);
  s=checkoutCart(s,'insured',cartSignature(s.cart),false,1500,customsVersion);
  assert.equal(s.orders.reduce((sum,order)=>sum+order.quote.total,0),Math.round(total*1.12));
- const requests=s.orders.flatMap(order=>order.warehouseServiceRequests??[]).filter(request=>request.serviceId==='shipping-insurance');
+ const nikeIds=new Set(s.orders.filter(order=>order.product.id===nike.id).map(order=>order.id));
+ const requests=s.orders.flatMap(order=>order.warehouseServiceRequests??[]).filter(request=>request.serviceId==='shipping-insurance'&&(request.parcelOrderIds??[]).some(id=>nikeIds.has(id)));
  assert.equal(requests.length,1,'one insurance record for the parcel, not one per size');
  assert.equal(requests[0].status,'completed');assert.equal(requests[0].quotedAmount,fees);assert.equal(requests[0].pricingMode,'value-percent');
+ // The Zara parcel, guaranteed by default, has its own record.
+ assert.equal(s.orders.flatMap(order=>order.warehouseServiceRequests??[]).filter(request=>request.serviceId==='shipping-insurance').length,2);
  const insuredOrder=s.orders.find(order=>serviceFeesOf(order.quote)>0);
  assert.ok(insuredOrder.history.some(entry=>entry.code==='insured'));
  // In the books it is Atlas service income, and the projection has its own fee line.

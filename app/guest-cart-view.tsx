@@ -4,7 +4,7 @@ import Link from "@/components/site-link";
 import { ArrowRight, ArrowUpRight, ClipboardPaste, Info, Minus, Plus, ShoppingBag, Store, TriangleAlert, X } from "lucide-react";
 import { useMarket } from "@/lib/market/store";
 import { estimateGuestCart, maxGuestQuantity, type GuestLine } from "@/lib/market/guest-cart";
-import { orderBill, storeParcelKey, type CartItem } from "@/lib/market/domain";
+import { defaultDeliverySpeed, orderBill, storeParcelKey, type CartItem } from "@/lib/market/domain";
 import { cartCopy, countryLabel, itemCount, parcelCount } from "@/lib/market/customer-copy";
 import { checkoutCopy } from "@/lib/market/checkout-copy";
 import { countryName } from "@/lib/market/world";
@@ -115,7 +115,7 @@ export function GuestCartView() {
       <aside className="basket-summary folio" aria-labelledby="guest-summary-title">
         <div className="folio-sheet">
           <h2 id="guest-summary-title">{c.summary.title}</h2>
-          <CalcLines sums={sums} locale={locale} pricing={pricing} weightKg={weight} storeShippingState="none" speed="standard" />
+          <CalcLines sums={sums} locale={locale} pricing={pricing} weightKg={weight} storeShippingState="none" speed={guest.cart.speed ?? defaultDeliverySpeed} />
           <div className="basket-total bill-total"><span>{c.summary.payable}</span><strong>≈ <Money value={payable} locale={locale} /></strong></div>
           <p className="guest-estimate"><Info size={16} aria-hidden="true" />{launchCopy[locale].price}</p>
           <Link className="btn primary basket-cta" href="/cart/checkout">{t.guest.checkout}<ArrowRight size={18} aria-hidden="true" /></Link>

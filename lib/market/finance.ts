@@ -106,7 +106,10 @@ export function orderFinance(order: Order, customerId: string): OrderFinance {
   // Insurance on later goods price changes rides on the change request or the extra invoice: income too, not goods.
   const paidExtras = (order.extraCharges ?? []).filter((charge) => charge.status === "paid");
   const insuranceLater = approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + paidExtras.reduce((sum, charge) => sum + (charge.insuranceAmount ?? 0), 0);
-  const services = (q.optionalServices ?? 0) + (q.customsHelp ?? 0) + (q.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0) + delta(["warehouse-service"]) + insuranceLater;
+  // Parcel services paid with the order (29.11.2026) are income too; one the warehouse could not do went back to the balance.
+  const parcelServices = (q.parcelServiceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0)
+    - (order.warehouseServiceRequests ?? []).filter((request) => request.prepaid && request.status === "declined").reduce((sum, request) => sum + (request.quotedAmount ?? 0), 0);
+  const services = (q.optionalServices ?? 0) + (q.customsHelp ?? 0) + (q.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0) + parcelServices + delta(["warehouse-service"]) + insuranceLater;
   // A paid extra invoice covers what the store charged above the estimate (goods or its delivery): transit, not income.
   const extras = paidExtras.reduce((sum, charge) => sum + charge.amount - (charge.insuranceAmount ?? 0), 0);
   const goods = q.merchandise - fxGain + delta(["price", "variant", "substitution"]) - approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + extras;

@@ -44,7 +44,9 @@ import { usePendingCartAdd, type PendingCartAddResult } from "./pending-cart-add
 import {
   cartDeliverySpeed,
   defaultDeliverySpeed,
+  defaultCartServiceIds,
   repriceCart,
+  storeParcelKey,
   storeDiscount,
   storeShippingEstimateUsd,
   orderBill,
@@ -102,6 +104,7 @@ import {
 } from "@/lib/market/community-deals";
 import {uzText} from '@/lib/market/uz-cyrl';
 import { optionDisplay } from '@/lib/market/variant-display';
+import { chipLength, commonSizePrefix, sizeHeading, withoutSizePrefix } from '@/lib/market/variant-chips';
 import { axisLabel, axisOptionState, axisValue, displayProcessorName, hideClosedFrom, pickAxis, picksOf, resolveVariant, variantAxes, withOptionAxes, type AxisPicks } from '@/lib/market/variant-axes';
 import {importProductPageRequired,isUzbek,type Locale} from '@/lib/market/i18n';
 import {requestImport} from "@/lib/market/import-client";
@@ -172,7 +175,7 @@ function Stepper({ value, max, label, k, onChange }: { value: number; max: numbe
 function OptionChips({ variants, picked, k, onToggle, format }: { format:(value:number)=>string; variants: ProductVariant[]; picked: Record<string, number>; k: CalcCopy; onToggle: (item: ProductVariant) => void }) {
   const shown = optionDisplay(variants);
   const wide = variants.some(item => shown.text(item).length > 6);
-  return <div className={"variant-options vp-chips lo-option-chips" + (wide ? " vp-wide" : "")}>{variants.map(item => <button type="button" key={item.label} title={item.label} aria-label={[item.label, item.price !== undefined ? format(item.price) : "", stockText(item, k)].filter(Boolean).join(", ")} aria-pressed={Boolean(picked[item.label])} disabled={!isOrderableVariant(item)} onClick={() => onToggle(item)}>
+  return <div className={"variant-options vp-chips lo-option-chips" + (wide ? " vp-wide" : "")} style={{ "--vp-chip-ch": chipLength(variants.map(shown.text)) } as CSSProperties}>{variants.map(item => <button type="button" key={item.label} title={item.label} aria-label={[item.label, item.price !== undefined ? format(item.price) : "", stockText(item, k)].filter(Boolean).join(", ")} aria-pressed={Boolean(picked[item.label])} disabled={!isOrderableVariant(item)} onClick={() => onToggle(item)}>
     <span>{shown.text(item)}</span>
   </button>)}</div>;
 }
@@ -211,12 +214,15 @@ function AxisPicker({ variants, chosen, k, tx, format, onChoose }: { variants: P
     const segmented = axis.kind === "fit" && axis.values.length <= 4;
     const wide = shown.some(item => item.value.length > 6);
     const current = picks[axis.name];
-    return <div className="variant-step vp-axis" key={axis.name} role="group" aria-label={label}>
-      <div className="vp-head"><b>{label}</b><span className={current ? undefined : "vp-hint"}>{current ? display(current) : (axis.kind === "size" ? tx("Выберите размер", "O‘lchamni tanlang", "Choose a size") : tx("Выберите", "Tanlang", "Choose"))}</span></div>
-      <div className={"variant-options " + (segmented ? "vp-seg" : "vp-chips" + (wide ? " vp-wide" : ""))}>{shown.map(item => {
+    // Sizes of one system ("US 6", "US 6.5") name it once in the heading; the chips show the numbers (29.11.2026).
+    const prefix = axis.kind === "size" ? commonSizePrefix(shown.map(item => display(item.value))) : undefined;
+    const chipText = (value: string) => withoutSizePrefix(display(value), prefix);
+    return <div className="variant-step vp-axis" key={axis.name} role="group" aria-label={sizeHeading(label, prefix)}>
+      <div className="vp-head"><b>{sizeHeading(label, prefix)}</b><span className={current ? undefined : "vp-hint"}>{current ? display(current) : (axis.kind === "size" ? tx("Выберите размер", "O‘lchamni tanlang", "Choose a size") : tx("Выберите", "Tanlang", "Choose"))}</span></div>
+      <div className={"variant-options " + (segmented ? "vp-seg" : "vp-chips" + (wide ? " vp-wide" : ""))} style={segmented ? undefined : { "--vp-chip-ch": chipLength(shown.map(item => chipText(item.value))) } as CSSProperties}>{shown.map(item => {
         const only = variants.filter(option => axisValue(option, axis.name) === item.value);
         const lowest = only.map(option => option.price).filter((price): price is number => typeof price === "number" && price > 0).sort((a, b) => a - b)[0];
-        return <button type="button" key={item.value} title={item.value} aria-pressed={current === item.value} disabled={!item.open} aria-label={[display(item.value), item.open ? (lowest ? tx(`от ${format(lowest)}`, `${format(lowest)} dan`, `from ${format(lowest)}`) : "") : k.outOfStock].filter(Boolean).join(", ")} onClick={() => pick(axis.name, item.value)}><span>{display(item.value)}</span></button>;
+        return <button type="button" key={item.value} title={item.value} aria-pressed={current === item.value} disabled={!item.open} aria-label={[display(item.value), item.open ? (lowest ? tx(`от ${format(lowest)}`, `${format(lowest)} dan`, `from ${format(lowest)}`) : "") : k.outOfStock].filter(Boolean).join(", ")} onClick={() => pick(axis.name, item.value)}><span>{prefix && <span className="sr-only">{prefix} </span>}{chipText(item.value)}</span></button>;
       })}</div>
     </div>;
   })}</div>;
@@ -635,9 +641,13 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // Nike sizes switch between US, UK, EU and CM/JP by Nike's own chart, like adidas (owner, 12 October 2026).
   // With the US / EU / UK / CM switch above the sizes, a tile shows the number only ("9.5", not "US 9.5"); the format
   // stays for screen readers (29 October 2026).
-  const sizeTileText=(text:string)=>{const match=(adidasSizes||nikeSizeSystem)?/^(US|EU|UK|CM) (.+)$/.exec(text):null;return match?<><span className="sr-only">{match[1]} </span>{match[2]}</>:text;};
+  const sizeTileText=(text:string)=>{const match=(adidasSizes||nikeSizeSystem)?/^(US|EU|UK|CM) (.+)$/.exec(text):tilePrefix?/^(US|EU|UK) (.+)$/.exec(text):null;return match?<><span className="sr-only">{match[1]} </span>{match[2]}</>:text;};
+  // The tile's visible text as a string, for the column width (29.11.2026: a chip shows its whole label).
+  const sizeTileLabel=(text:string)=>(adidasSizes||nikeSizeSystem)?text.replace(/^(US|EU|UK|CM) /,""):withoutSizePrefix(text,tilePrefix);
   const nikeSizeIn=(size:string)=>{const row=nikeSizeSystem?findNikeFootwearSizeRow(nikeSizeSystem,size):undefined;return !row?`US ${size}`:sizeFormat==='cm'?`CM ${row.cmLabel}`:`${sizeFormat.toUpperCase()} ${row[sizeFormat]}`;};
   const sizeDisplay=(size:string)=>{if(nikeSizeSystem)return nikeSizeIn(size);const alternate=variantsForColor.find(v=>v.size===size)?.sizeAlternates?.find(v=>v.system.toLowerCase()===sizeFormat);if(alternate)return `${sizeFormat.toUpperCase()} ${alternate.value}`;return adidasSizes?`${sizeFormat.toUpperCase()} ${adidasMenSize(brand,name,size)?.[sizeFormat]??size}`:size;};
+  // Every size of one system ("US 6", "US 6.5", "US 10.5") without the format switch: "US" once in the heading, numbers on the tiles.
+  const tilePrefix=adidasSizes||nikeSizeSystem?undefined:commonSizePrefix(variantSizes.map(sizeDisplay));
   // Importers keep the store's axis name, some in Russian ("Размер", "Объём"): shown in the page language; a store's own
   // name ("Waist", "US") stays as the store wrote it.
   const localSizeLabel = (label: string) => {
@@ -1239,6 +1249,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const priceOf = (label: string) => priceLoadable(pickedVariant(label)) ? NaN : pickedVariant(label)?.price ?? storeBasePrice ?? Number(amount);
   const units = picks.reduce((sum, [, quantity]) => sum + quantity, 0);
   // Priced exactly as the cart would price these lines on their own: one parcel, one store-delivery hold.
+  // With the guarantee as the cart will have it: on for a new store parcel, as already chosen for one in the cart (29.11.2026).
+  const previewServices = (product: Pick<CartItem["product"], "sourceUrl" | "country">) => {
+    const sibling = state.cart.find(line => storeParcelKey(line) === storeParcelKey({ id: "preview", product: product as CartItem["product"] }));
+    return defaultCartServiceIds(pricing).filter(id => !sibling || (sibling.requestedServiceIds ?? []).includes(id));
+  };
   const previewFor = (lines: [string, number][]): CartItem[] => {
     try {
       const boxed = validBoxedWeight(weight);
@@ -1247,7 +1262,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       return repriceCart(lines.map(([label, quantity], index) => ({
         id: `preview-${index}`,
         product: { id: `preview-${index}`, name: name || "item", brand: "", category, usd: toUsd(priceOf(label), currency, pricing.rates), weight: paddedWeight(boxed), image: "", variants: [label], sourceUrl: source, country: country === "Другая страна" ? otherCountry : country, sourceShippingUsd: shippingUsd, sourceShippingEstimated: shippingEstimated, boxedWeight: boxed },
-        variant: label, quantity, requestedServiceIds: [], deliverySpeed: previewSpeed, quote: {} as CartItem["quote"],
+        variant: label, quantity, requestedServiceIds: previewServices({ sourceUrl: source, country: country === "Другая страна" ? otherCountry : country }), deliverySpeed: previewSpeed, quote: {} as CartItem["quote"],
       })), 0, pricing);
     } catch { return []; }
   };
@@ -1900,7 +1915,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
                 <input id="variant" value={variant} readOnly required className="sr-only" aria-label={c.variant}/>
               </div> : variants.length && (variantColors.length||variantSizes.length) ? <>
                 {variantColors.length>0&&<div className={"variant-step"+(variantColors.length>1?" lo-colours-main":"")}><div className="vp-head"><b>{graphicsGroups?tx('Видеокарта','Videokarta','Graphics card'):variantColors.length===1?tx('Расцветка по ссылке','Havoladagi rang','Linked colorway'):c.color}</b>{(graphicsGroups||variantColors.length!==1)&&<span className={selectedColor||colourPeek?undefined:"vp-hint"}>{colourHeading}</span>}</div>{graphicsGroups?variantColors.length>1&&colourOptions:variantColors.length===1?<><div className="single-variant-selection"><span>{displayOptionValue(describeSingleColorway(variantColors[0]).primary, "color")}</span><small>{tx('Одна расцветка по этой ссылке','Bu havolada bitta rang varianti','One colorway in this link')}</small></div><p className="single-colorway-note">{tx('Для другого цвета нужна ссылка на соответствующий артикул магазина.','Boshqa rang uchun do‘kondagi tegishli artikl havolasi kerak.','Another color requires a link to its separate store item.')}</p>{describeSingleColorway(variantColors[0]).components.length>1&&<details className="single-colorway-source"><summary>{tx('Полное название расцветки в магазине','Do‘kondagi rangning to‘liq nomi','Full store colorway name')}</summary><span>{variantColors[0]}</span></details>}</>:colourOptions}{configSpecs}</div>}
-                {(variantColors.length===0||selectedColor)&&!complexVariants&&variantSizes.length>0&&<div className="variant-step"><div className="vp-head"><b>{variantSizeLabel||c.size}</b><span className={selectedSize?undefined:"vp-hint"}>{selectedSize?(sizeDisplay(selectedSize)):sizeStep?c.selectSize:c.selectVariant}</span></div>{(adidasSizes||nikeSizeSystem)&&<div className="variant-options lo-size-formats" role="group" aria-label={tx("Формат размера","O‘lcham formati","Size format")}><span className="lo-size-seg">{(["us","eu","uk","cm"] as const).map(format=><button type="button" key={format} aria-pressed={sizeFormat===format} onClick={()=>setSizeFormat(format)}>{format==="cm"?tx("СМ","SM","CM"):format.toUpperCase()}</button>)}</span>{nikeSizeSystem&&<button type="button" className="lo-size-help" aria-expanded={sizeChartOpen} aria-controls="nike-size-chart" aria-label={tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')} title={tx('Таблица размеров Nike','Nike o‘lcham jadvali','Nike size chart')} onClick={()=>setSizeChartOpen(open=>!open)}><CircleHelp size={18} aria-hidden="true"/></button>}{adidasSizes&&<a className="lo-size-chart" href="https://www.adidas.com/us/help/size_charts/men-shoes" target="_blank" rel="noopener noreferrer">{tx("Таблица adidas","adidas jadvali","adidas chart")}<ExternalLink size={14} aria-hidden="true"/></a>}{sizeFormat==="cm"&&<small>{adidasSizes?tx("Длина стопы, см","Oyoq uzunligi, sm","Foot length, cm"):tx("CM/JP по таблице Nike","Nike jadvali bo‘yicha CM/JP","CM/JP by Nike's chart")}</small>}</div>}{sizeGroups.length>1?<div className="lo-size-groups">{sizeGroups.map(group=><div className="lo-size-group" key={group.fit||"regular"}><small>{group.fit||tx("Обычные","Oddiy","Regular")}</small><div className="variant-options sizes vp-chips">{group.sizes.map(item=>sizeTile(item.size,item.base))}</div></div>)}</div>:<div className="variant-options sizes vp-chips">{variantSizes.map(size=>sizeTile(size))}</div>}{nikeSizeSystem&&sizeChartOpen&&<div className="nike-size-guide" id="nike-size-chart">
+                {(variantColors.length===0||selectedColor)&&!complexVariants&&variantSizes.length>0&&<div className="variant-step"><div className="vp-head"><b>{sizeHeading(variantSizeLabel||c.size,tilePrefix)}</b><span className={selectedSize?undefined:"vp-hint"}>{selectedSize?(sizeDisplay(selectedSize)):sizeStep?c.selectSize:c.selectVariant}</span></div>{(adidasSizes||nikeSizeSystem)&&<div className="variant-options lo-size-formats" role="group" aria-label={tx("Формат размера","O‘lcham formati","Size format")}><span className="lo-size-seg">{(["us","eu","uk","cm"] as const).map(format=><button type="button" key={format} aria-pressed={sizeFormat===format} onClick={()=>setSizeFormat(format)}>{format==="cm"?tx("СМ","SM","CM"):format.toUpperCase()}</button>)}</span>{nikeSizeSystem&&<button type="button" className="lo-size-help" aria-expanded={sizeChartOpen} aria-controls="nike-size-chart" aria-label={tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')} title={tx('Таблица размеров Nike','Nike o‘lcham jadvali','Nike size chart')} onClick={()=>setSizeChartOpen(open=>!open)}><CircleHelp size={18} aria-hidden="true"/></button>}{adidasSizes&&<a className="lo-size-chart" href="https://www.adidas.com/us/help/size_charts/men-shoes" target="_blank" rel="noopener noreferrer">{tx("Таблица adidas","adidas jadvali","adidas chart")}<ExternalLink size={14} aria-hidden="true"/></a>}{sizeFormat==="cm"&&<small>{adidasSizes?tx("Длина стопы, см","Oyoq uzunligi, sm","Foot length, cm"):tx("CM/JP по таблице Nike","Nike jadvali bo‘yicha CM/JP","CM/JP by Nike's chart")}</small>}</div>}{sizeGroups.length>1?<div className="lo-size-groups">{sizeGroups.map(group=><div className="lo-size-group" key={group.fit||"regular"}><small>{group.fit||tx("Обычные","Oddiy","Regular")}</small><div className="variant-options sizes vp-chips" style={{"--vp-chip-ch":chipLength(group.sizes.map(item=>item.base??sizeTileLabel(sizeDisplay(item.size))))} as CSSProperties}>{group.sizes.map(item=>sizeTile(item.size,item.base))}</div></div>)}</div>:<div className="variant-options sizes vp-chips" style={{"--vp-chip-ch":chipLength(variantSizes.map(size=>sizeTileLabel(sizeDisplay(size))))} as CSSProperties}>{variantSizes.map(size=>sizeTile(size))}</div>}{nikeSizeSystem&&sizeChartOpen&&<div className="nike-size-guide" id="nike-size-chart">
                   {selectedNikeSize&&<p className="nike-selected-size">{tx('Выбранный размер','Tanlangan o‘lcham','Selected size')}: <strong>US {selectedNikeSize.us}</strong><span>EU {selectedNikeSize.eu}</span><span>UK {selectedNikeSize.uk}</span><span>CM/JP {selectedNikeSize.cmLabel}</span><span>{tx('Стопа','Oyoq','Foot')} {selectedNikeSize.footLengthCm===undefined?'—':selectedNikeSize.footLengthCm} {tx('см','sm','cm')}</span></p>}
                   <div className="nike-size-chart"><b>{tx('Официальная таблица Nike: US → EU, UK и см','Rasmiy Nike jadvali: US → EU, UK va sm','Official Nike chart: US → EU, UK and cm')}</b>
                     <p>{tx('Показаны размеры, найденные для этого товара. CM/JP — маркировка обуви Nike; длина стопы указана отдельно.','Bu tovar uchun topilgan o‘lchamlar ko‘rsatilgan. CM/JP — Nike poyabzali yorlig‘i; oyoq uzunligi alohida berilgan.','Shows sizes found for this item. CM/JP is Nike’s shoe-label size; foot length is listed separately.')}</p>

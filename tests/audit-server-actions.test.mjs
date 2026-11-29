@@ -68,11 +68,13 @@ test('(d) a line priced under another tariff version is refused with err_37 and 
 });
 
 test('(e) a customs-help choice the quotes do not carry is refused with err_37', async () => {
+  // The lines carry the default "Atlas pays customs" fee (29.11.2026); a choice of "I pay myself" they do not reflect is refused.
   const base = addToCart(blank(), product('e', 40, { sourceCheckedAt: now }), 'Black · 9', now, tariff);
-  const state = { ...base, cartCustoms: { outsideUsed: false, help: true } };
+  assert.ok(base.cart.every((item) => item.quote.customsHelp));
+  const state = { ...base, cartCustoms: { outsideUsed: false, help: false } };
   const result = await prepareAction(state, checkout(state), deps());
   assert.equal(result.refusal, 'err_37');
-  assert.ok(result.next.cart.every((item) => item.quote.customsHelp));
+  assert.ok(result.next.cart.every((item) => item.quote.customsHelp === undefined));
   assert.equal(result.next.orders.length, 0);
 });
 

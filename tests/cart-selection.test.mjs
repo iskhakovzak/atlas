@@ -47,7 +47,12 @@ test('checkout services are asked once per store parcel, not per size',()=>{
  assert.equal(requests.find(r=>r.serviceId==='content-photo').units,1);
  assert.equal(requests.find(r=>r.serviceId==='detailed-photos').units,4);
  assert.deepEqual([...requests[0].parcelOrderIds].sort(),nikeOrders.map(o=>o.id).sort());
- assert.equal(s.orders.filter(o=>o.product.id===other.id).flatMap(o=>o.warehouseServiceRequests??[]).length,0);
+ // Paid with the order at $5 each (29.11.2026): waiting for the warehouse, with what the parcel paid.
+ const photo=requests.find(r=>r.serviceId==='content-photo'),photos=requests.find(r=>r.serviceId==='detailed-photos');
+ assert.deepEqual([photo.status,photo.prepaid,photo.quotedAmount],['approved',true,Math.round(5*tariff.fx)]);
+ assert.equal(photos.quotedAmount,4*Math.round(5*tariff.fx));
+ // The other store's parcel asked for none of them; it only has the guarantee it started with.
+ assert.deepEqual(s.orders.filter(o=>o.product.id===other.id).flatMap(o=>o.warehouseServiceRequests??[]).map(r=>r.serviceId),['shipping-insurance']);
 });
 
 test('a new size added to the parcel takes the parcel services',()=>{
@@ -55,6 +60,8 @@ test('a new size added to the parcel takes the parcel services',()=>{
  s=setCartServices(s,s.cart[0].id,['content-photo']);
  s=addToCart(s,nike,nike.variants[1],1001);
  assert.deepEqual(s.cart[1].requestedServiceIds,['content-photo']);
+ // Once per parcel: the $5 is split over the two sizes, not charged twice.
+ assert.equal(s.cart.reduce((sum,line)=>sum+(line.quote.parcelServiceFees??[]).reduce((fees,fee)=>fees+fee.amount,0),0),Math.round(5*tariff.fx));
  assert.equal(storeParcelKey(s.cart[0]),storeParcelKey(s.cart[1]));
 });
 

@@ -87,10 +87,11 @@ export function deliverySpeedOptions(pricing: Pricing, countries: readonly (stri
   });
 }
 
-/** Cart totals at each speed, priced the way the server would (same parcels, same tariff). */
+/** Cart totals at each speed, priced the way the server would (same parcels, same tariff, the same customs choice). */
 export function totalsBySpeed(items: CartItem[], pricing: Pricing, now = Date.now()): Record<DeliverySpeed, number> {
+  const customsHelp = items.some(item => item.quote.customsHelp !== undefined);
   const at = (speed: DeliverySpeed) => {
-    try { return totalOf(repriceCart(items.map(item => ({ ...item, deliverySpeed: speed })), now, pricing)); }
+    try { return totalOf(repriceCart(items.map(item => ({ ...item, deliverySpeed: speed })), now, pricing, customsHelp)); }
     catch { return NaN; }
   };
   return { express: at('express'), standard: at('standard') };

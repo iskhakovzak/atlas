@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { normalizePromoCode, promoBase, promoDiscount, promoInputSchema, promoOrderSum, promoProblem, promoReturnable, promoReturns } from '../lib/market/promo.ts';
 import { customerPromoUses, findPromo, listPromos, commitPromoAccount, returnPromoUses, savePromo } from '../lib/market/promo-store.ts';
 import { codedActionError, prepareAction } from '../lib/market/actions-server.ts';
-import { addToCart, blank, cancelOrder, cartSignature, products, tariff } from '../lib/market/domain.ts';
+import { addToCart, blank, cancelOrder, cartSignature, products, serviceFeesOf, tariff } from '../lib/market/domain.ts';
 import { orderFinance, monthSummary } from '../lib/market/finance.ts';
 import { feeLines } from '../lib/market/projection.ts';
 import { invoiceData } from '../lib/market/finance-auto.ts';
@@ -135,10 +135,12 @@ const product = (id, price) => ({
 });
 const home = { recipient: 'Анна Каримова', phone: '+998 90 123 45 67', region: 'Ташкент', city: 'Ташкент', address: 'ул. Амира Темура, 1', postalCode: '100000', comment: '' };
 const deps = (promo) => ({ fetchProduct: async () => { throw Error('not asked'); }, pricing: tariff, policy: defaultPolicy, operator: false, now, recentCheckMs, promo });
+// These carts pay customs themselves (no duty here anyway): line totals are the order amounts before VAT.
+const selfPay = () => ({ ...blank(), customsPreference: { help: false } });
 const checkout = (state, extra = {}) => ({ type: 'checkout', key: 'promo-' + Math.random(), signature: cartSignature(state.cart), useBalance: false, expectedCredit: 0, consentVersion: customsVersion, delivery: home, ...extra });
 
 test('checkout: the code lowers only the Atlas service, the server checks the amount, and the books show it', async () => {
-  const state = addToCart(addToCart(blank(), product('p1', 40), 'Black · 9', now, tariff), product('p2', 25), 'Black · 9', now, tariff);
+  const state = addToCart(addToCart(selfPay(), product('p1', 40), 'Black · 9', now, tariff), product('p2', 25), 'Black · 9', now, tariff);
   const code = rule({ kind: 'percent', value: 50 });
   const expected = promoDiscount(code, state.cart).total;
   assert.ok(expected > 0);
@@ -173,7 +175,8 @@ test('checkout: the code lowers only the Atlas service, the server checks the am
     assert.ok(feeLines(order).some(([, kind, , amount]) => kind === 'promo_discount' && amount === -off));
     // The invoice: the services subtotal is net of the discount, and goods + services + delivery is what the order costs.
     const invoice = invoiceData(books, feeLines(order).map(([, kind, label, amount]) => ({ kind, label, amount })), { id: 'c' });
-    assert.equal(invoice.services, quote.service + (quote.buyout ?? 0) + (quote.conversion ?? 0) + (quote.optionalServices ?? 0) + (quote.customsHelp ?? 0) - off);
+    // The guarantee, on by default since 29.11.2026, is one of the services too.
+    assert.equal(invoice.services, quote.service + (quote.buyout ?? 0) + (quote.conversion ?? 0) + (quote.optionalServices ?? 0) + (quote.customsHelp ?? 0) + serviceFeesOf(quote) - off);
   }
   assert.equal(given, expected);
   assert.equal(orders.reduce((sum, order) => sum + order.quote.vat, 0), Math.round((state.cart.reduce((sum, item) => sum + item.quote.total, 0) - expected) * 0.12));
@@ -188,7 +191,7 @@ test('checkout: the code lowers only the Atlas service, the server checks the am
 });
 
 test('checkout: the balance pays what is left after the discount', async () => {
-  const base = addToCart(blank(), product('p3', 40), 'Black · 9', now, tariff);
+  const base = addToCart(selfPay(), product('p3', 40), 'Black · 9', now, tariff);
   const state = { ...base, entries: [{ id: 'top-up', at: now, amount: 100_000_000, debit: 'cash', credit: 'customer-credit', description: 'test' }] };
   const code = rule({ kind: 'fixed', value: 5_000 });
   const discount = promoDiscount(code, state.cart).total;

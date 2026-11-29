@@ -16,8 +16,9 @@ export function hasActiveDealFilters(filters: DealFilters, collectionId = '') {
 }
 
 /**
- * The storefront quotes the cheapest way in (owner, 30 October 2026): standard delivery, unless the customer's cart
- * already ships at another speed, and no customs (duty is chosen in the cart).
+ * The storefront quotes the delivery a new cart starts with, so the card's sum is the cart's (owner, 29.11.2026:
+ * express by default; from 30.10 to 29.11 it was the cheapest, standard), unless the customer's cart already ships at
+ * another speed; no customs and no guarantee (both are chosen in the cart and depend on the whole parcel).
  */
 export const catalogDeliverySpeed: DeliverySpeed = defaultDeliverySpeed;
 export function catalogQuoteSpeed(cart: Pick<CartItem, 'deliverySpeed'>[]): DeliverySpeed {

@@ -72,6 +72,11 @@ const historyCopy: Record<string, Copy> = {
     uz: v => `Atlas saqlash kafolati: ${v.sum('fee')} buyurtma summasiga kiradi.`,
     en: v => `Atlas safe-arrival guarantee: ${v.sum('fee')} is part of the order total.`,
   }),
+  'parcel-services': /*@__PURE__*/withCyrillic({
+    ru: v => `Услуги склада: ${v.sum('fee')} входят в сумму заказа.`,
+    uz: v => `Ombor xizmatlari: ${v.sum('fee')} buyurtma summasiga kiradi.`,
+    en: v => `Warehouse services: ${v.sum('fee')} are part of the order total.`,
+  }),
   'promo': /*@__PURE__*/withCyrillic({
     ru: v => `Промокод ${v.text('code')}: скидка ${v.sum('discount')} с комиссии Atlas.`,
     uz: v => `${v.text('code')} promokodi: Atlas komissiyasidan ${v.sum('discount')} chegirma.`,
@@ -174,9 +179,9 @@ const historyCopy: Record<string, Copy> = {
     en: v => `The warehouse marked the “${v.title()}” service as done.`,
   }),
   'service-declined': /*@__PURE__*/withCyrillic({
-    ru: v => `Оператор отклонил услугу «${v.title()}»: ${v.text('reason')}`,
-    uz: v => `Operator «${v.title()}» xizmatini rad etdi: ${v.text('reason')}`,
-    en: v => `An operator declined the “${v.title()}” service: ${v.text('reason')}`,
+    ru: v => `Оператор отклонил услугу «${v.title()}»: ${v.text('reason')}${v.has('refund') ? `. Оплата услуги ${v.sum('refund')} возвращена на баланс Atlas.` : ''}`,
+    uz: v => `Operator «${v.title()}» xizmatini rad etdi: ${v.text('reason')}${v.has('refund') ? `. Xizmat uchun ${v.sum('refund')} Atlas balansiga qaytarildi.` : ''}`,
+    en: v => `An operator declined the “${v.title()}” service: ${v.text('reason')}${v.has('refund') ? `. The ${v.sum('refund')} paid for it is back on the Atlas balance.` : ''}`,
   }),
   'claim-submitted': /*@__PURE__*/withCyrillic({
     ru: v => `Покупатель сообщил о ${v.text('kind') === 'loss' ? 'утере' : 'порче'} посылки. Возмещение до ${v.sum('limit')}.`,
@@ -310,7 +315,7 @@ const noticeCopy: Record<string, NoticeCopy> = {
   }) },
   'service-done': { title: /*@__PURE__*/withCyrillic({ ru: 'Услуга выполнена', uz: 'Xizmat bajarildi', en: 'Service done' }), message: /*@__PURE__*/withCyrillic({ ru: v => v.title(), uz: v => v.title(), en: v => v.title() }) },
   'service-declined': { title: /*@__PURE__*/withCyrillic({ ru: 'Услуга недоступна', uz: 'Xizmat mavjud emas', en: 'Service unavailable' }), message: /*@__PURE__*/withCyrillic({
-    ru: v => `${v.title()}: ${v.text('reason')}`, uz: v => `${v.title()}: ${v.text('reason')}`, en: v => `${v.title()}: ${v.text('reason')}`,
+    ru: v => `${v.title()}: ${v.text('reason')}${v.has('refund') ? ` Возвращено на баланс: ${v.sum('refund')}.` : ''}`, uz: v => `${v.title()}: ${v.text('reason')}${v.has('refund') ? ` Balansga qaytarildi: ${v.sum('refund')}.` : ''}`, en: v => `${v.title()}: ${v.text('reason')}${v.has('refund') ? ` Returned to the balance: ${v.sum('refund')}.` : ''}`,
   }) },
   'claim-submitted': { title: /*@__PURE__*/withCyrillic({ ru: 'Претензия принята', uz: 'Da’vo qabul qilindi', en: 'Claim received' }), message: /*@__PURE__*/withCyrillic({
     ru: v => `Проверим и ответим. Возмещение — до ${v.sum('limit')}.`,
