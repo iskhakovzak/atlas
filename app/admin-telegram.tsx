@@ -1,19 +1,21 @@
 "use client";
 
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowUpRight,MessageCircle,Send} from 'lucide-react';
+import {ArrowUpRight,MessageCircle,Send,Sparkles} from 'lucide-react';
 import Link from '@/components/site-link';
 import {withCyrillic,intlLocale} from '@/lib/market/uz-cyrl';
 import type {Locale} from '@/lib/market/i18n';
 import {responseTargetMs} from '@/lib/market/telegram-commerce';
 import {menuCopy, type TicketStatus, type TicketTopic} from '@/lib/market/telegram-menu';
+import {categoryLabels, templateCategories, templateWords, type TemplateCategory} from '@/lib/market/telegram-templates';
 import {operatorCustomerPath} from '@/lib/market/operator-links';
 import {AdminTelegramContact} from './admin-telegram-contact';
 
 type Dialog={subject:string;name:string;username:string;pending_since:number|null};
 type Inbox={dialogs:Dialog[];waiting:number;ownerConnected:boolean};
-type Ticket={id:string;topic:TicketTopic;order_id:string|null;status:TicketStatus};
-type Thread={dialog:Dialog;messages:Array<{id:string;author:'customer'|'operator'|'bot';text:string;at:number;delivery:'sent'|'queued'|'failed'|null}>;orders:Array<{order_id:string;account_id:string}>;accountId:string|null;tickets:Ticket[];selected:Ticket|null};
+type Ticket={id:string;topic:TicketTopic;order_id:string|null;status:TicketStatus;locale?:string};
+type Assist={templates:Array<{id:string;category:TemplateCategory;label:Record<'ru'|'uz'|'en',string>;text:string;missing:string[]}>;ai:boolean};
+type Thread={assist?:Assist;dialog:Dialog;messages:Array<{id:string;author:'customer'|'operator'|'bot';text:string;at:number;delivery:'sent'|'queued'|'failed'|null}>;orders:Array<{order_id:string;account_id:string}>;accountId:string|null;tickets:Ticket[];selected:Ticket|null};
 
 const ticketCopy=withCyrillic({
   ru:{topics:menuCopy.ru.topics,status:menuCopy.ru.statuses,label:'Обращение',close:'Закрыть',reopen:'Открыть снова',closed:'Откройте обращение снова, чтобы ответить.'},
@@ -22,9 +24,9 @@ const ticketCopy=withCyrillic({
 });
 
 const copy=withCyrillic({
-  ru:{title:'Диалоги Telegram',guest:'Гость Telegram',search:'Найти диалог',empty:'Диалоги появятся, когда клиенты напишут в бот.',unbound:'Привяжите свой Telegram к аккаунту администратора, чтобы получать уведомления о заявках и сообщениях.',settings:'Настройки входа',choose:'Выберите диалог',waiting:(sec:number)=>'Ждёт '+sec+' с',expired:'Целевое время ответа прошло',open:'Открыть клиента',orders:'Заявки клиента',send:'Отправить',sending:'Отправляем…',reply:'Ответ в Telegram',customer:'Клиент',operator:'Оператор',bot:'Автоответ',queued:'В очереди',failed:'Не доставлено',sent:'Доставлено',failure:'Не удалось обновить Telegram.',messages:'Сообщения',noMessages:'В этой переписке пока только заявка.',cards:'Предоплата',receipt:'При получении',cardText:'По этой заявке нужна предоплата. Перед оплатой я подтвержу итоговую сумму и передам реквизиты.',receiptText:'По этой заявке доступна оплата при получении. Я сверю итоговую сумму и напишу условия.'},
-  uz:{title:'Telegram yozishmalari',guest:'Telegram mehmoni',search:'Yozishmani qidirish',empty:'Mijozlar botga yozganda yozishmalar shu yerda chiqadi.',unbound:'Ariza va xabar bildirishnomalari uchun Telegramni administrator hisobiga bog‘lang.',settings:'Kirish sozlamalari',choose:'Yozishmani tanlang',waiting:(sec:number)=>sec+' soniya kutmoqda',expired:'Javob vaqti o‘tdi',open:'Mijozni ochish',orders:'Mijoz arizalari',send:'Yuborish',sending:'Yuborilmoqda…',reply:'Telegramda javob',customer:'Mijoz',operator:'Operator',bot:'Avtojavob',queued:'Navbatda',failed:'Yetkazilmadi',sent:'Yetkazildi',failure:'Telegram yangilanmadi.',messages:'Xabarlar',noMessages:'Hozircha bu yozishmada faqat ariza bor.',cards:'Oldindan to‘lov',receipt:'Qabul qilganda',cardText:'Bu ariza uchun oldindan to‘lov kerak. Jamini tekshirib, to‘lov ma’lumotlarini yuboraman.',receiptText:'Bu arizani qabul qilganda to‘lash mumkin. Jami summa va shartlarni tekshirib yozaman.'},
-  en:{title:'Telegram conversations',guest:'Telegram guest',search:'Find a conversation',empty:'Conversations appear when customers message the bot.',unbound:'Attach your Telegram to the administrator account to receive and reply to order and support alerts.',settings:'Sign-in settings',choose:'Choose a conversation',waiting:(sec:number)=>'Waiting '+sec+'s',expired:'Response target missed',open:'Open customer',orders:'Customer requests',send:'Send',sending:'Sending…',reply:'Reply in Telegram',customer:'Customer',operator:'Operator',bot:'Automated reply',queued:'Queued',failed:'Delivery failed',sent:'Delivered',failure:'Could not refresh Telegram.',messages:'Messages',noMessages:'This conversation currently contains an order request only.',cards:'Prepayment',receipt:'Pay on delivery',cardText:'This request requires prepayment. I will verify the total and provide payment details before you pay.',receiptText:'You can pay on delivery for this request. I will confirm the total and terms.'},
+  ru:{title:'Диалоги Telegram',guest:'Гость Telegram',search:'Найти диалог',empty:'Диалоги появятся, когда клиенты напишут в бот.',unbound:'Привяжите свой Telegram к аккаунту администратора, чтобы получать уведомления о заявках и сообщениях.',settings:'Настройки входа',choose:'Выберите диалог',waiting:(sec:number)=>'Ждёт '+sec+' с',expired:'Целевое время ответа прошло',open:'Открыть клиента',orders:'Заявки клиента',send:'Отправить',sending:'Отправляем…',reply:'Ответ в Telegram',customer:'Клиент',operator:'Оператор',bot:'Автоответ',queued:'В очереди',failed:'Не доставлено',sent:'Доставлено',failure:'Не удалось обновить Telegram.',messages:'Сообщения',noMessages:'В этой переписке пока только заявка.',cards:'Предоплата',receipt:'При получении',aiDraft:'Черновик ИИ',aiBusy:'Готовим черновик…',aiFailed:'Черновик не получился: ИИ выключен, лимит исчерпан или сервис не ответил.',aiNote:'Черновик ИИ — проверьте перед отправкой.',templates:'Шаблоны',top:'Чаще всего',missing:'Часть данных заказа не найдена («…») — поправьте текст.',cardText:'По этой заявке нужна предоплата. Перед оплатой я подтвержу итоговую сумму и передам реквизиты.',receiptText:'По этой заявке доступна оплата при получении. Я сверю итоговую сумму и напишу условия.'},
+  uz:{title:'Telegram yozishmalari',guest:'Telegram mehmoni',search:'Yozishmani qidirish',empty:'Mijozlar botga yozganda yozishmalar shu yerda chiqadi.',unbound:'Ariza va xabar bildirishnomalari uchun Telegramni administrator hisobiga bog‘lang.',settings:'Kirish sozlamalari',choose:'Yozishmani tanlang',waiting:(sec:number)=>sec+' soniya kutmoqda',expired:'Javob vaqti o‘tdi',open:'Mijozni ochish',orders:'Mijoz arizalari',send:'Yuborish',sending:'Yuborilmoqda…',reply:'Telegramda javob',customer:'Mijoz',operator:'Operator',bot:'Avtojavob',queued:'Navbatda',failed:'Yetkazilmadi',sent:'Yetkazildi',failure:'Telegram yangilanmadi.',messages:'Xabarlar',noMessages:'Hozircha bu yozishmada faqat ariza bor.',cards:'Oldindan to‘lov',receipt:'Qabul qilganda',aiDraft:'SI qoralamasi',aiBusy:'Qoralama tayyorlanmoqda…',aiFailed:'Qoralama chiqmadi: SI o‘chirilgan, limit tugagan yoki xizmat javob bermadi.',aiNote:'SI qoralamasi — yuborishdan oldin tekshiring.',templates:'Shablonlar',top:'Ko‘p ishlatiladi',missing:'Buyurtma ma’lumotining bir qismi topilmadi («…») — matnni tuzating.',cardText:'Bu ariza uchun oldindan to‘lov kerak. Jamini tekshirib, to‘lov ma’lumotlarini yuboraman.',receiptText:'Bu arizani qabul qilganda to‘lash mumkin. Jami summa va shartlarni tekshirib yozaman.'},
+  en:{title:'Telegram conversations',guest:'Telegram guest',search:'Find a conversation',empty:'Conversations appear when customers message the bot.',unbound:'Attach your Telegram to the administrator account to receive and reply to order and support alerts.',settings:'Sign-in settings',choose:'Choose a conversation',waiting:(sec:number)=>'Waiting '+sec+'s',expired:'Response target missed',open:'Open customer',orders:'Customer requests',send:'Send',sending:'Sending…',reply:'Reply in Telegram',customer:'Customer',operator:'Operator',bot:'Automated reply',queued:'Queued',failed:'Delivery failed',sent:'Delivered',failure:'Could not refresh Telegram.',messages:'Messages',noMessages:'This conversation currently contains an order request only.',cards:'Prepayment',receipt:'Pay on delivery',aiDraft:'AI draft',aiBusy:'Preparing a draft…',aiFailed:'No draft: AI is off, the limit is used up or the service did not answer.',aiNote:'AI draft — check it before sending.',templates:'Templates',top:'Most used',missing:'Some order details were not found (“…”) — fix the text.',cardText:'This request requires prepayment. I will verify the total and provide payment details before you pay.',receiptText:'You can pay on delivery for this request. I will confirm the total and terms.'},
 });
 
 const nameOf=(dialog:Dialog)=>dialog.name||(dialog.username?'@'+dialog.username:dialog.subject);
@@ -96,6 +98,19 @@ export function AdminTelegram({locale,initialDialog,initialTicket,canSetup,canOp
     }
     if(await save(lastReply.current)){lastReply.current=null;setText('')}
   }
+  const [drafting,setDrafting]=useState(false),[note,setNote]=useState('');
+  const label=(words:Record<'ru'|'uz'|'en',string>)=>templateWords(words,locale);
+  function pick(item:Assist['templates'][number]){setText(item.text);setNote(item.missing.length?t.missing:'')}
+  async function aiDraft(){
+    if(!selected||drafting)return;
+    setDrafting(true);setNote('');
+    try{
+      const response=await fetch('/api/operations/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({subject:chosen,ticket:selected.id,action:'ai-draft'})});
+      const body=await response.json() as {draft?:{text:string}};
+      if(!response.ok||!body.draft)throw new Error();
+      setText(body.draft.text);setNote(t.aiNote);
+    }catch{setNote(t.aiFailed)}finally{setDrafting(false)}
+  }
   const timestamp=(at:number)=>new Intl.DateTimeFormat(intlLocale(locale),{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'medium'}).format(at);
   return <section className="surface admin-section admin-telegram" aria-labelledby="admin-telegram-title">
     <div className="admin-section-head"><h2 id="admin-telegram-title"><MessageCircle size={20} aria-hidden="true"/> {t.title}</h2></div>
@@ -137,10 +152,22 @@ export function AdminTelegram({locale,initialDialog,initialTicket,canSetup,canOp
           </li>)}</ol>:<p className="micro">{t.noMessages}</p>}
           {selected?.status==='closed'&&<p className="micro">{labels.closed}</p>}
           {selected&&selected.status!=='closed'&&<form onSubmit={event=>{event.preventDefault();void reply()}}>
-            {active.orders.length>0&&<div className="admin-telegram-templates">
-              <button type="button" className="btn secondary" onClick={()=>setText(t.cardText)}>{t.cards}</button>
-              <button type="button" className="btn secondary" onClick={()=>setText(t.receiptText)}>{t.receipt}</button>
-            </div>}
+            {/* The bot's template library (lib/market/telegram-templates.ts), filled and in the customer's language. */}
+            <div className="admin-telegram-templates">
+              {active.assist?.ai&&<button type="button" className="btn secondary" disabled={drafting||sending} onClick={()=>void aiDraft()}><Sparkles size={16} aria-hidden="true"/>{drafting?t.aiBusy:t.aiDraft}</button>}
+              {active.assist?.templates.slice(0,4).map(item=><button key={item.id} type="button" className="btn secondary" onClick={()=>pick(item)}>{label(item.label)}</button>)}
+              {!!active.assist?.templates.length&&<select aria-label={t.templates} value="" onChange={event=>{const item=active.assist?.templates.find(entry=>entry.id===event.target.value);if(item)pick(item)}}>
+                <option value="">{t.templates}…</option>
+                {templateCategories.map(category=>{const items=active.assist!.templates.filter(item=>item.category===category);return items.length?<optgroup key={category} label={label(categoryLabels[category])}>
+                  {items.map(item=><option key={item.id} value={item.id}>{label(item.label)}</option>)}
+                </optgroup>:null})}
+              </select>}
+              {active.orders.length>0&&<>
+                <button type="button" className="btn secondary" onClick={()=>setText(t.cardText)}>{t.cards}</button>
+                <button type="button" className="btn secondary" onClick={()=>setText(t.receiptText)}>{t.receipt}</button>
+              </>}
+            </div>
+            {note&&<p className="micro">{note}</p>}
             <label className="field"><span>{t.reply}</span><textarea maxLength={3800} rows={3} value={text} onChange={event=>setText(event.target.value)} required/></label>
             <button type="submit" className="btn primary" disabled={!text.trim()||sending}>{sending?t.sending:t.send}<Send size={16} aria-hidden="true"/></button>
           </form>}

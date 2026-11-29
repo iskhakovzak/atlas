@@ -184,6 +184,9 @@ async function accountFor(subject: string) {
   return stored ? { userId, state: stored.state } : null;
 }
 
+/** The account behind a Telegram for the bot's own screens (the cart); null for a guest. */
+export const telegramAccount = accountFor;
+
 export async function telegramOrderNoticeStatus(subject:string) {
   const account=await accountFor(subject);
   if (!account) return 'unlinked';

@@ -1,5 +1,5 @@
 import {botLang, validStartToken} from '../auth/telegram-bot.ts';
-import {parseMenuAction, type MenuAction} from './telegram-menu.ts';
+import {deepLinkAction, keyboardAction, parseMenuAction, productLink, type MenuAction} from './telegram-menu.ts';
 import {withCyrillic} from './uz-cyrl.ts';
 
 type BotLocale = ReturnType<typeof botLang>;
@@ -10,6 +10,8 @@ export type CommerceUpdate = TelegramPerson & (
   | {kind:'order-confirm'; token:string; callbackId:string}
   | {kind:'contact'; phone:string}
   | {kind:'message'; messageId:number; text:string; replyTo?:number; attachment?:true}
+  /** A pasted product link: answered with the estimate button unless a support conversation is already open. */
+  | {kind:'link'; messageId:number; text:string; url:string}
   | {kind:'menu'; action:MenuAction|null; callbackId?:string; screenMessageId?:number; plainStart?:true}
 );
 
@@ -56,6 +58,9 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
     return contact.user_id===sender.id ? {...user,kind:'contact',phone:contact.phone_number.slice(0,32)} : null;
   }
   let text=typeof message.text==='string' ? message.text.trim() : '';
+  // The persistent keyboard sends its label as text (lib/market/telegram-menu.ts keyboardAction).
+  const keyed=keyboardAction(text);
+  if (keyed) return {...user,kind:'menu',action:keyed};
   const command=/^\/(start|menu|orders|tickets|admin|settings|language)(?:@\w+)?$/i.exec(text)?.[1]?.toLowerCase();
   if (command==='orders'||command==='tickets') return {...user,kind:'menu',action:{screen:command,page:0}};
   if (command==='admin') return {...user,kind:'menu',action:{screen:'staff'}};
@@ -63,15 +68,27 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
   if (command==='language') return {...user,kind:'menu',action:{screen:'language',back:'settings'}};
   if (command==='menu'||command==='start') return {...user,kind:'menu',action:{screen:'home'},...(command==='start'?{plainStart:true}:{})};
   const start=/^\/start(?:@\w+)?\s+(\S+)$/.exec(text)?.[1];
+  // Deep links run after a pending "Turn on" is completed, like a plain Start (plainStart).
+  const deep=deepLinkAction(start);
+  if (deep) return {...user,kind:'menu',action:deep,plainStart:true};
   const help=/^help_(ru|uz|oz|en)$/.exec(start??'')?.[1];
   if (help || /^\/help(?:@\w+)?$/i.test(text)) return {...user,lang:help ? botLang(help) : user.lang,kind:'help',messageId:message.message_id};
   const order=start?.startsWith('o_') ? start.slice(2) : undefined;
   if (validStartToken(order)) return {...user,kind:'order-start',token:order};
+  // The operator's template search: "/t passport" sent as a reply to a ticket card (telegram-menu-server.ts).
+  const quoted=object(message.reply_to_message).message_id;
+  if (/^\/t(?:@\w+)?\s+\S/i.test(text) && messageId(quoted)) return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,200),replyTo:quoted};
+  if (/^\/inbox(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'queue',page:0}};
+  if (/^\/(?:parcel|parcels)(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'parcels',page:0}};
+  if (/^\/cart(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'cart'}};
+  if (/^\/link(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'link'}};
   if (/^\/[a-z][\w]*(?:@\w+)?(?:\s|$)/i.test(text) || /^(?:stop|стоп)[.!]*$/i.test(text)) return null;
   const attachment=message.photo || message.document || message.video || message.voice || message.audio || message.sticker || message.animation;
   if (attachment) text=typeof message.caption==='string' ? message.caption.trim() : '';
   if (!text&&!attachment) return null;
   const replyTo=object(message.reply_to_message).message_id;
+  const url=!attachment && !messageId(replyTo) ? productLink(text) : null;
+  if (url) return {...user,kind:'link',messageId:message.message_id,text:text.slice(0,3800),url};
   return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,3800),...(messageId(replyTo)?{replyTo}:{}),...(attachment?{attachment:true}:{})};
 }
 

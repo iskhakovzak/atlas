@@ -118,8 +118,10 @@ test('one notice: escaped title and text, "action needed", product and order, it
   assert.ok(about.endsWith(' · AT-1A2B3C4D5E6F'));
   assert.ok(about.includes('…'));
   assert.ok(about.replace(' · AT-1A2B3C4D5E6F', '').replace(/&lt;|&gt;|&amp;/g, '_').length <= 60);
-  assert.equal(message.reply_markup.inline_keyboard.length, 1);
+  assert.equal(message.reply_markup.inline_keyboard.length, 2);
   assert.equal(message.reply_markup.inline_keyboard[0][0].url, origin + '/orders#AT-1A2B3C4D5E6F');
+  // The bot's own next steps, two in a row: a question about this very order and "My orders".
+  assert.deepEqual(message.reply_markup.inline_keyboard[1].map((item) => item.callback_data), ['ab:order-question:AT-1A2B3C4D5E6F', 'ab:orders']);
   assert.equal(message.parse_mode, 'HTML');
   assert.deepEqual(message.link_preview_options, { is_disabled: true });
   assert.equal(message.disable_notification, false);
@@ -154,7 +156,7 @@ test('a batch: newest first, at most five with "and N more", one button to all n
   assert.ok(message.text.includes('…и ещё 2'));
   assert.ok(message.text.indexOf('AT-0') < message.text.indexOf('AT-4'));
   assert.ok(!message.text.includes('AT-5'));
-  assert.deepEqual(message.reply_markup.inline_keyboard, [[{ text: 'Все уведомления', url: origin + '/notifications' }]]);
+  assert.deepEqual(message.reply_markup.inline_keyboard, [[{ text: 'Все уведомления', url: origin + '/notifications' }], [{ text: '💬 Поддержка', callback_data: 'ab:help' }, { text: '📦 Мои заказы', callback_data: 'ab:orders' }]]);
   // Telegram counts its 4096 after reading the HTML: a tag is nothing, an entity is one character.
   assert.equal(visibleLength('<b>A &amp; B</b> &lt;i&gt;'), 9);
   // Five full-length notices full of characters that need escaping: whole notices drop, the HTML is never cut.

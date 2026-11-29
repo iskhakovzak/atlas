@@ -68,6 +68,13 @@ const activeManualBatchSql=`EXISTS (
     AND COALESCE(json_extract(item.value,'$.cancelled'),0)=0
 )`;
 
+/** Requests the customer still has active that the operator has not confirmed yet (the operator's digest). */
+export async function pendingOperatorRequests() {
+  const row=await database().prepare(`SELECT COUNT(*) AS count FROM market_order_requests
+    WHERE operator_confirmed_at IS NULL AND ${activeManualBatchSql}`).first<{count:number}>();
+  return row?.count??0;
+}
+
 export async function confirmOperatorOrder(subject:string,id:string,now=Date.now()) {
   if (subject!==await telegramOperatorSubject()) return null;
   const db=database();

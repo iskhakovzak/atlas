@@ -192,8 +192,9 @@ test('first Start selects a language, Settings changes it, and personal Telegram
   await f.tap(buyer,'ab:lang:de:home');
   assert.equal(pref(buyer),undefined);
   await f.tap(buyer,'ab:lang:en:home');
-  assert.match(f.last(buyer).body.text,/Choose an option/);
-  assert.ok(f.last(buyer).body.reply_markup.inline_keyboard.flat().some(item=>item.url==='https://atlasmarket.uz/login?return_to=%2Forder-by-link'));
+  // The first choice opens the three-line welcome with its three actions (30.11.2026).
+  assert.match(f.last(buyer).body.text,/Welcome to Atlas/);
+  assert.ok(markup(f.last(buyer).body).includes('ab:link'));
   assert.equal(pref(buyer).language,'en');
   assert.equal(pref(buyer).menu_language,null);
   fail=false;
@@ -295,7 +296,9 @@ test('the bot shows owned orders and only exposes the single batch independently
 
   await f.say(buyer,'/start');
   await f.tap(buyer,'ab:lang:ru:home');
-  assert.deepEqual(markup(f.last(buyer).body),['ab:orders','ab:tickets','ab:new','ab:faq','ab:settings']);
+  assert.deepEqual(markup(f.last(buyer).body),['ab:link','ab:orders','ab:new','ab:home']);
+  await f.tap(buyer,'ab:home');
+  assert.deepEqual(markup(f.last(buyer).body),['ab:orders','ab:parcels','ab:link','ab:cart','ab:new','ab:tickets','ab:faq','ab:settings']);
   await f.tap(buyer,'ab:orders');
   const orderButtons=markup(f.last(buyer).body);
   assert.ok(orderButtons.includes('ab:order:'+own.orders[0].id));

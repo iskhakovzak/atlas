@@ -63,3 +63,17 @@
   .admin-telegram-list ul { max-height: 13rem; }
   .admin-telegram-thread { padding: var(--space-3); }
 }
+
+/* Admin → Поддержка: the bot's templates and AI replies (30.11.2026). */
+.admin-telegram-settings .admin-ai { display: grid; gap: var(--space-2); border: 0; padding: 0; margin: 0 0 var(--space-4); }
+.admin-telegram-settings .admin-ai legend { font-weight: 600; margin-bottom: var(--space-2); }
+.admin-telegram-settings .field-inline { display: block; line-height: 1.4; }
+.admin-templates { display: grid; gap: var(--space-2); }
+.admin-templates summary { cursor: pointer; font-weight: 600; padding: var(--space-2) 0; }
+.admin-template { display: grid; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line, rgba(0,0,0,.08)); }
+.admin-template-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.admin-template-head small { opacity: .7; }
+.admin-template-head .btn { margin-left: auto; }
+.admin-template-lang { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: var(--space-2); }
+@media (max-width: 640px) { .admin-template-lang { grid-template-columns: 1fr; } }
+.admin-telegram-templates select { max-width: 100%; }

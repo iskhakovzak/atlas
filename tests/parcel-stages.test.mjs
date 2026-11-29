@@ -138,7 +138,9 @@ test('the stage message in Telegram and push: the stage as the headline, the par
   assert.match(message.text, /<b>Посылка: Таможня<\/b>/);
   assert.match(message.text, /таможенное оформление в Узбекистане/);
   assert.equal(message.disable_notification, false, 'a new stage rings');
-  assert.deepEqual(message.reply_markup.inline_keyboard, [[{ text: 'Открыть посылку', url: `https://atlasmarket.uz/account/parcels/${ids[0]}` }]]);
+  assert.deepEqual(message.reply_markup.inline_keyboard[0], [{ text: 'Открыть посылку', url: `https://atlasmarket.uz/account/parcels/${ids[0]}` }]);
+  // Under the site button: the bot's own two (a question about the order, "My orders"), 29.11.2026.
+  assert.equal(message.reply_markup.inline_keyboard[1].length, 2);
   for (const locale of ['uz', 'en']) assert.doesNotMatch(formatTelegramNotices(notices, next.orders, locale, 'https://atlasmarket.uz', noon).text, /[а-яё]/i, locale);
   assert.match(formatTelegramNotices(notices, next.orders, 'oz', 'https://atlasmarket.uz', noon).text, /Посилка: Божхонада/);
   assert.equal(renderNotification(notices[0], 'en').title, 'Parcel: Customs');
@@ -161,7 +163,9 @@ test('a paid order whose recipient has no passport gets its own action notice, o
   const message = formatTelegramNotices([ask], s.orders, 'ru', 'https://atlasmarket.uz', noon);
   assert.match(message.text, /<i>Нужно ваше действие<\/i>/);
   assert.doesNotMatch(message.text, /Анна|Каримова/);
-  assert.deepEqual(message.reply_markup.inline_keyboard, [[{ text: 'Добавить паспорт', url: `https://atlasmarket.uz/account/documents?recipient=${encodeURIComponent(ask.params.recipient)}` }]]);
+  assert.deepEqual(message.reply_markup.inline_keyboard[0], [{ text: 'Добавить паспорт', url: `https://atlasmarket.uz/account/documents?recipient=${encodeURIComponent(ask.params.recipient)}` }]);
+  // Under the site button: the bot's own two (a question about the order, "My orders"), 29.11.2026.
+  assert.equal(message.reply_markup.inline_keyboard[1].length, 2);
   // With the passport saved first, nothing is asked.
   let withPassport = saveDeliveryProfile(blank(), profile, 'Дом');
   withPassport = confirmIdentity(withPassport, { documentId: 'doc-1', recipientProfileId: withPassport.deliveryProfiles[0].id, firstName: 'Анна', lastName: 'Каримова', birthDate: '1990-01-01', nationality: 'Узбекистан', passportNumber: 'AA1234567' }, noon);
@@ -214,7 +218,9 @@ test('after a payment without the passport, Telegram sends the news and then the
   assert.equal(messages.length, 2, 'the action is never folded into "Order updates: 2"');
   assert.doesNotMatch(messages[0].text, /Нужно ваше действие/);
   assert.match(messages[1].text, /<i>Нужно ваше действие<\/i>/);
-  assert.deepEqual(messages[1].reply_markup.inline_keyboard, [[{ text: 'Добавить паспорт', url: 'https://atlasmarket.uz/account/documents?recipient=' + encodeURIComponent(s.deliveryProfiles[0].id) }]]);
+  assert.deepEqual(messages[1].reply_markup.inline_keyboard[0], [{ text: 'Добавить паспорт', url: 'https://atlasmarket.uz/account/documents?recipient=' + encodeURIComponent(s.deliveryProfiles[0].id) }]);
+  // Under the site button: the bot's own two (a question about the order, "My orders"), 29.11.2026.
+  assert.equal(messages[1].reply_markup.inline_keyboard[1].length, 2);
   // News alone stays one message; nothing at all sends nothing.
   assert.equal(telegramMessagesFor([notices[0]], s.orders, 'ru', 'https://atlasmarket.uz', noon).length, 1);
   assert.deepEqual(telegramMessagesFor([], s.orders, 'ru', 'https://atlasmarket.uz', noon), []);

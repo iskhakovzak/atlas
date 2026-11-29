@@ -7,6 +7,7 @@ import { toast } from "@/lib/market/toast";
 import type {Pricing} from "@/lib/market/domain";
 import {defaultAdminSettings,type AdminSettings} from "@/lib/market/admin-dashboard";
 import {PerformanceSummary} from "./performance-summary";
+import {AiUsageCard} from "./admin-telegram-settings";
 import {ago,dateTime,getOperations,postOperations,type AdminData,type AuditEvent,type SystemStatus} from "./admin-shared";
 
 type Thresholds=AdminSettings['attention'];
@@ -38,6 +39,7 @@ export function AdminSystem({data,copy,onChanged}:{data:AdminData;copy:{system:s
     <article><RefreshCw/><span>Синхронизация</span><strong>{status?.projection.lastSyncAt?ago(status.projection.lastSyncAt):'—'}</strong><small>{status?`${status.projection.customers} клиентов · ${status.projection.orders} заказов в проекции`:''}</small></article>
     <article><Package/><span>Версия тарифа</span><strong>{status?.pricing.revision??'—'}</strong><small>{status?`${status.pricing.version} · ${dateTime(status.pricing.updatedAt)}`:''}</small></article>
     <article><History/><span>Резервная копия</span><strong>{status?.backup.lastAt?ago(status.backup.lastAt):'не делалась'}</strong><small>{status?.backup.records!=null?`${status.backup.records} записей · ${status.backup.checksum}…`:'объём виден после первого экспорта'}</small></article>
+    <AiUsageCard/>
     <article><Database/><span>Операционная база</span><strong>{data.health.orders}</strong><small>{data.health.customers} клиентов · {data.health.feeLines} начислений · {data.health.events} событий</small></article>
    </section>
    {status&&!status.customerNotesTable&&<div className="notice warning" role="alert"><TriangleAlert/><span>Таблица заметок о клиентах не создана: примените миграцию drizzle/0011_admin_customer_notes.sql.</span></div>}

@@ -60,7 +60,7 @@ test('Bot API failures are told apart by their description: only "not started" a
 });
 
 test('the public and private command scopes both expose the interactive shortcuts', () => {
-  const commands=['start','orders','tickets','help','settings','language','stop'];
+  const commands=['start','orders','parcel','link','cart','tickets','help','settings','language','stop'];
   for (const key of ['default', 'ru', 'uz', 'oz', 'en']) assert.deepEqual(botCommands[key].map(item => item.command),commands);
   assert.equal(botCommands.default[0].description, botCommands.uz[0].description);
   assert.match(botCommands.oz[0].description,/[А-Яа-я]/);
