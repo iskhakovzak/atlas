@@ -48,7 +48,8 @@ export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:
   <summary><span>{t.breakdown}</span></summary>
   <dl>
    {row('item',t.item,<Money value={sums.merchandise} locale={locale}/>)}
-   {row('service',<>{t.service}<small>{t.serviceHelp(formatPercent(pricing.margin+pricing.buyoutFee+pricing.conversionFee,locale))}</small></>,<Money value={service} locale={locale}/>)}
+   {/* Just the line and its amount, as in the cart summary (owner, 29.11.2026). */}
+   {row('service',t.service,<Money value={service} locale={locale}/>)}
    {row('delivery',t.delivery(kgText(weightKg,locale),k.speeds[speed].toLowerCase()),<Money value={delivery} locale={locale}/>)}
    {sums.sourceShipping>0&&row('store',t.storeShipping,<Money value={sums.sourceShipping} locale={locale}/>)}
    {sums.insurance>0&&row('guarantee',<>{t.guarantee}{sums.insuranceRate!==undefined&&<small>{k.lines.insuranceRate(formatPercent(sums.insuranceRate,locale))}</small>}</>,<Money value={sums.insurance} locale={locale}/>)}

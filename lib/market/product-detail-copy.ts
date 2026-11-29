@@ -15,7 +15,6 @@ export type ProductDetailCopy = {
   breakdown: string;
   item: string;
   service: string;
-  serviceHelp: (fee: string) => string;
   delivery: (kg: string, speed: string) => string;
   storeShipping: string;
   guarantee: string;
@@ -57,7 +56,6 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     breakdown: 'Из чего сумма',
     item: 'Товар',
     service: 'Сервис Atlas',
-    serviceHelp: fee => `Комиссия Atlas ${fee} от цены товара: выкуп, проверка и упаковка на складе.`,
     delivery: (kg, speed) => kg ? `Со склада до Ташкента · ${kg} кг · ${speed}` : `Со склада до Ташкента · ${speed}`,
     storeShipping: 'От магазина до склада',
     guarantee: 'Гарантия сохранности',
@@ -93,7 +91,6 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     breakdown: 'Summa nimadan iborat',
     item: 'Tovar',
     service: 'Atlas xizmati',
-    serviceHelp: fee => `Atlas komissiyasi tovar narxining ${fee}: xarid, tekshiruv va omborda qadoqlash.`,
     delivery: (kg, speed) => kg ? `Ombordan Toshkentgacha · ${kg} kg · ${speed}` : `Ombordan Toshkentgacha · ${speed}`,
     storeShipping: 'Do‘kondan omborgacha',
     guarantee: 'Saqlash kafolati',
@@ -129,7 +126,6 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     breakdown: 'What the sum is made of',
     item: 'Item',
     service: 'Atlas service',
-    serviceHelp: fee => `Atlas fee, ${fee} of the item price: buying, checking and packing at the warehouse.`,
     delivery: (kg, speed) => kg ? `Warehouse to Tashkent · ${kg} kg · ${speed}` : `Warehouse to Tashkent · ${speed}`,
     storeShipping: 'Store to warehouse',
     guarantee: 'Safe-arrival guarantee',
