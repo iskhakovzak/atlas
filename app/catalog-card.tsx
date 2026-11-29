@@ -163,8 +163,7 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
         : <a className="pcard-plus" href={productHref} onClick={openFromLink} aria-label={cc.choose(name)}><Plus size={20} strokeWidth={2.5} aria-hidden="true" /></a>}
     </div>
     <div className="pcard-body">
-      {/* «Топ-цена» and the discount sit in the text, small, so the photo stays clear (owner, 2 November 2026). */}
-      <p className="pcard-brand"><span>{brandName}{department && <span className="pcard-dept"> · {department}</span>}</span>{item.topDeal && <span className="card-chip card-chip-top"><Flame size={12} aria-hidden="true" />{copy.topDeal}</span>}</p>
+      <p className="pcard-brand"><span>{brandName}{department && <span className="pcard-dept"> · {department}</span>}</span></p>
       {/* The title link covers the whole card (::after), so a tap anywhere opens the product; the heart, "+", the store
          mark and "В корзину" sit above it. A link to /catalog/p/<id> (owner, 2 November 2026: crawlers follow the name),
          opened as the sheet over the catalog like the other two. */}
@@ -175,9 +174,13 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
       <p className="pcard-usd" id={usdId}>
         {/* Spaces between the parts: the line is also the title's spoken description ("$8, base price $27, as of 13 Sep"). */}
         <span>{storePriceText}</span>
-        {showDiscount && <>{' '}<del title={copy.referenceLabel}><span className="sr-only">{copy.referenceLabel}: </span>{fmt(referenceUsd!, 'USD')}</del>{' '}<em className="card-chip card-chip-off" title={copy.compareHint}>−{discount}&#x202F;%</em></>}
+        {showDiscount && <>{' '}<del title={copy.referenceLabel}><span className="sr-only">{copy.referenceLabel}: </span>{fmt(referenceUsd!, 'USD')}</del>{!item.topDeal && <>{' '}<em className="card-chip card-chip-off" title={copy.compareHint}>−{discount}&#x202F;%</em></>}</>}
         {priceDated && <>{' '}<small>{cc.priceOn(shortDate(item.checkedAt, locale))}</small></>}
       </p>
+      {item.topDeal && <p className="pcard-deal">
+        <span className="card-chip card-chip-top"><Flame size={12} aria-hidden="true" />{copy.topDeal}</span>
+        {showDiscount && <em className="card-chip card-chip-off" title={copy.compareHint}>−{discount}&#x202F;%</em>}
+      </p>}
       <Variants item={item} locale={locale} />
       {/* Short chip, the explanation behind «?» (owner, 2 November 2026: the long sentence on every card read as noise). */}
       {/* The «?» comes first: it floats at the right of the first line and the text flows round it (catalog-pages.css). */}
@@ -191,8 +194,8 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
   </article>;
 }
 
-/** The card photo's width in the grid (catalog-pages.css: 2 columns, 3 from 761 px, 4 from 1280 px, 5 from 1600 px). */
-const cardSizes = '(min-width: 1600px) 20vw, (min-width: 1280px) 25vw, (min-width: 761px) 33vw, 50vw';
+/** Approximate photo width across the catalog's results and filter layouts. */
+const cardSizes = '(min-width: 1560px) 25vw, (min-width: 1240px) 24vw, (min-width: 761px) 33vw, 50vw';
 
 /** The item's costs at the quoted speed: the catalog prices at standard; an express cart re-prices the same lines. */
 function costsAt(item: CatalogItem, speed: DeliverySpeed, pricing = tariff): Costs | null {

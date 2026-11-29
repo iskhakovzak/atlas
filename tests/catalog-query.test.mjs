@@ -6,7 +6,7 @@ import { catalogAllowance } from '../lib/market/allowance.ts';
 import {
   categorySlugs, readCatalogQuery, catalogQueryString, emptyCatalogQuery, normalizeSize, compareSizes, productSizes,
   catalogItems, applyCatalogQuery, catalogFacets, relaxations, withoutFilter, activeFilterCount, parcelExtra, cartParcelStores, storeLabel, sameCatalogProduct,
-  paginate, pageNumbers, facetGroupVisible, quickChips, quickChipActive, toggleQuickChip, productAttrs, productStockSizes, defaultPerPage,
+  paginate, pageNumbers, facetGroupVisible, quickChips, quickChipActive, toggleQuickChip, toggleCatalogCategory, productAttrs, productStockSizes, defaultPerPage,
 } from '../lib/market/catalog-query.ts';
 import { searchWords } from '../lib/market/catalog-synonyms.ts';
 
@@ -294,6 +294,29 @@ test('quick chips appear only when they narrow the pool without emptying it, and
   assert.deepEqual(on.attrs, { department: ['men'] });
   assert.equal(quickChipActive(on, men), true);
   assert.deepEqual(toggleQuickChip(on, men).attrs, { department: [] });
+});
+
+test('category changes clear incompatible size selections through either filter control', () => {
+  const query = readCatalogQuery('cat=shoes&size=shoes%3A9&stock=1&sort=cheap&brand=adidas');
+  const clothing = quickChips(faceted, context).find((chip) => chip.id === 'cat:Одежда');
+  const fromQuickChip = toggleQuickChip(query, clothing);
+  assert.deepEqual(fromQuickChip, toggleCatalogCategory(query, 'Одежда'));
+  assert.deepEqual(fromQuickChip.categories, ['Обувь', 'Одежда']);
+  assert.deepEqual(fromQuickChip.sizes, []);
+  assert.equal(fromQuickChip.stock, false);
+  assert.equal(fromQuickChip.sort, 'cheap');
+  assert.deepEqual(fromQuickChip.brands, ['adidas']);
+});
+
+test('the catalog delivery speed is used by the displayed total and price filters', () => {
+  const [product] = products;
+  const [standard] = catalogItems([product], tariff);
+  const [express] = catalogItems([product], tariff, [product], 'express');
+  assert.ok(express.costs.total > standard.costs.total);
+  const query = { ...emptyCatalogQuery, priceMax: standard.costs.total };
+  assert.equal(applyCatalogQuery([standard], query, context).length, 1);
+  assert.equal(applyCatalogQuery([express], query, context).length, 0);
+  assert.equal(express.usd, standard.usd);
 });
 
 test('a product from a store already in the cart costs only what it adds to that parcel', () => {

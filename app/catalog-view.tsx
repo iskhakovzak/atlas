@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownUp, ArrowRight, Heart, Link2, Search, SlidersHorizontal, Store, X } from 'lucide-react';
+import { ArrowDownUp, ArrowRight, ChevronDown, Heart, Link2, Search, SlidersHorizontal, Store, X } from 'lucide-react';
 import Link from '@/components/site-link';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -44,6 +44,10 @@ const storeCount = storeBrands.length;
 const limitUsd = courierAllowanceUsd;
 type Copy = (typeof catalogCopy)['ru'];
 
+function browseContext(dutyLimitUsd: number, collections: Collection[], locale: Locale): CatalogContext {
+  return { dutyLimitUsd, collections, words: (item) => [catalogCopy[locale].categories[item.product.category] ?? '', searchWords(item, locale)].join(' ') };
+}
+
 /** Drops `?item=` from the address once its sheet is closed (or its product is gone); the filters stay. */
 function dropItemParam() {
   const next = withoutItemParam(window.location.href);
@@ -81,6 +85,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   const [query, setQueryState] = useState<CatalogQuery>(initial ?? emptyCatalogQuery);
   const [selected, setSelected] = useState<Product | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const [draftFilters, setDraftFilters] = useState<CatalogQuery | null>(null);
   const [saving] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const gridRef = useRef<HTMLElement>(null);
@@ -144,7 +149,8 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     return params.size ? `${path}?${params}` : path;
   };
 
-  const items = useMemo(() => catalogItems(catalogProducts, pricing), [catalogProducts, pricing]);
+  const speed = ready ? catalogQuoteSpeed(state.cart) : catalogDeliverySpeed;
+  const items = useMemo(() => catalogItems(catalogProducts, pricing, catalogProducts, speed), [catalogProducts, pricing, speed]);
   // `?item=<id>` (a product row of a store card) opens that product's sheet once the catalog is in; the sheet drops it on close.
   const itemOpened = useRef(false);
   useEffect(() => {
@@ -179,12 +185,10 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   }, [mode, catalogReady, query.q]);
   const allowance = ready ? catalogAllowance(state, pricing.fx) : null;
   const dutyLimitUsd = allowance?.remainingUsd ?? courierAllowanceUsd;
-  // Everything that walks the products sits in one memo (a few thousand products, one pass per filter group): it reruns
-  // when the products, the favourites, the query or the allowance change, not on every render. The context stays inside
-  // it, so nothing outside can change what the memo was built from.
+  // Keep the per-facet passes off renders that only open a product or update filter controls.
   const { pool, list, facets, chips, categories, suggest, options } = useMemo(() => {
     const pool = mode === 'favorites' ? items.filter((item) => favorites.includes(item.product.id)) : storeSlug ? items.filter((item) => storeSlugOfHost(item.store) === storeSlug) : items;
-    const context: CatalogContext = { dutyLimitUsd, collections, words: (item) => [catalogCopy[locale].categories[item.product.category] ?? '', searchWords(item, locale)].join(' ') };
+    const context = browseContext(dutyLimitUsd, collections, locale);
     const list = applyCatalogQuery(pool, query, context);
     return {
       pool, list, facets: catalogFacets(pool, query, context),
@@ -194,10 +198,14 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
       suggest: mode === 'favorites' && catalogReady && pool.length === 0 ? applyCatalogQuery(items, { ...emptyCatalogQuery, discount: 1 }, { ...context, collections: [] }).slice(0, 4) : [],
       options: list.length === 0 && pool.length > 0 ? relaxations(pool, query, context) : [],
     };
-  // The build does not run the React Compiler, so this memo is what keeps the passes off every render; the lint rule only
-  // reports that the compiler would skip the component (the results are never mutated).
   // eslint-disable-next-line react-hooks/preserve-manual-memoization
   }, [mode, items, favorites, dutyLimitUsd, collections, locale, query, catalogReady, storeSlug]);
+  const preview = useMemo(() => {
+    if (!draftFilters || draftFilters === query) return null;
+    const context = browseContext(dutyLimitUsd, collections, locale);
+    return { facets: catalogFacets(pool, draftFilters, context), count: applyCatalogQuery(pool, draftFilters, context).length };
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization
+  }, [draftFilters, query, pool, dutyLimitUsd, collections, locale]);
   const paged = paginate(list, query.page, query.per);
   // Phones add the next page under the grid ("Показать ещё 24"): `?page=3` there means the first three pages, so a
   // reload or a shared link shows the same products. Computers keep page numbers and the page size.
@@ -232,7 +240,6 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     for (const item of items) if (parcels.includes(item.store)) map.set(item.product.id, parcelExtra(state.cart, item.product, item.usd, pricing));
     return map;
   }, [items, parcels, state.cart, pricing]);
-  const speed = ready ? catalogQuoteSpeed(state.cart) : catalogDeliverySpeed;
   // A cart line made by the link order carries its own id (`<url>#<option>`): the source URL says it is this product.
   const inCart = (product: Product) => ready && state.cart.some((line) => sameCatalogProduct(line.product, product));
   const signalsOf = (item: CatalogItem) => signalsFor(item, { locale, pricing, parcel: parcelExtras.get(item.product.id) ?? null, inCart: inCart(item.product), member: Boolean(allowance), remainingUsd: allowance ? allowance.remainingUsd : null, dutyLimitUsd: limitUsd });
@@ -277,15 +284,17 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   const dutyHint = allowance && allowance.usedUsd > 0 ? cc.dutyMember(allowance.remainingUsd, allowance.name) : cc.dutyGuest(limitUsd);
-  const filtered = list.length !== pool.length;
-  const panel = <FilterPanel query={query} setQuery={setQuery} facets={facets} cc={cc} pool={pool.length} locale={locale} dutyHint={dutyHint} categories={categories} />;
+  const panelProps = { cc, pool: pool.length, locale, dutyHint, categories };
+  const previewCount = preview?.count ?? list.length;
+  const resultTotal = catalogReady ? pool.length : firstPage?.range?.total;
+  const resultsCount = resultTotal === undefined ? cc.loading
+    : catalogReady && mode === 'catalog' && !store && pool.length && !filterCount && !query.q.trim() ? cc.stats(pool.length, storesInCatalog)
+    : cc.found(catalogReady ? list.length : resultTotal, resultTotal);
 
-  return <TooltipProvider delayDuration={300}><Sheet><div className={'catalog-page finds-page' + (store ? ' store-page' : '')} data-mode={store ? 'store' : mode}>
+  return <TooltipProvider delayDuration={300}><Sheet open={draftFilters !== null} onOpenChange={(open) => setDraftFilters(open ? query : null)}><div className={'catalog-page finds-page' + (store ? ' store-page' : '')} data-mode={store ? 'store' : mode}>
     {store ? store.head : <header className="catalog-head">
       <div><h1>{mode === 'favorites' ? copy.savedTitle : cc.title}</h1><p>{mode === 'favorites' ? copy.savedIntro : cc.intro}</p></div>
-      {/* The row is there from the first paint (empty until the catalog arrives), so the search below
-         does not move down 40 px when the stats appear (mobile CLS, 26 October 2026). */}
-      {mode === 'catalog' && <div className="catalog-head-side">{catalogReady && items.length > 0 && <><p className="catalog-stats"><Store size={16} aria-hidden="true" />{cc.stats(items.length, storesInCatalog)}</p>{ready && <Link className="catalog-saved" href="/favorites"><Heart size={16} aria-hidden="true" /><span className="catalog-saved-label">{copy.saved}</span><b>{state.favorites.filter((id) => items.some((item) => item.product.id === id)).length}</b></Link>}</>}</div>}
+      {mode === 'catalog' && <div className="catalog-head-side">{catalogReady && ready && items.length > 0 && <Link className="catalog-saved" href="/favorites"><Heart size={16} aria-hidden="true" /><span className="catalog-saved-label">{copy.saved}</span><b>{state.favorites.filter((id) => items.some((item) => item.product.id === id)).length}</b></Link>}</div>}
     </header>}
     {catalogError && <div className="notice catalog-fallback-message" role="status"><span>{catalogError}</span><button type="button" className="text-button catalog-retry" disabled={retrying} onClick={() => void retry()}>{retrying ? (locale === 'ru' ? 'Обновляем…' : isUzbek(locale) ? uzText(locale, 'Yangilanmoqda…') : 'Refreshing…') : (locale === 'ru' ? 'Повторить' : isUzbek(locale) ? uzText(locale, 'Qayta urinish') : 'Retry')}</button></div>}
     {/* The duty-free allowance is not repeated over the catalog (owner, 2 November 2026): it lives in the profile (/account);
@@ -293,18 +302,23 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     {showControls && <span ref={stuckProbe} className="catalog-sticky-probe" aria-hidden="true" />}
     {/* One row: search, "Фильтры (N)" (a sheet below 1024 px) and the sort. Sticky on phones (app/styles/catalog-pages.css):
        a sibling of the page's blocks, not inside the toolbar section, so it stays stuck over the whole grid. */}
-    {showControls && <div className="catalog-sticky" role="search" aria-label={cc.search} data-stuck={stuck || undefined}>
+    {showControls && <div className="catalog-sticky" data-stuck={stuck || undefined}>
         {/* Phones: the search is the header's field (it scrolls away); this button brings it back and focuses it. Hidden
            from 761 px, where the catalog's own field below is the search (app/shell.css). */}
         {mode === 'catalog' && <button type="button" className="catalog-search-jump" aria-label={cc.search} onClick={jumpToSearch}><Search size={20} aria-hidden="true" /></button>}
-        <div className="catalog-search">
+        <div className="catalog-search" role="search" aria-label={cc.search}>
           <label htmlFor="catalog-search-input"><Search size={20} aria-hidden="true" /><span className="sr-only">{cc.search}</span></label>
           <input ref={searchInput} id="catalog-search-input" type="search" value={query.q} maxLength={80} placeholder={storeName ? cc.searchInStore(storeName) : side === 'bottom' ? cc.searchPlaceholderShort : cc.searchPlaceholder} onChange={(event) => setQuery({ ...query, q: event.target.value })} />
           {query.q && <button type="button" className="icon-btn" aria-label={cc.clearSearch} onClick={() => { searchInput.current?.focus({ preventScroll: true }); setQuery({ ...query, q: '' }); }}><X size={18} aria-hidden="true" /></button>}
         </div>
-        <SheetTrigger asChild><button type="button" className="catalog-facets-button"><SlidersHorizontal size={18} aria-hidden="true" /><span>{cc.filters}</span>{filterCount > 0 && <b aria-label={String(filterCount)}>{filterCount}</b>}</button></SheetTrigger>
-        {/* A phone shows the sort as an icon over the native picker (the picker names the chosen order); a dot marks a changed one. */}
-        <label className="catalog-sort" data-changed={query.sort !== 'best' || undefined}><span>{cc.sort}</span><ArrowDownUp size={18} aria-hidden="true" /><select aria-label={cc.sort} value={query.sort} onChange={(event) => setQuery({ ...query, sort: event.target.value as CatalogSort })}>{(Object.keys(cc.sorts) as CatalogSort[]).map((sort) => <option key={sort} value={sort}>{cc.sorts[sort]}</option>)}</select></label>
+        <SheetTrigger asChild><button type="button" className="catalog-facets-button" disabled={controlsLoading}><SlidersHorizontal size={18} aria-hidden="true" /><span>{cc.filters}</span>{filterCount > 0 && <b aria-label={String(filterCount)}>{filterCount}</b>}</button></SheetTrigger>
+        <label className="catalog-sort" data-changed={query.sort !== 'best' || undefined}>
+          <span className="sr-only">{cc.sort}</span><ArrowDownUp className="catalog-sort-icon" size={16} aria-hidden="true" />
+          <select disabled={!catalogReady} value={query.sort} onChange={(event) => setQuery({ ...query, sort: event.target.value as CatalogSort })}>
+            {(Object.keys(cc.sorts) as CatalogSort[]).map((sort) => <option key={sort} value={sort}>{cc.sorts[sort]}</option>)}
+          </select>
+          <ChevronDown className="catalog-sort-chevron" size={16} aria-hidden="true" />
+        </label>
     </div>}
     {showControls && <section className="catalog-bar" aria-label={cc.filtersTitle}>
       {/* The stores as round logos: the «Магазин» filter in one tap (a store's own page is already one store). */}
@@ -314,33 +328,38 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
       {chips.length > 0 && <div {...chipsRow} className="catalog-categories catalog-quick" role="group" aria-label={cc.quickLabel}>
         {chips.map((chip) => <QuickChipButton key={chip.id} chip={chip} query={query} setQuery={setQuery} cc={cc} collections={collections} locale={locale} />)}
       </div>}
-      {/* The header already says how many products there are: unfiltered, the count is only announced. */}
-      <span className={'catalog-found' + (filtered ? '' : ' catalog-found-quiet')} role="status">{catalogReady ? filtered ? cc.found(list.length, pool.length) : <span className="sr-only">{cc.found(list.length, pool.length)}</span> : cc.loading}</span>
-      <ActiveFilters query={query} setQuery={setQuery} cc={cc} collections={collections} locale={locale} brands={facets.brands} />
+
     </section>}
     {!storeEmpty && <div className={'catalog-layout' + (showControls ? '' : ' catalog-layout-plain')}>
-      {showControls && <aside className="catalog-sidebar" aria-label={cc.filtersTitle}>{panel}</aside>}
+      {showControls && <aside className="catalog-sidebar" aria-label={cc.filtersTitle}>
+        <div className="catalog-sidebar-head"><h2>{cc.filtersTitle}</h2>{filterCount > 0 && <button type="button" className="text-button" disabled={!catalogReady} onClick={() => setQuery(clearedQuery(query))}>{cc.reset}</button>}</div>
+        <FilterPanel {...panelProps} query={query} setQuery={setQuery} facets={facets} />
+      </aside>}
       <section ref={gridRef} className="catalog-results" aria-label={mode === 'favorites' ? copy.saved : cc.title}>
         {/* The cards' titles are h3: the grid gets the h2 between them and the page's h1. */}
         <h2 className="sr-only">{mode === 'favorites' ? copy.saved : cc.results}</h2>
+        {showControls && <div className="catalog-results-summary">
+          <p className="catalog-found" role="status">{resultsCount}</p>
+          <ActiveFilters query={query} setQuery={setQuery} cc={cc} collections={collections} locale={locale} brands={facets.brands} />
+        </div>}
         {recent.length >= 2 && <section className="catalog-recent" aria-labelledby="catalog-recent-title">
           <div className="favorites-suggest-head"><h2 id="catalog-recent-title">{cc.recentTitle}</h2><button type="button" className="text-button" onClick={() => { clearRecentProducts(browserStorage()); setRecentIds([]); }}>{cc.recentClear}</button></div>
           <div className="finds-grid finds-grid-compact catalog-recent-row" onPointerEnter={preloadProductSheet} onFocus={preloadProductSheet}>
             {recent.map((item) => <CatalogCard key={item.product.id} variant="compact" item={item} locale={locale} select={select}
-              saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)} speed={speed} />)}
+              saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)} />)}
           </div>
         </section>}
         {!catalogReady && !serverCards ? <CatalogSkeleton label={cc.loading} /> : gridItems.length > 0 ? <div ref={cardsRef} className="finds-grid" onPointerEnter={preloadProductSheet} onFocus={preloadProductSheet}>
           {gridItems.map((item, index) => <CatalogCard key={item.product.id} item={item} locale={locale} lang={language} select={select}
             saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)}
-            signals={serverCards ? [] : signalsOf(item)} inCart={!serverCards && inCart(item.product)} speed={serverCards ? catalogDeliverySpeed : speed}
+            signals={serverCards ? [] : signalsOf(item)} inCart={!serverCards && inCart(item.product)}
             priority={(pager?.page ?? paged.page) === 1 && index < firstPageEager ? (index < firstPageHigh ? 'high' : 'eager') : undefined} />)}
         </div> : <EmptyResult mode={mode} empty={!pool.length} query={query} setQuery={setQuery} cc={cc} copy={copy} options={options} collections={collections} locale={locale} />}
         {suggest.length > 0 && <section className="favorites-suggest" aria-labelledby="favorites-suggest-title">
           <div className="favorites-suggest-head"><h2 id="favorites-suggest-title">{copy.suggestTitle}</h2><Link className="text-link" href="/catalog?sale=1">{copy.suggestAll}<ArrowRight size={16} aria-hidden="true" /></Link></div>
           <div className="finds-grid finds-grid-compact" onPointerEnter={preloadProductSheet} onFocus={preloadProductSheet}>
             {suggest.map((item) => <CatalogCard key={item.product.id} variant="compact" item={item} locale={locale} select={select}
-              saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)} speed={speed} />)}
+              saved={state.favorites.includes(item.product.id)} canSave={ready} guestSave={status === 'guest'} saving={saving !== null} onSave={() => void save(item.product)} />)}
           </div>
         </section>}
         {pager && gridItems.length > 0 && (phone && catalogReady
@@ -356,9 +375,15 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     </div>}
     {store?.foot}
     <SheetContent side={side} showCloseButton={false} className={'catalog-sheet catalog-sheet-' + side}>
-      <header><SheetTitle>{cc.filtersTitle}</SheetTitle><SheetDescription className="sr-only">{cc.found(list.length, pool.length)}</SheetDescription><SheetClose asChild><button type="button" className="icon-btn" aria-label={cc.close}><X size={20} aria-hidden="true" /></button></SheetClose></header>
-      <div className="catalog-sheet-scroll">{panel}</div>
-      <footer>{filterCount > 0 && <button type="button" className="btn secondary" onClick={() => setQuery(clearedQuery(query))}>{cc.reset}</button>}<SheetClose asChild><button type="button" className="btn primary">{cc.show(list.length)}</button></SheetClose></footer>
+      <header><SheetTitle>{cc.filtersTitle}</SheetTitle><SheetDescription className="sr-only">{cc.filterPreview}</SheetDescription><SheetClose asChild><button type="button" className="icon-btn" aria-label={cc.close}><X size={20} aria-hidden="true" /></button></SheetClose></header>
+      <div className="catalog-sheet-scroll">{draftFilters && <FilterPanel {...panelProps} query={draftFilters} setQuery={setDraftFilters} facets={preview?.facets ?? facets} />}</div>
+      <footer>
+        {draftFilters && activeFilterCount(draftFilters) > 0 && <button type="button" className="btn secondary" onClick={() => setDraftFilters(clearedQuery(draftFilters))}>{cc.reset}</button>}
+        <div className="catalog-sheet-action">
+          {previewCount === 0 && <p role="status">{cc.show(0)}</p>}
+          <SheetClose asChild><button type="button" className="btn primary" onClick={() => { if (draftFilters && draftFilters !== query) setQuery(draftFilters); }}>{previewCount ? cc.show(previewCount) : cc.applyFilters}</button></SheetClose>
+        </div>
+      </footer>
     </SheetContent>
     <LazyProductSheet product={selected} onClose={closeSelected} />
   </div></Sheet></TooltipProvider>;

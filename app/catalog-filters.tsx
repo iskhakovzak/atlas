@@ -5,7 +5,7 @@ import { ChevronDown, X } from 'lucide-react';
 import { facetDefinitions, facetValueLabel, type FacetKey } from '@/lib/market/catalog-facets';
 import { catalogCopy } from '@/lib/market/catalog-copy';
 import {
-  activeFilters, categorySlugs, discountSteps, emptyCatalogQuery, filterId, parseSizeKey, sizeChosen, storeLabel, toggleSize, withoutFilter,
+  activeFilters, categorySlugs, discountSteps, emptyCatalogQuery, filterId, parseSizeKey, sizeChosen, storeLabel, toggleCatalogCategory, toggleSize, withoutFilter,
   type CatalogFacetCounts, type CatalogQuery, type FilterKey,
 } from '@/lib/market/catalog-query';
 import { isUzbek, type Locale } from '@/lib/market/i18n';
@@ -30,7 +30,7 @@ function groupLabel(key: FacetKey, locale: Locale) {
   return isUzbek(locale) ? uzText(locale, text) : text;
 }
 const groupsKey = 'atlas.catalog.groups';
-const openByDefault = new Set(['category', 'department', 'type', 'size', 'color', 'discount', 'price']);
+const openByDefault = new Set(['category', 'department', 'price', 'discount']);
 /** Which groups are open: the first ones by default; what the shopper opened or closed is kept for this tab. */
 function useOpenGroups() {
   const [saved, setSaved] = useState<Record<string, boolean>>({});
@@ -66,7 +66,7 @@ function CheckList({ options, chosen, onToggle, cc, limit = 6 }: { options: Opti
       <input type="checkbox" checked={chosen.includes(option.value)} onChange={() => onToggle(option.value)} />
       {option.mark}<span>{option.label}</span><span className="catalog-count">{option.count}</span>
     </label>)}
-    {options.length > limit && <button type="button" className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? cc.storesLess : cc.storesMore(options.length - shown.length)}</button>}
+    {(all || options.length > shown.length) && <button type="button" className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? cc.storesLess : cc.storesMore(options.length - shown.length)}</button>}
   </>;
 }
 
@@ -100,7 +100,7 @@ export function FilterPanel({ query, setQuery, facets, cc, pool, dutyHint, local
     return group(key, groupLabel(key, locale), chosen.length, <div><CheckList options={options} chosen={chosen} onToggle={(value) => setAttr(key, value)} cc={cc} limit={key === 'color' ? 15 : 6} /></div>);
   };
   // Every category of the page stays listed with its count under the other filters, so the chosen one never disappears.
-  const categoryOptions: Option[] = categories.map((category) => { const text = cc.categories[category] ?? category; return { value: category, text, label: text, count: facets.categories.get(category) ?? 0 }; });
+  const categoryOptions: Option[] = [...new Set([...categories, ...query.categories])].map((category) => { const text = cc.categories[category] ?? category; return { value: category, text, label: text, count: facets.categories.get(category) ?? 0 }; });
   const categoryBase = [...facets.categories.values()].reduce((sum, value) => sum + value, 0);
   const categorySplits = categoryOptions.some((option) => option.count > 0 && option.count < categoryBase);
   const sizeGroups = [['shoes', cc.sizeShoes, facets.sizes.shoes], ['clothes', cc.sizeClothes, facets.sizes.clothes]] as const;
@@ -113,8 +113,8 @@ export function FilterPanel({ query, setQuery, facets, cc, pool, dutyHint, local
   const brands = facets.brands.filter(([brand, , count]) => count > 0 || query.brands.includes(brand));
   const second: FacetKey[] = ['sport', 'material', 'fit', 'sleeve', 'closure', 'pack', 'storage', 'volume'];
   return <div className="catalog-facets">
-    {(categorySplits || query.categories.length > 0) && categoryOptions.length > 1 && group('category', cc.category, query.categories.length,
-      <CheckList options={categoryOptions} chosen={query.categories} onToggle={(value) => setQuery({ ...query, categories: toggled(query.categories, value), sizes: [], stock: false })} cc={cc} limit={8} />)}
+    {(categorySplits || query.categories.length > 0) && group('category', cc.category, query.categories.length,
+      <CheckList options={categoryOptions} chosen={query.categories} onToggle={(value) => setQuery(toggleCatalogCategory(query, value))} cc={cc} limit={8} />)}
     {attrGroup('department')}
     {attrGroup('type')}
     {(facets.sizes.visible || query.sizes.length > 0) && group('size', cc.size, query.sizes.length, <>
@@ -133,12 +133,12 @@ export function FilterPanel({ query, setQuery, facets, cc, pool, dutyHint, local
       </label>)}
     </div>)}
     {showPrice && group('price', cc.price, Number(Boolean(query.priceMin || query.priceMax)),
-      <PriceRange key={`${query.priceMin}-${query.priceMax}-${facets.price.min}-${facets.price.max}`} min={facets.price.min} max={facets.price.max} from={query.priceMin} to={query.priceMax} cc={cc} locale={locale}
+      <PriceRange min={facets.price.min} max={facets.price.max} from={query.priceMin} to={query.priceMax} cc={cc} locale={locale}
         onCommit={(priceMin, priceMax) => { if (priceMin !== query.priceMin || priceMax !== query.priceMax) setQuery({ ...query, priceMin, priceMax }); }} />)}
     {second.map((key) => attrGroup(key))}
-    {brands.length > 1 && group('brand', cc.brand, query.brands.length,
+    {(brands.length > 1 || query.brands.length > 0) && group('brand', cc.brand, query.brands.length,
       <CheckList options={brands.map(([brand, name, count]) => ({ value: brand, text: name, label: name, count }))} chosen={query.brands} onToggle={(value) => setQuery({ ...query, brands: toggled(query.brands, value) })} cc={cc} />)}
-    {stores.length > 1 && group('store', cc.store, query.stores.length,
+    {(stores.length > 1 || query.stores.length > 0) && group('store', cc.store, query.stores.length,
       <CheckList options={stores.map(([store, count]) => { const text = storeLabel(store, locale); return { value: store, text, label: text, count, mark: <StoreMark host={store} /> }; })} chosen={query.stores} onToggle={(value) => setQuery({ ...query, stores: toggled(query.stores, value) })} cc={cc} />)}
     {/* The conditions stay in place; one that shows nothing is disabled with its zero, not hidden. */}
     {group('special', cc.special, Number(query.duty) + Number(query.fresh) + Number(query.stock && query.sizes.length > 0), <>
@@ -159,7 +159,7 @@ function SizeChips({ sizes, chosen, onToggle, cc }: { sizes: [string, number][];
       <input type="checkbox" checked={chosen(size)} onChange={() => onToggle(size)} />
       <span>{size}</span><small className="catalog-count">{count}</small>
     </label>)}
-    {sizes.length > limit && <button type="button" className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? cc.storesLess : cc.storesMore(sizes.length - shown.length)}</button>}
+    {(all || sizes.length > shown.length) && <button type="button" className="text-button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? cc.storesLess : cc.storesMore(sizes.length - shown.length)}</button>}
   </div>;
 }
 
@@ -172,34 +172,37 @@ const niceStep = (span: number) => [1_000, 5_000, 10_000, 50_000, 100_000, 500_0
  */
 function PriceRange({ min, max, from, to, cc, locale, onCommit }: { min: number; max: number; from: number; to: number; cc: Copy; locale: Locale; onCommit: (min: number, max: number) => void }) {
   const step = niceStep(Math.max(1, max - min));
-  const low = Math.floor(Math.min(min, from || min) / step) * step, high = Math.ceil(Math.max(max, to || max) / step) * step;
-  const [lo, setLo] = useState(from ? Math.max(low, from) : low), [hi, setHi] = useState(to ? Math.min(high, to) : high);
-  const [loText, setLoText] = useState(''), [hiText, setHiText] = useState('');
+  const low = Math.floor(Math.min(min, from || min, to || min) / step) * step;
+  const high = Math.max(low + step, Math.ceil(Math.max(max, from, to) / step) * step);
+  const [drag, setDrag] = useState<{ lo: number; hi: number } | null>(null);
+  const [loText, setLoText] = useState<string | null>(null);
+  const [hiText, setHiText] = useState<string | null>(null);
+  const { lo, hi } = drag ?? { lo: from || low, hi: to || high };
   const format = (value: number) => new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ru-RU').format(value);
-  const commit = (nextLo = lo, nextHi = hi) => {
-    const [a, b] = nextLo <= nextHi ? [nextLo, nextHi] : [nextHi, nextLo];
-    // A bound already in the query stays even at the edge (the edge was widened to show it); a new one at the edge is none.
-    onCommit(a > low || (from > 0 && a === from) ? a : 0, b < high || (to > 0 && b === to) ? b : 0);
+  const finishDrag = () => {
+    if (!drag) return;
+    setDrag(null);
+    onCommit(drag.lo === low && drag.lo !== from ? 0 : drag.lo, drag.hi === high && drag.hi !== to ? 0 : drag.hi);
   };
-  const field = (value: number, text: string, setText: (text: string) => void, apply: (value: number) => void, label: string, prefix: string) => <label className="catalog-price-field">
+  const field = (value: number, hint: number, text: string | null, setText: (text: string | null) => void, apply: (value: number) => void, label: string, prefix: string) => <label className="catalog-price-field">
     <span aria-hidden="true">{prefix}</span>
-    <input type="text" inputMode="numeric" autoComplete="off" aria-label={label} value={text || format(value)}
-      onFocus={(event) => { setText(String(value)); event.currentTarget.select(); }}
+    <input type="text" inputMode="numeric" autoComplete="off" aria-label={label} value={text ?? (value ? format(value) : '')} placeholder={format(hint)}
+      onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setText(event.target.value.replace(/[^\d\s]/g, ''))}
-      onBlur={() => { if (text) apply(digits(text)); setText(''); }}
+      onBlur={() => { if (text !== null) apply(digits(text)); setText(null); }}
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
   </label>;
-  const percent = (value: number) => high > low ? ((value - low) / (high - low)) * 100 : 0;
+  const percent = (value: number) => ((value - low) / (high - low)) * 100 + '%';
   return <div className="catalog-price">
     <div className="catalog-price-fields">
-      {field(lo, loText, setLoText, (value) => { const next = Math.min(Math.max(low, value), hi); setLo(next); commit(next, hi); }, cc.priceMinLabel, cc.priceFrom)}
-      {field(hi, hiText, setHiText, (value) => { const next = Math.max(Math.min(high, value || high), lo); setHi(next); commit(lo, next); }, cc.priceMaxLabel, cc.priceTo)}
+      {field(from, low, loText, setLoText, (value) => onCommit(to ? Math.min(value, to) : value, to), cc.priceMinLabel, cc.priceFrom)}
+      {field(to, high, hiText, setHiText, (value) => onCommit(from, value ? Math.max(value, from) : 0), cc.priceMaxLabel, cc.priceTo)}
     </div>
-    <div className="catalog-range" style={{ ['--lo' as string]: percent(lo) + '%', ['--hi' as string]: percent(hi) + '%' }}>
+    <div className="catalog-range" style={{ ['--lo' as string]: percent(lo), ['--hi' as string]: percent(hi) }}>
       <input type="range" min={low} max={high} step={step} value={lo} aria-label={cc.priceMinLabel} aria-valuetext={format(lo)}
-        onChange={(event) => setLo(Math.min(Number(event.target.value), hi))} onPointerUp={() => commit()} onKeyUp={() => commit()} onBlur={() => commit()} />
+        onChange={(event) => setDrag({ lo: Math.min(Number(event.target.value), hi), hi })} onPointerUp={finishDrag} onPointerCancel={() => setDrag(null)} onKeyUp={finishDrag} onBlur={finishDrag} />
       <input type="range" min={low} max={high} step={step} value={hi} aria-label={cc.priceMaxLabel} aria-valuetext={format(hi)}
-        onChange={(event) => setHi(Math.max(Number(event.target.value), lo))} onPointerUp={() => commit()} onKeyUp={() => commit()} onBlur={() => commit()} />
+        onChange={(event) => setDrag({ lo, hi: Math.max(Number(event.target.value), lo) })} onPointerUp={finishDrag} onPointerCancel={() => setDrag(null)} onKeyUp={finishDrag} onBlur={finishDrag} />
     </div>
   </div>;
 }
