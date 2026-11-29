@@ -13,6 +13,7 @@ import {telegramCard} from './telegram-format';
 import {intlLocale} from './uz-cyrl';
 import {confirmedOrderChat, customerOrder, orderAcceptanceJob, telegramOperatorSubject, telegramRequestRecord, type TelegramRequest as OrderRequest} from './telegram-orders-server';
 import {getTicket, listTickets, ticketMessages, upsertDialog} from './telegram-tickets-server';
+import {pruneDrafts} from './ai-replies-server';
 export {enqueueSupportReply} from './telegram-tickets-server';
 
 const publicSite='https://atlasmarket.uz';
@@ -262,7 +263,10 @@ export async function flushTelegramOutbox(now=Date.now(),jobIds?:readonly string
       }
       payload=supportReplyPayload(ticket,message.text);
     } else {
-      if(job.kind==='overdue'&&(!ticket?.waiting_since||now-ticket.waiting_since<responseTargetMs-60_000||
+      // A reminder the operator set ("snooze:…") fires unless the ticket was closed meanwhile.
+      const reminder=id.startsWith('snooze:');
+      if(reminder&&(!ticket||ticket.status==='closed'||ticket.status==='draft')){await skip('resolved');return}
+      if(!reminder&&job.kind==='overdue'&&(!ticket?.waiting_since||now-ticket.waiting_since<responseTargetMs-60_000||
         (id.startsWith('overdue:'+ticket.id+':')&&id!=='overdue:'+ticket.id+':'+ticket.waiting_since))){
         await skip('resolved');
         return;
@@ -271,7 +275,7 @@ export async function flushTelegramOutbox(now=Date.now(),jobIds?:readonly string
       const open=request?publicSite+'/operations#'+encodeURIComponent(request.order_id):thread;
       const heading=request
         ? job.kind==='confirmed'?alerts.confirmed:alerts.order
-        : job.kind==='overdue'?alerts.overdue:alerts.support;
+        : reminder?ownerCopy.snoozeTitle:job.kind==='overdue'?alerts.overdue:alerts.support;
       const buttons=[{text:request?alerts.orderWeb:ownerCopy.webTicket,url:open}];
       if(request&&job.subject)buttons.push({text:alerts.dialog,url:thread});
       // The operator's card for a ticket: who, contacts, the latest message and orders, reply by quoting it.
@@ -331,6 +335,7 @@ export async function flushTelegramOutbox(now=Date.now(),jobIds?:readonly string
     }
   }));
   if (jobIds) return counts;
+  await pruneDrafts(now).catch(()=>undefined);
   if (operator) await morningDigest(now,operator).catch(error=>console.error('Telegram digest failed',error instanceof Error?error.name:'unknown'));
   await db.prepare('DELETE FROM market_telegram_invites WHERE digest IN (SELECT digest FROM market_telegram_invites WHERE expires_at<? LIMIT 100)').bind(now).run();
   await db.prepare('DELETE FROM market_telegram_prompts WHERE rowid IN (SELECT rowid FROM market_telegram_prompts WHERE expires_at<? LIMIT 100)').bind(now).run();

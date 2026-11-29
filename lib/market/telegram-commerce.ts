@@ -75,6 +75,10 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
   if (help || /^\/help(?:@\w+)?$/i.test(text)) return {...user,lang:help ? botLang(help) : user.lang,kind:'help',messageId:message.message_id};
   const order=start?.startsWith('o_') ? start.slice(2) : undefined;
   if (validStartToken(order)) return {...user,kind:'order-start',token:order};
+  // The operator's template search: "/t passport" sent as a reply to a ticket card (telegram-menu-server.ts).
+  const quoted=object(message.reply_to_message).message_id;
+  if (/^\/t(?:@\w+)?\s+\S/i.test(text) && messageId(quoted)) return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,200),replyTo:quoted};
+  if (/^\/inbox(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'queue',page:0}};
   if (/^\/(?:parcel|parcels)(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'parcels',page:0}};
   if (/^\/cart(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'cart'}};
   if (/^\/link(?:@\w+)?$/i.test(text)) return {...user,kind:'menu',action:{screen:'link'}};

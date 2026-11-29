@@ -35,6 +35,13 @@ declare namespace Cloudflare {
     ATLAS_MONITOR_TELEGRAM?: string;
     ATLAS_IMPORT_MONITOR_SECRET?: string;
     ATLAS_TASHKENT_PROXY_URL?: string;
+    /**
+     * AI drafts for support (lib/market/ai-replies-server.ts): without ANTHROPIC_API_KEY the feature is hidden.
+     * ATLAS_AI_MODEL optionally names another Claude model id (default claude-opus-5-5). The mode and the daily
+     * dollar cap are set in the admin (market_settings "ai-replies"), off by default.
+     */
+    ANTHROPIC_API_KEY?: string;
+    ATLAS_AI_MODEL?: string;
     GOOGLE_CLIENT_ID?: string;
     GOOGLE_CLIENT_SECRET?: string;
     // Sign in with Apple: the web flow uses the Services ID, the iOS app sends tokens for its bundle ID;

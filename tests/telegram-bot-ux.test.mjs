@@ -4,7 +4,9 @@ import {createHash} from 'node:crypto';
 import {routeHarness} from './support/route-harness.mjs';
 import {addToCart,blank,cartSignature,checkoutCart,products} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
-import {keyboardAction,keyboardCopy,parseMenuAction,productLink,replyKeyboard,supportTemplates,templateCopy,menuCopy} from '../lib/market/telegram-menu.ts';
+import {keyboardAction,keyboardCopy,parseMenuAction,productLink,replyKeyboard,menuCopy} from '../lib/market/telegram-menu.ts';
+import {defaultTemplates,templateWords} from '../lib/market/telegram-templates.ts';
+const passportText=lang=>templateWords(defaultTemplates.find(item=>item.id==='passport').text,lang);
 import {parseCommerceUpdate} from '../lib/market/telegram-commerce.ts';
 import {formatTelegramNotices,welcomeMessage} from '../lib/market/telegram-notices.ts';
 
@@ -73,7 +75,7 @@ test('the persistent keyboard: once per language, two buttons a row, every label
   assert.deepEqual(board.keyboard.map(row=>row.length),[2,2,2]);
   assert.deepEqual(board.keyboard.flat().map(item=>item.text),Object.values(keyboardCopy.ru));
   // The menu itself comes after the keyboard, as the last message, with the new screens.
-  assert.ok(markup(f.last(buyer).body).includes('ab:parcels'));
+  assert.ok(markup(f.last(buyer).body).includes('ab:link'));
   for (const row of f.last(buyer).body.reply_markup.inline_keyboard) assert.ok(row.length<=2);
   await f.h.settle();
   await f.say(buyer,'/start');
@@ -107,7 +109,7 @@ test('choosing a language replaces the keyboard and the menu in that language; U
   assert.equal(pref().language,'uz');
   const uz=f.to(buyer,'sendMessage').findLast(call=>call.body.reply_markup?.keyboard);
   assert.deepEqual(uz.body.reply_markup.keyboard.flat().map(item=>item.text),Object.values(keyboardCopy.uz));
-  assert.match(f.last(buyer).body.text,/Kerakli bo‘limni tanlang/);
+  assert.match(f.last(buyer).body.text,/Atlasga xush kelibsiz/);
   await f.tap(buyer,'ab:lang:oz:settings');
   const oz=f.to(buyer,'sendMessage').findLast(call=>call.body.reply_markup?.keyboard);
   assert.match(oz.body.reply_markup.keyboard[0][0].text,/Буюртмаларим/);
@@ -115,7 +117,7 @@ test('choosing a language replaces the keyboard and the menu in that language; U
   // Every language has the six keyboard actions and the six quick replies.
   for (const lang of ['ru','uz','oz','en']) {
     assert.equal(replyKeyboard(lang).keyboard.flat().length,6);
-    for (const key of supportTemplates) assert.ok(templateCopy[lang].texts[key].length>20 && templateCopy[lang].labels[key].length<=16, lang+' '+key);
+    for (const item of defaultTemplates) assert.ok(templateWords(item.text,lang).length>20 && templateWords(item.label,lang).length<=24, lang+' '+item.id);
     for (const label of Object.values(keyboardCopy[lang])) assert.ok(keyboardAction(label),label);
   }
 });
@@ -159,7 +161,7 @@ test('the operator card: who wrote, contacts, the message and orders; a Telegram
   assert.match(card.body.text,/English/);
   assert.match(card.body.text,/Ответьте на это сообщение/);
   const {id}=f.h.db.sqlite.prepare('SELECT id FROM market_telegram_tickets').get();
-  assert.deepEqual(markup(card.body),['ab:staff-write:'+id,'ab:staff-tpl:'+id,'ab:staff-ticket:'+id,'ab:staff-orders:'+id,'ab:staff-close:'+id]);
+  assert.deepEqual(markup(card.body),['ab:staff-write:'+id,'ab:staff-tpl:'+id,'ab:staff-ticket:'+id,'ab:staff-orders:'+id,'ab:staff-snz:'+id,'ab:staff-close:'+id]);
   for (const row of card.body.reply_markup.inline_keyboard) assert.ok(row.length<=2);
   assert.ok(urls(card.body).some(url=>url.includes('/admin?tab=support&dialog=tg%3A'+buyer)));
   // The monitor's Telegram is not the operator: no card there.
@@ -186,10 +188,10 @@ test('quick replies: preview in the customer language, one message per tap, a re
   await f.tap(owner,'ab:staff-tpl:'+id);
   const list=f.last(owner).body;
   assert.match(list.text,/язык клиента: English/);
-  assert.deepEqual(markup(list).slice(0,6),supportTemplates.map(key=>'ab:staff-tpv:'+id+':'+key));
+  assert.ok(markup(list).includes('ab:staff-tpc:'+id+':passport'));
   for (const row of list.reply_markup.inline_keyboard) assert.ok(row.length<=2);
   await f.tap(owner,'ab:staff-tpv:'+id+':passport');
-  assert.ok(f.last(owner).body.text.includes(templateCopy.en.texts.passport));
+  assert.ok(f.last(owner).body.text.includes(passportText('en')));
   assert.equal(f.to(buyer,'sendMessage').filter(call=>call.body.text?.includes('passport')).length,0,'a preview sends nothing');
 
   await f.tap(owner,'ab:staff-tps:'+id+':passport',10001,'retry-me');
@@ -220,10 +222,13 @@ test('forged operator callbacks are refused: identity is checked on every tap, d
   assert.equal(f.calls.findLast(call=>call.body.callback_query_id==='buyer-forged').body.text,menuCopy.ru.notStaff);
   assert.equal(f.h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM market_telegram_messages WHERE author='operator'").get().n,0);
   assert.equal(f.h.db.sqlite.prepare('SELECT status FROM market_telegram_tickets WHERE id=?').get(id).status,'open');
-  assert.equal(parseMenuAction('ab:staff-tps:'+id+':evil'),null);
+  assert.equal(parseMenuAction('ab:staff-tps:'+id+':Evil!'),null);
+  // A well-formed id that is not in the library sends nothing, even for the operator.
+  await f.tap(owner,'ab:staff-tps:'+id+':no-such',10001,'unknown-template');
+  assert.equal(f.calls.findLast(call=>call.body.callback_query_id==='unknown-template').body.text,menuCopy.ru.unavailable);
   assert.equal(parseMenuAction('ab:staff-tps:'+id+':done:x'),null);
   assert.equal(parseMenuAction('ab:staff-tpl:not-a-ticket'),null);
-  for (const key of supportTemplates) assert.ok(Buffer.byteLength('ab:staff-tps:'+id+':'+key)<=64);
+  for (const item of defaultTemplates) assert.ok(Buffer.byteLength('ab:staff-tps:'+id+':'+item.id)<=64);
   // A webhook call without Telegram's secret is not read at all.
   const response=await f.post({callback_query:{id:'x',from:sender(owner),data:'ab:staff-tps:'+id+':done',message:{message_id:1,chat:privateChat(owner)}}},'wrong-secret');
   assert.equal(response.status,403);

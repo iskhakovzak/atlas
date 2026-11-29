@@ -1,4 +1,5 @@
 import {isBotLanguage, type BotLanguage} from '../auth/telegram-bot.ts';
+import {templateCategories, type TemplateCategory} from './telegram-templates.ts';
 import {withCyrillic} from './uz-cyrl.ts';
 
 export type MenuLanguage = BotLanguage;
@@ -10,9 +11,11 @@ export const ticketTopics = ['general', 'order', 'payment', 'delivery'] as const
 export type TicketTopic = typeof ticketTopics[number];
 export type TicketStatus = 'draft' | 'open' | 'answered' | 'closed';
 
-export const supportTemplates = ['checking', 'price', 'warehouse', 'transit', 'passport', 'done'] as const;
-export type SupportTemplate = typeof supportTemplates[number];
-const isTemplate = (value:string|undefined):value is SupportTemplate => (supportTemplates as readonly string[]).includes(value??'');
+/** Template ids are checked against the library on the server; here only their shape. */
+const templateId = /^[a-z0-9-]{1,16}$/;
+const isCategory = (value:string|undefined):value is TemplateCategory => (templateCategories as readonly string[]).includes(value??'');
+/** Reminder delays the operator can pick, in minutes. */
+export const snoozeMinutes = [30, 120, 1440] as const;
 
 export type MenuAction =
   | {screen:'home'|'new'|'faq'|'help'|'staff'|'settings'|'notices'|'cart'|'link'}
@@ -21,9 +24,12 @@ export type MenuAction =
   | {screen:'orders'|'parcels'|'tickets'|'queue'|'all'|'requests'; page:number}
   | {screen:'order'|'order-question'|'request'|'staff-confirm-order'; id:string}
   | {screen:'ticket'|'staff-ticket'; id:string; page:number}
-  | {screen:'write'|'staff-write'|'close'|'staff-close'|'reopen'|'staff-reopen'|'staff-tpl'|'staff-orders'; id:string}
-  /** Operator quick replies: tpv shows the text in the customer's language, tps sends it (both checked on the server). */
-  | {screen:'staff-tpv'|'staff-tps'; id:string; template:SupportTemplate}
+  | {screen:'write'|'staff-write'|'close'|'staff-close'|'reopen'|'staff-reopen'|'staff-tpl'|'staff-orders'|'staff-ai'|'staff-ais'|'staff-aie'|'solved'; id:string}
+  /** Operator quick replies: tpc lists a topic, tpv previews in the customer's language, tpe edits, tps sends. */
+  | {screen:'staff-tpc'; id:string; category:TemplateCategory}
+  | {screen:'staff-tpv'|'staff-tps'|'staff-tpe'; id:string; template:string}
+  | {screen:'staff-snz'; id:string; minutes:typeof snoozeMinutes[number]|null}
+  | {screen:'rate'; id:string; score:1|2|3|4|5}
   | {screen:'topic'; topic:Exclude<TicketTopic,'order'>}
   | {screen:'answer'; topic:'price'|'pay'|'shipping'}
   | {screen:'file'|'read'; id:string; messageId:number};
@@ -60,9 +66,20 @@ export function parseMenuAction(data:string):MenuAction|null {
       return value && ticketId.test(value) && page!==null ? {screen,id:value,page} : null;
     }
     case 'write': case 'staff-write': case 'close': case 'staff-close': case 'reopen': case 'staff-reopen': case 'staff-tpl': case 'staff-orders':
+    case 'staff-ai': case 'staff-ais': case 'staff-aie': case 'solved':
       return value && ticketId.test(value) && detail===undefined ? {screen,id:value} : null;
-    case 'staff-tpv': case 'staff-tps':
-      return value && ticketId.test(value) && isTemplate(detail) ? {screen,id:value,template:detail} : null;
+    case 'staff-tpc':
+      return value && ticketId.test(value) && isCategory(detail) ? {screen,id:value,category:detail} : null;
+    case 'staff-tpv': case 'staff-tps': case 'staff-tpe':
+      return value && ticketId.test(value) && detail && templateId.test(detail) ? {screen,id:value,template:detail} : null;
+    case 'staff-snz': {
+      if (!value || !ticketId.test(value)) return null;
+      if (detail===undefined) return {screen,id:value,minutes:null};
+      const minutes=snoozeMinutes.find(item=>String(item)===detail);
+      return minutes ? {screen,id:value,minutes} : null;
+    }
+    case 'rate':
+      return value && ticketId.test(value) && detail && /^[1-5]$/.test(detail) ? {screen,id:value,score:Number(detail) as 1|2|3|4|5} : null;
     case 'topic':
       return detail===undefined && (value==='general'||value==='payment'||value==='delivery') ? {screen,topic:value} : null;
     case 'answer':
@@ -122,6 +139,16 @@ export const menuCopy = withCyrillic({
     replyHint:'Ответьте на это сообщение (Reply) — текст уйдёт клиенту.', inAdmin:'В админке', operations:'Операции',
     digest:'Сводка Atlas', digestQuiet:'Всё спокойно: никто не ждёт ответа.', digestWaiting:(count:number,minutes:number)=>'Ждут ответа: '+count+' · дольше всех '+minutes+' мин',
     digestRequests:(count:number)=>'Заявки без подтверждения: '+count, digestFailed:(count:number)=>'Не доставлено за сутки: '+count,
+    welcomeTitle:'Добро пожаловать в Atlas', welcomeLines:'🔗 Пришлите ссылку на товар из любого магазина — посчитаем цену с доставкой до Ташкента.\n📦 Следите здесь за заказами и посылками.\n💬 Задайте вопрос — ответит живой оператор.',
+    startLink:'🔗 Посчитать товар по ссылке', startOrders:'📦 Мои заказы', startAsk:'💬 Задать вопрос', fullMenu:'Всё меню',
+    moreQuestion:'💬 Ещё вопрос', solved:'✅ Решено', rateAsk:'Рады, что вопрос решён! Оцените, пожалуйста, помощь Atlas:', rated:'Спасибо за оценку!',
+    closedAsk:'Оператор закрыл обращение. Всё решено?', notSolved:'🔄 Нет, есть вопрос', ratingNote:(score:number)=>'Оценка клиента: '+'⭐'.repeat(score)+' ('+score+'/5)',
+    templateCategories:'Темы шаблонов', mostUsed:'Чаще всего', editTemplate:'✏️ Изменить', cancel:'Отмена',
+    missingData:'Нет данных заказа для части текста («…»): нажмите «Изменить».', editPrompt:'Нажмите на текст, чтобы скопировать, исправьте и отправьте ответом на это сообщение.',
+    searchHint:'Поиск: ответьте на карточку обращения командой «/t паспорт».', noTemplates:'Ничего не нашлось.', templateResults:(count:number)=>'Найдено шаблонов: '+count,
+    snooze:'⏰ Напомнить', snoozeAsk:'Когда напомнить об этом обращении?', snoozeOptions:{30:'Через 30 мин',120:'Через 2 часа',1440:'Через сутки'}, snoozed:'Напомню',snoozeTitle:'⏰ Напоминание об обращении',
+    aiDraft:'🤖 Черновик ИИ', aiPreparing:'Готовим черновик…', aiUnavailable:'Черновик недоступен: ИИ выключен, лимит исчерпан или сервис не ответил.', aiSent:'Черновик отправлен клиенту',
+    waitingFor:(minutes:number)=>'⏱ '+(minutes<60?minutes+' мин':Math.floor(minutes/60)+' ч '+(minutes%60)+' мин'),
   },
   uz:{
     intro:'Atlas · Toshkentga yetkazib berish bilan xaridlar\n\nKerakli bo‘limni tanlang. Yordamga ro‘yxatdan o‘tmay yozish mumkin.',
@@ -166,6 +193,16 @@ export const menuCopy = withCyrillic({
     replyHint:'Shu xabarga javob bering (Reply) — matn mijozga boradi.',inAdmin:'Boshqaruvda',operations:'Operatsiyalar',
     digest:'Atlas xulosasi',digestQuiet:'Hammasi joyida: hech kim javob kutmayapti.',digestWaiting:(count:number,minutes:number)=>'Javob kutmoqda: '+count+' · eng uzoq '+minutes+' daq',
     digestRequests:(count:number)=>'Tasdiqlanmagan arizalar: '+count,digestFailed:(count:number)=>'Bir kunda yetkazilmadi: '+count,
+    welcomeTitle:'Atlasga xush kelibsiz',welcomeLines:'🔗 Istalgan do‘kondagi mahsulot havolasini yuboring — Toshkentgacha yetkazish bilan narxini hisoblaymiz.\n📦 Buyurtma va posilkalarni shu yerda kuzating.\n💬 Savol bering — jonli operator javob beradi.',
+    startLink:'🔗 Havola bo‘yicha hisoblash',startOrders:'📦 Buyurtmalarim',startAsk:'💬 Savol berish',fullMenu:'To‘liq menyu',
+    moreQuestion:'💬 Yana savol',solved:'✅ Hal bo‘ldi',rateAsk:'Savol hal bo‘lganidan xursandmiz! Atlas yordamini baholang:',rated:'Baho uchun rahmat!',
+    closedAsk:'Operator murojaatni yopdi. Hammasi hal bo‘ldimi?',notSolved:'🔄 Yo‘q, savolim bor',ratingNote:(score:number)=>'Mijoz bahosi: '+'⭐'.repeat(score)+' ('+score+'/5)',
+    templateCategories:'Shablon mavzulari',mostUsed:'Ko‘p ishlatiladi',editTemplate:'✏️ Tahrirlash',cancel:'Bekor qilish',
+    missingData:'Matnning bir qismi uchun buyurtma ma’lumoti yo‘q («…»): «Tahrirlash»ni bosing.',editPrompt:'Nusxa olish uchun matnni bosing, tuzating va shu xabarga javob qilib yuboring.',
+    searchHint:'Qidiruv: murojaat kartasiga «/t pasport» buyrug‘i bilan javob bering.',noTemplates:'Hech narsa topilmadi.',templateResults:(count:number)=>'Topilgan shablonlar: '+count,
+    snooze:'⏰ Eslatish',snoozeAsk:'Bu murojaat haqida qachon eslatay?',snoozeOptions:{30:'30 daqiqadan keyin',120:'2 soatdan keyin',1440:'Bir kundan keyin'},snoozed:'Eslataman',snoozeTitle:'⏰ Murojaat haqida eslatma',
+    aiDraft:'🤖 SI qoralamasi',aiPreparing:'Qoralama tayyorlanmoqda…',aiUnavailable:'Qoralama mavjud emas: SI o‘chirilgan, limit tugagan yoki xizmat javob bermadi.',aiSent:'Qoralama mijozga yuborildi',
+    waitingFor:(minutes:number)=>'⏱ '+(minutes<60?minutes+' daq':Math.floor(minutes/60)+' soat '+(minutes%60)+' daq'),
   },
   en:{
     intro:'Atlas · shopping with delivery to Tashkent\n\nChoose an option. You can ask for help without an account.',
@@ -210,45 +247,18 @@ export const menuCopy = withCyrillic({
     replyHint:'Reply to this message — the text goes to the customer.',inAdmin:'In admin',operations:'Operations',
     digest:'Atlas digest',digestQuiet:'All quiet: nobody is waiting for a reply.',digestWaiting:(count:number,minutes:number)=>'Waiting for a reply: '+count+' · longest '+minutes+' min',
     digestRequests:(count:number)=>'Requests awaiting confirmation: '+count,digestFailed:(count:number)=>'Undelivered in 24 h: '+count,
+    welcomeTitle:'Welcome to Atlas',welcomeLines:'🔗 Send a product link from any store and we will price it with delivery to Tashkent.\n📦 Follow your orders and parcels right here.\n💬 Ask a question — a real operator replies.',
+    startLink:'🔗 Price a product link',startOrders:'📦 My orders',startAsk:'💬 Ask a question',fullMenu:'Full menu',
+    moreQuestion:'💬 Another question',solved:'✅ Solved',rateAsk:'Glad it is solved! Please rate the help from Atlas:',rated:'Thank you for the rating!',
+    closedAsk:'The operator closed the ticket. Is everything solved?',notSolved:'🔄 No, I have a question',ratingNote:(score:number)=>'Customer rating: '+'⭐'.repeat(score)+' ('+score+'/5)',
+    templateCategories:'Template topics',mostUsed:'Most used',editTemplate:'✏️ Edit',cancel:'Cancel',
+    missingData:'Order details are missing for part of the text (“…”): tap “Edit”.',editPrompt:'Tap the text to copy it, edit it and send it as a reply to this message.',
+    searchHint:'Search: reply to a ticket card with “/t passport”.',noTemplates:'Nothing found.',templateResults:(count:number)=>'Templates found: '+count,
+    snooze:'⏰ Remind me',snoozeAsk:'When should I remind you about this ticket?',snoozeOptions:{30:'In 30 min',120:'In 2 hours',1440:'In a day'},snoozed:'I will remind you',snoozeTitle:'⏰ Ticket reminder',
+    aiDraft:'🤖 AI draft',aiPreparing:'Preparing a draft…',aiUnavailable:'No draft: AI is off, the limit is used up or the service did not answer.',aiSent:'Draft sent to the customer',
+    waitingFor:(minutes:number)=>'⏱ '+(minutes<60?minutes+' min':Math.floor(minutes/60)+' h '+(minutes%60)+' min'),
   },
 });
-
-/** Ready answers for the operator, sent in the customer's own language (owner, 29.11.2026). Plain text only. */
-export const templateCopy = withCyrillic({
-  ru:{
-    labels:{checking:'Проверяем',price:'Про цену',warehouse:'На складе',transit:'В пути',passport:'Нужен паспорт',done:'Спасибо'},
-    texts:{
-      checking:'Принято! Проверяем наличие и цену в магазине. Напишем сюда, как только будет ответ.',
-      price:'Итоговую сумму сверим перед оплатой. Если цена в магазине изменится, сначала согласуем её с вами.',
-      warehouse:'Посылка пришла на наш склад. Сообщим, когда она отправится в Ташкент.',
-      transit:'Посылка в пути в Ташкент. Этап и трек-номер видны в разделе «Мои заказы».',
-      passport:'Для таможни нужен паспорт получателя. Добавьте его на сайте Atlas: Профиль → Документы. В чат паспорт присылать не нужно.',
-      done:'Рады помочь! Если появятся вопросы — пишите сюда.',
-    },
-  },
-  uz:{
-    labels:{checking:'Tekshiryapmiz',price:'Narx haqida',warehouse:'Omborda',transit:'Yo‘lda',passport:'Pasport kerak',done:'Rahmat'},
-    texts:{
-      checking:'Qabul qilindi! Do‘konda mavjudlik va narxni tekshiryapmiz. Javob bo‘lishi bilan shu yerga yozamiz.',
-      price:'Jami summani to‘lovdan oldin tekshiramiz. Do‘kondagi narx o‘zgarsa, avval siz bilan kelishamiz.',
-      warehouse:'Posilka omborimizga keldi. Toshkentga jo‘natilganda xabar beramiz.',
-      transit:'Posilka Toshkentga yo‘lda. Bosqich va kuzatuv raqami «Buyurtmalarim» bo‘limida.',
-      passport:'Bojxona uchun qabul qiluvchining pasporti kerak. Uni Atlas saytida qo‘shing: Profil → Hujjatlar. Pasportni chatga yubormang.',
-      done:'Yordam berganimizdan xursandmiz! Savollar bo‘lsa, shu yerga yozing.',
-    },
-  },
-  en:{
-    labels:{checking:'Checking',price:'About price',warehouse:'At warehouse',transit:'In transit',passport:'Passport needed',done:'Thanks'},
-    texts:{
-      checking:'Got it! We are checking stock and the price with the store and will reply here as soon as we know.',
-      price:'We verify the final total before payment. If the store price changes, we agree it with you first.',
-      warehouse:'Your parcel has arrived at our warehouse. We will let you know when it leaves for Tashkent.',
-      transit:'Your parcel is on its way to Tashkent. See the stage and tracking number in “My orders”.',
-      passport:'Customs needs the recipient’s passport. Please add it on the Atlas website: Profile → Documents. Do not send the passport in this chat.',
-      done:'Happy to help! Message us here if you have more questions.',
-    },
-  },
-}) satisfies Record<MenuLanguage,{labels:Record<SupportTemplate,string>;texts:Record<SupportTemplate,string>}>;
 
 /** The persistent keyboard under the chat (owner, 29.11.2026): two buttons a row, the same six actions in every language. */
 export const keyboardCopy = withCyrillic({

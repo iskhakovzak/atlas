@@ -117,7 +117,8 @@ export async function recordBotReply(ticket:Ticket,id:string,text:string) {
     .bind(id,text,Date.now(),ticket.id,ticket.subject).run();
 }
 
-export async function enqueueSupportReply(subject:string,text:string,key:string,ticketId?:string) {
+/** `bot` marks the assistant's automated answer (ai-replies-server.ts), delivered and shown like an operator reply. */
+export async function enqueueSupportReply(subject:string,text:string,key:string,ticketId?:string,author:'operator'|'bot'='operator') {
   const db=database(), at=Date.now(), id='reply:'+subject+':'+key;
   const previous=await db.prepare('SELECT ticket_id FROM market_telegram_messages WHERE id=? AND subject=?').bind(id,subject).first<{ticket_id:string|null}>();
   if (previous) {
@@ -130,8 +131,8 @@ export async function enqueueSupportReply(subject:string,text:string,key:string,
   if (!target) throw new HttpError(404,'err_6');
   const [created]=await db.batch([
     db.prepare(`INSERT OR IGNORE INTO market_telegram_messages (id,subject,author,text,created_at,ticket_id)
-      SELECT ?,subject,'operator',?,?,id FROM market_telegram_tickets WHERE id=? AND subject=? AND status IN ('open','answered')`)
-      .bind(id,text,at,target,subject),
+      SELECT ?,subject,?,?,?,id FROM market_telegram_tickets WHERE id=? AND subject=? AND status IN ('open','answered')`)
+      .bind(id,author,text,at,target,subject),
     db.prepare(`INSERT OR IGNORE INTO market_telegram_outbox (id,kind,subject,ticket_id,message_id,due_at,queued_at)
       SELECT id,'reply',subject,ticket_id,id,?,? FROM market_telegram_messages WHERE id=? AND changes()=1`).bind(at,at,id),
     db.prepare('UPDATE market_telegram_tickets SET updated_at=MAX(updated_at,?) WHERE id=? AND changes()=1').bind(at,target),
