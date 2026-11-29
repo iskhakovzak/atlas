@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Check, CircleCheck, ClipboardPaste, 
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMarket } from "@/lib/market/store";
 import { toast } from "@/lib/market/toast";
-import { balanceOf, blockingSourceIssue, cartDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, orderBill, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
+import { balanceOf, blockingSourceIssue, cartDeliverySpeed, defaultDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, orderBill, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
 import { cartCustomsEstimate } from "@/lib/market/allowance";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { capitalizeFirst, capitalizeWords } from "@/lib/market/text-case";
@@ -17,7 +17,7 @@ import { checkoutCopy, promoCodeText } from "@/lib/market/checkout-copy";
 import { calcCopy } from "@/lib/market/calc-copy";
 import { deliverySpeedOptions, fasterText } from "@/lib/market/delivery-speed";
 import { countryName, customsVersion } from "@/lib/market/world";
-import { formatPercent, formatSum } from "@/lib/market/format";
+import { formatSum } from "@/lib/market/format";
 import { normalizePromoCode, promoDiscount, promoOrderSum, type PromoPreview } from "@/lib/market/promo";
 import { estimateGuestCart, pendingGuestLines } from "@/lib/market/guest-cart";
 import { serverError, type Locale } from "@/lib/market/i18n";
@@ -176,14 +176,7 @@ export function CheckoutView() {
   const [customsBusy, setCustomsBusy] = useState(false);
   const customs = cartCustomsEstimate(state, pricing, { profile: savedProfile, name: delivery.recipient }, customsChoices);
   const dutyDue = customsDutyAmount(customs, pricing), duty = customsChoices.help ? dutyDue : 0;
-  // With a duty and no choice yet, «Atlas pays customs» is the starting choice (owner, 7.10.2026), as in the cart.
-  const customsDefaulted = useRef(false);
-  const customsDefault = ready && !state.cartCustoms && state.customsPreference === undefined && lines.length > 0 && dutyDue > 0;
-  useEffect(() => {
-    if (!customsDefault || customsDefaulted.current || customsBusy) return;
-    customsDefaulted.current = true;
-    void act({ type: "cart-customs", value: { outsideUsed: false, help: true } });
-  }, [customsDefault, customsBusy, act]);
+  // With no choice yet, «Atlas pays customs» is the starting choice on the server (customsHelpChosen, 29.11.2026).
   const saveCustoms = async (next: typeof customsChoices) => { setCustomsBusy(true); try { await act({ type: "cart-customs", value: next }); } finally { setCustomsBusy(false); } };
   const customsHelpAmount = customsChoices.help ? lines.reduce((sum, item) => sum + (item.quote.customsHelp ?? 0), 0) : lines.reduce((sum, item) => sum + Math.round(item.quote.merchandise * pricing.customsHelpFee), 0);
   const [consent, setConsent] = useState(false);
@@ -340,7 +333,6 @@ export function CheckoutView() {
   const guestGoodsUsd = guestItems.reduce((sum, item) => sum + (item.product.usd ?? 0) * item.quantity, 0);
   // A guest whose items are above the courier allowance owes a duty for sure: the total is shown as approximate, with a line saying so.
   const guestDuty = !signedIn && guestGoodsUsd > (pricing.customsAllowanceUsd ?? courierAllowanceUsd);
-  const feeText = formatPercent(pricing.margin + pricing.buyoutFee + pricing.conversionFee, locale);
 
   if (nothing && !loadingAccount) return <div className="co-page">
     <header className="co-head"><h1>{t.checkout.title}</h1></header>
@@ -470,9 +462,10 @@ export function CheckoutView() {
         <dl className="co-lines">
           {/* The same lines as the cart (app/calc-summary.tsx CalcLines): items · Сервис Atlas · delivery · duty (owner, 2 November 2026). */}
           <div><dt>{k.lines.items}</dt><dd><Money value={shownSums.merchandise} locale={locale} /></dd></div>
-          <div><dt>{k.lines.service}<small>{shownSums.customsHelp > 0 ? k.lines.serviceNoteCustoms(feeText, formatSum(shownSums.customsHelp, locale)) : k.lines.serviceNote(feeText)}</small></dt><dd><Money value={shownSums.service + shownSums.buyout + shownSums.conversion + shownSums.customsHelp} locale={locale} /></dd></div>
+          {/* Just the line and its amount (owner, 29.11.2026), as in the cart summary. */}
+          <div><dt>{k.lines.service}</dt><dd><Money value={shownSums.service + shownSums.buyout + shownSums.conversion + shownSums.customsHelp} locale={locale} /></dd></div>
           {discount > 0 && promo && <div className="co-line-promo"><dt><span><Tag size={14} aria-hidden="true" />{t.checkout.sum.promo(promoCodeText(promo.code, locale))}</span><small>{t.checkout.sum.promoBase}</small></dt><dd>−<Money value={discount} locale={locale} /></dd></div>}
-          <div><dt>{k.lines.delivery(kgText(shownWeight, locale), k.speeds[signedIn ? speed : "standard"])}</dt><dd><Money value={shownSums.shipping + shownSums.deliveryMargin} locale={locale} /></dd></div>
+          <div><dt>{k.lines.delivery(kgText(shownWeight, locale), k.speeds[signedIn ? speed : guest.cart.speed ?? defaultDeliverySpeed])}</dt><dd><Money value={shownSums.shipping + shownSums.deliveryMargin} locale={locale} /></dd></div>
           {shownSums.reserve > 0 && <div><dt>{k.lines.intlReserve}</dt><dd><Money value={shownSums.reserve} locale={locale} /></dd></div>}
           {shownSums.sourceShipping > 0 && <div><dt>{k.lines.storeShipping}</dt><dd><Money value={shownSums.sourceShipping} locale={locale} /></dd></div>}
           {shownSums.insurance > 0 && <div><dt>{t.checkout.sum.guarantee}</dt><dd><Money value={shownSums.insurance} locale={locale} /></dd></div>}

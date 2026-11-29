@@ -36,9 +36,11 @@ export function StoreDeliveryNote({items, locale, pricing}:{items:CartItem[];loc
 }
 
 /** Sum of quote lines, for a cart or the link-order preview. */
-export function sumQuotes(quotes:(Partial<Sums>&Pick<Partial<Quote>,'serviceFees'>)[]):Required<Sums>&GuaranteeRate{
+export function sumQuotes(quotes:(Partial<Sums>&Pick<Partial<Quote>,'serviceFees'|'parcelServiceFees'>)[]):Required<Sums>&GuaranteeRate{
  const keys=['merchandise','service','shipping','reserve','total','buyout','conversion','sourceShipping','deliveryMargin','optionalServices','storeShippingHold','customsHelp','customsDuty'] as const;
  const sums=Object.fromEntries(keys.map(key=>[key,quotes.reduce((sum,quote)=>sum+(quote[key]??0),0)])) as Omit<Required<Sums>,'insurance'>;
+ // The parcel services ticked in the cart ($5 each, 29.11.2026) are in the total: one "extra services" line with them.
+ sums.optionalServices+=quotes.reduce((sum,quote)=>sum+(quote.parcelServiceFees??[]).reduce((fees,fee)=>fees+fee.amount,0),0);
  const rates=new Set(quotes.flatMap(quote=>(quote.serviceFees??[]).filter(fee=>fee.amount>0).map(fee=>fee.rate)));
  return {...sums,insurance:quotes.reduce((sum,quote)=>sum+(quote.serviceFees??[]).reduce((fees,fee)=>fees+fee.amount,0),0),...(rates.size===1?{insuranceRate:[...rates][0]}:{})};
 }
@@ -66,7 +68,8 @@ export function CalcLines({sums,locale,pricing,weightKg,speed,children}:{sums:Re
  return <>
   <div className="basket-lines">
    <SummaryLine label={c.lines.items} amount={sums.merchandise} locale={locale}/>
-   <SummaryLine label={c.lines.service} note={sums.customsHelp>0?c.lines.serviceNoteCustoms(fee,formatSum(sums.customsHelp,locale)):c.lines.serviceNote(fee)} amount={service} locale={locale} help={c.feeHelp(fee)} helpLabel={c.lines.atlasFee('')}/>
+   {/* Just the line and its amount (owner, 29.11.2026): what the fee covers is behind the ⓘ. */}
+   <SummaryLine label={c.lines.service} amount={service} locale={locale} help={c.feeHelp(fee)} helpLabel={c.lines.atlasFee('')}/>
    <SummaryLine label={c.lines.delivery(kgText(weightKg,locale),speed?c.speeds[speed]:'')} amount={international} locale={locale} help={c.weightRule(formatKg(packagingKg,locale))} helpLabel={c.blocks.weight}/>
    {sums.sourceShipping>0&&<SummaryLine label={c.lines.storeShipping} amount={sums.sourceShipping} locale={locale}/>}
    {sums.reserve>0&&<SummaryLine label={c.lines.intlReserve} amount={sums.reserve} locale={locale} help={c.intlReserveHelp} helpLabel={c.lines.intlReserve}/>}

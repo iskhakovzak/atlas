@@ -65,6 +65,11 @@ export const serviceOfferingSchema = z.object({
   unit: z.enum(["package", "item", "day", "photo", "half-hour"]),
   pricingMode: servicePricingModeSchema,
   feeUzs: amount.max(20_000_000).default(0),
+  /**
+   * A fixed rate in USD, converted at the Atlas rate like the other USD fees (owner, 29.11.2026: $5 for each parcel
+   * service). When set it wins over `feeUzs`; a soum price for a country (`countryPrices`) still wins over both.
+   */
+  feeUsd: z.number().finite().min(0).max(10_000).optional(),
   countryPrices: z.record(z.string().min(1).max(80), amount.max(20_000_000)).default({}),
   /**
    * "value-percent" (since 10 October 2026, the safe-arrival guarantee): this share of the parcel's goods and delivery
@@ -81,15 +86,19 @@ export const serviceOfferingSchema = z.object({
   required: z.boolean().default(false),
 });
 export type ServiceOffering = z.infer<typeof serviceOfferingSchema>;
+/** Contents photo, extra photos, extra packing and the fragile marking: $5 each, in the order total (owner, 29.11.2026). */
+export const parcelServiceFeeUsd = 5;
+/** The checkout services priced at `parcelServiceFeeUsd` since 29.11.2026 (they were quoted by the operator before). */
+export const fixedParcelServiceIds = ["content-photo", "detailed-photos", "extra-packing", "fragile-handling"] as const;
 const defaultServiceOfferings: ServiceOffering[] = [
-  { id: "content-photo", title: { ru: "Фото содержимого", uz: "Ichidagi mahsulot fotosi", en: "Contents photo" }, description: { ru: "Открыть посылку и сфотографировать содержимое одним кадром.", uz: "Posilkani ochib, ichidagi mahsulotlarni bitta kadrda suratga olish.", en: "Open the parcel and photograph its contents in one overview." }, requestStage: "checkout", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
-  { id: "detailed-photos", title: { ru: "Дополнительные фото", uz: "Qo‘shimcha fotosuratlar", en: "Detailed photos" }, description: { ru: "Крупные фото товара, ярлыков и комплектации по запросу.", uz: "So‘rov bo‘yicha tovar, yorliq va komplektatsiyaning yaqin fotosuratlari.", en: "Close-up photos of the item, labels and included parts on request." }, requestStage: "checkout", unit: "photo", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
+  { id: "content-photo", title: { ru: "Фото содержимого", uz: "Ichidagi mahsulot fotosi", en: "Contents photo" }, description: { ru: "Открыть посылку и сфотографировать содержимое одним кадром.", uz: "Posilkani ochib, ichidagi mahsulotlarni bitta kadrda suratga olish.", en: "Open the parcel and photograph its contents in one overview." }, requestStage: "checkout", unit: "package", pricingMode: "fixed", feeUzs: 0, feeUsd: parcelServiceFeeUsd, countryPrices: {}, enabled: true, required: false },
+  { id: "detailed-photos", title: { ru: "Дополнительные фото", uz: "Qo‘shimcha fotosuratlar", en: "Detailed photos" }, description: { ru: "Крупные фото товара, ярлыков и комплектации по запросу.", uz: "So‘rov bo‘yicha tovar, yorliq va komplektatsiyaning yaqin fotosuratlari.", en: "Close-up photos of the item, labels and included parts on request." }, requestStage: "checkout", unit: "photo", pricingMode: "fixed", feeUzs: 0, feeUsd: parcelServiceFeeUsd, countryPrices: {}, enabled: true, required: false },
   { id: "visual-inspection", title: { ru: "Проверка состояния", uz: "Holatini tekshirish", en: "Condition inspection" }, description: { ru: "Визуально проверить упаковку и доступные части товара без вскрытия заводских пломб.", uz: "Zavod plombalarini buzmasdan qadoq va ko‘rinadigan qismlarni tekshirish.", en: "Visually check the packaging and accessible parts without breaking factory seals." }, requestStage: "warehouse", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
   { id: "consolidation", title: { ru: "Объединение посылок", uz: "Posilkalarni birlashtirish", en: "Package consolidation" }, description: { ru: "Объединить несколько полученных посылок, если склад и маршрут это позволяют.", uz: "Ombor va yo‘nalish imkon bersa, bir nechta qabul qilingan posilkani birlashtirish.", en: "Combine multiple received packages when the warehouse and route allow it." }, requestStage: "warehouse", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
   { id: "repack", title: { ru: "Переупаковка", uz: "Qayta qadoqlash", en: "Repacking" }, description: { ru: "Заменить внешнюю коробку или упаковать товар компактнее, если это возможно.", uz: "Imkon bo‘lsa, tashqi qutini almashtirish yoki tovarni ixchamroq qadoqlash.", en: "Replace the outer box or repack more compactly when possible." }, requestStage: "warehouse", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
   { id: "split-package", title: { ru: "Разделение посылки", uz: "Posilkani bo‘lish", en: "Split package" }, description: { ru: "Разделить содержимое на отдельные отправления после проверки ограничений маршрута.", uz: "Yo‘nalish cheklovlari tekshirilgach, tarkibni alohida jo‘natmalarga ajratish.", en: "Separate contents into shipments after route restrictions are checked." }, requestStage: "warehouse", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
-  { id: "extra-packing", title: { ru: "Дополнительная упаковка", uz: "Qo‘shimcha qadoqlash", en: "Extra packing material" }, description: { ru: "Пузырчатая плёнка, дополнительная защита или укрепление коробки по доступности.", uz: "Mavjudligiga qarab pufakchali plyonka, qo‘shimcha himoya yoki qutini mustahkamlash.", en: "Bubble wrap, extra protection or box reinforcement, subject to availability." }, requestStage: "checkout", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
-  { id: "fragile-handling", title: { ru: "Маркировка «Хрупкое»", uz: "«Mo‘rt» belgisi", en: "Fragile handling" }, description: { ru: "Дополнительная маркировка и осторожная обработка, если их поддерживает склад.", uz: "Ombor qo‘llab-quvvatlasa, qo‘shimcha belgi va ehtiyotkor ishlov.", en: "Extra fragile marking and careful handling if supported by the warehouse." }, requestStage: "checkout", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
+  { id: "extra-packing", title: { ru: "Дополнительная упаковка", uz: "Qo‘shimcha qadoqlash", en: "Extra packing material" }, description: { ru: "Пузырчатая плёнка, дополнительная защита или укрепление коробки по доступности.", uz: "Mavjudligiga qarab pufakchali plyonka, qo‘shimcha himoya yoki qutini mustahkamlash.", en: "Bubble wrap, extra protection or box reinforcement, subject to availability." }, requestStage: "checkout", unit: "package", pricingMode: "fixed", feeUzs: 0, feeUsd: parcelServiceFeeUsd, countryPrices: {}, enabled: true, required: false },
+  { id: "fragile-handling", title: { ru: "Маркировка «Хрупкое»", uz: "«Mo‘rt» belgisi", en: "Fragile handling" }, description: { ru: "Дополнительная маркировка и осторожная обработка, если их поддерживает склад.", uz: "Ombor qo‘llab-quvvatlasa, qo‘shimcha belgi va ehtiyotkor ishlov.", en: "Extra fragile marking and careful handling if supported by the warehouse." }, requestStage: "checkout", unit: "package", pricingMode: "fixed", feeUzs: 0, feeUsd: parcelServiceFeeUsd, countryPrices: {}, enabled: true, required: false },
   { id: "express-processing", title: { ru: "Срочная обработка", uz: "Tezkor ishlov", en: "Express processing" }, description: { ru: "Приоритет в очереди склада; срок зависит от фактической загрузки.", uz: "Ombor navbatida ustuvorlik; muddat haqiqiy yuklamaga bog‘liq.", en: "Priority in the warehouse queue; timing depends on actual workload." }, requestStage: "warehouse", unit: "package", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
   { id: "remove-tags", title: { ru: "Снять ценники и бирки", uz: "Narx yorliqlari va teglarni olib tashlash", en: "Remove price tags and labels" }, description: { ru: "Снять наружные ценники или бирки, если это возможно без повреждения товара.", uz: "Tovarga zarar yetkazmasdan tashqi narx yorliqlari yoki teglarni olib tashlash.", en: "Remove external price tags or labels when this can be done without damaging the item." }, requestStage: "warehouse", unit: "item", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
   { id: "special-request", title: { ru: "Особое поручение складу", uz: "Omborga maxsus topshiriq", en: "Special warehouse request" }, description: { ru: "Опишите нестандартную просьбу. Оператор подтвердит выполнимость и стоимость.", uz: "Nostandart iltimosni yozing. Operator bajarish imkoniyati va narxni tasdiqlaydi.", en: "Describe a custom request. An operator will confirm feasibility and price." }, requestStage: "warehouse", unit: "half-hour", pricingMode: "operator-quote", feeUzs: 0, countryPrices: {}, enabled: true, required: false },
@@ -284,8 +293,11 @@ export const standardDeliveryPerKgUsd = 13.98;
 export const deliverySpeeds = ["express", "standard"] as const;
 export type DeliverySpeed = (typeof deliverySpeeds)[number];
 export const deliverySpeedSchema = z.enum(deliverySpeeds);
-/** New carts, estimates and the catalog start at the cheapest delivery (owner, 30 October 2026); express is a choice. */
-export const defaultDeliverySpeed: DeliverySpeed = "standard";
+/**
+ * New carts, estimates and the catalog start at express delivery (owner, 29.11.2026, reversing 30.10 and 3.11, when
+ * they started at the cheapest); standard is one tap away in the cart.
+ */
+export const defaultDeliverySpeed: DeliverySpeed = "express";
 /** The tariff's base rate (`perKg`, `perKgUsd`) is express: a pricing helper called without a speed prices express. */
 export const baseTariffSpeed: DeliverySpeed = "express";
 /** A line or quote saved without a speed was quoted before the choice existed (6 October 2026): it was express. */
@@ -300,9 +312,10 @@ export const customsHelpShare = 0.0498;
  * 4 = $14.98 per kg everywhere and the fee exactly 9.98%: no buyout or conversion percent on top (6 October 2026),
  * 5 = express $15.98 and standard $13.98 per kg (6 October 2026, evening); $15 and $14.98 saved earlier become $15.98,
  * 6 = conversion markup 3% (13 October 2026), 7 = markup 2.5% on a bank's selling rate (31 October 2026),
- * 8 = fixed store shipping under $100 and VAT-inclusive buyer totals (29 November 2026).
+ * 8 = fixed store shipping under $100 and VAT-inclusive buyer totals (29 November 2026),
+ * 9 = the contents photo, extra photos, extra packing and fragile marking at $5 each, in the order total (29 November 2026).
  */
-export const pricingRevision = 8;
+export const pricingRevision = 9;
 /** Until the server reads the Central Bank rate, the owner's estimate stands in, shown as a set rate. */
 const startingFx = 11990;
 export const tariff: Pricing = {
@@ -349,7 +362,7 @@ export function normalizePricing(config: Pricing): Pricing {
 export function upgradePricing(config: Pricing): Pricing {
   const revision = config.revision ?? 0;
   if (revision >= pricingRevision) return normalizePricing(config);
-  const current = { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd, revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}` };
+  const current = { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd, revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}`, serviceCatalog: revision < 9 ? pricedParcelServices(config.serviceCatalog) : config.serviceCatalog };
   // Preserve subsequent FX settings on rows that already received the revision 7 markup.
   if (revision >= 5) return normalizePricing({ ...config, ...current, fxMarkup: revision < 7 ? atlasFxMarkup : config.fxMarkup });
   const earlier = revision >= 2 ? config : { ...config, margin: atlasServiceFee, fxSource: "cbu" as const };
@@ -375,6 +388,15 @@ export function upgradePricing(config: Pricing): Pricing {
     ...current,
   });
 }
+/**
+ * Revision 9 (owner, 29.11.2026): the four parcel services an operator used to quote become $5 each. A rate an operator
+ * already set (a fixed price or a percent) stays; only the ones still "quoted by the operator" change, once.
+ */
+function pricedParcelServices(services: ServiceOffering[]): ServiceOffering[] {
+  return services.map((service) => (fixedParcelServiceIds as readonly string[]).includes(service.id) && service.pricingMode === "operator-quote"
+    ? { ...service, pricingMode: "fixed" as const, feeUsd: parcelServiceFeeUsd }
+    : service);
+}
 /** Delivery per kg in USD for a dispatch country and speed, as the customer pays it (with the delivery margin). */
 export function deliveryPerKgUsdFor(config: Pricing, country?: string, speed: DeliverySpeed = baseTariffSpeed) {
   const p = pricingForCountry(config, country);
@@ -397,10 +419,11 @@ export function pricingForCountry(config: Pricing, country?: string): Pricing {
 export const serviceTitle = (service: ServiceOffering | WarehouseServiceRequest, locale: Locale) => pickLocale(service.title, locale);
 /** The description as the operator wrote it; a number stays on one line with its "%" (narrow phones wrapped "100 / % qoplanadi"). */
 export const serviceDescription = (service: ServiceOffering | WarehouseServiceRequest, locale: Locale) => pickLocale(service.description, locale).replace(/(\d) %/g, "$1\u00a0%");
-export function serviceFeeForCountry(service: ServiceOffering, country?: string) {
+/** A fixed service's rate in soum: the country's own price, else the USD rate at `fx` (the Atlas rate), else `feeUzs`. */
+export function serviceFeeForCountry(service: Pick<ServiceOffering, "countryPrices" | "feeUzs" | "feeUsd">, country?: string, fx = tariff.fx) {
   return country && service.countryPrices[country] !== undefined
     ? service.countryPrices[country]
-    : service.feeUzs;
+    : service.feeUsd !== undefined ? Math.round(service.feeUsd * fx) : service.feeUzs;
 }
 export function validateServiceCatalog(services: ServiceOffering[]) {
   const seen = new Set<string>();
@@ -516,6 +539,12 @@ const quoteSchema = z.object({
    * delivery, insured with the goods) is absent on fees counted before the base took in delivery: those insured the goods alone.
    */
   serviceFees: z.array(z.object({ id: z.string().min(2).max(80), amount, rate: z.number().finite().min(0).max(0.5), delivery: amount.optional() })).max(10).optional(),
+  /**
+   * Fixed-price checkout services of the store parcel (owner, 29.11.2026: contents photo, extra photos, extra packing,
+   * fragile marking at $5 each): this line's share of each, by goods value, included in `total`. The parcel's whole
+   * amount is recorded on its service request at checkout (prepaid).
+   */
+  parcelServiceFees: z.array(z.object({ id: z.string().min(2).max(80), amount })).max(20).optional(),
   buyoutFeeRate: z.number().finite().min(0).max(1).optional(),
   conversionFeeRate: z.number().finite().min(0).max(1).optional(),
   deliveryMarginRate: z.number().finite().min(0).max(1).optional(),
@@ -904,6 +933,11 @@ const warehouseServiceRequestSchema = z.object({
    * country it covers, this one included. Kept on one order so the parcel is not charged once per size or color.
    */
   parcelOrderIds: z.array(z.string().max(80)).max(50).optional(),
+  /**
+   * Paid with the order (since 29.11.2026: a fixed-price service ticked in the cart): `quotedAmount` is what the customer
+   * paid; the request waits as "approved" for the warehouse, and declining it returns that amount to the balance.
+   */
+  prepaid: z.literal(true).optional(),
 });
 export type WarehouseServiceRequest = z.infer<typeof warehouseServiceRequestSchema>;
 export const warehouseConditionSchema = z.enum(["ok", "damaged", "mismatch"]);
@@ -1118,12 +1152,17 @@ function buildServiceRequest(
   customerNote?: string,
   /**
    * A value-percent service (insurance) is paid with the order: recorded as done at that amount, so there is
-   * nothing to quote and it never holds the parcel back from weighing (assertReadyToWeigh).
+   * nothing to quote and it never holds the parcel back from weighing (assertReadyToWeigh). A fixed-price checkout
+   * service paid with the order (29.11.2026) waits as approved for the warehouse to do it.
    */
   paidAmount?: number,
+  fx = tariff.fx,
 ): WarehouseServiceRequest {
+  const paid = paidAmount === undefined ? { status: "requested" }
+    : service.pricingMode === "value-percent" ? { status: "completed", quotedAmount: paidAmount, completedAt: now }
+      : { status: "approved", quotedAmount: paidAmount, prepaid: true };
   return warehouseServiceRequestSchema.parse({
-    ...(paidAmount !== undefined ? { status: "completed", quotedAmount: paidAmount, completedAt: now } : { status: "requested" }),
+    ...paid,
     id: "WSR-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
     serviceId: service.id,
     title: service.title,
@@ -1131,7 +1170,7 @@ function buildServiceRequest(
     unit: service.unit,
     units,
     pricingMode: service.pricingMode,
-    feeUzs: service.pricingMode === "fixed" ? serviceFeeForCountry(service, country) : undefined,
+    feeUzs: service.pricingMode === "fixed" ? serviceFeeForCountry(service, country, fx) : undefined,
     country,
     customerNote: customerNote?.trim() || undefined,
     origin,
@@ -1186,6 +1225,10 @@ function currentCartServices(item: Partial<Pick<CartItem, "requestedServiceIds" 
     requestedServiceIds.includes(serviceId) && allowed.some((service) => service.id === serviceId && !["package", "item"].includes(service.unit))));
   return { requestedServiceIds, requestedServiceUnits };
 }
+
+/** Checkout services a new store parcel starts with: the safe-arrival guarantee when it is offered (owner, 29.11.2026). */
+export const defaultCartServiceIds = (config: Pick<Pricing, "serviceCatalog">) =>
+  config.serviceCatalog.filter((service) => service.enabled && service.requestStage === "checkout" && service.id === insuranceServiceId).map((service) => service.id);
 
 /**
  * How many units one store parcel's request for a checkout service covers (owner, 7.10.2026): a package service
@@ -1278,15 +1321,58 @@ export function valueServiceFees<T extends Pick<CartItem, "id" | "product" | "qu
   }
   return fees;
 }
-/** The lines with their value-percent fees put in (old ones taken out of the total first). */
+/** A cart line's share of its parcel's fixed-price checkout services, soum (29.11.2026). */
+export const parcelServiceFeesOf = (q: Pick<Quote, "parcelServiceFees">) => (q.parcelServiceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0);
+/**
+ * Each line's share of the fixed-price checkout services of its store parcel (owner, 29.11.2026: $5 for the contents
+ * photo, extra photos, extra packing, fragile marking, at the Atlas rate). A parcel takes a service when any of its
+ * lines chose it, counted as at checkout (parcelServiceUnits: once per parcel, per piece, or per photo); the amount is
+ * split over the lines by goods value, the last line taking the rounding. Lines left for later are their own parcel.
+ */
+export function fixedServiceFees<T extends Pick<CartItem, "id" | "product" | "quantity" | "requestedServiceIds" | "requestedServiceUnits" | "selected"> & { quote: Pick<Quote, "merchandise"> }>(items: T[], config: Pricing) {
+  const services = config.serviceCatalog.filter((service) => service.enabled && service.requestStage === "checkout" && service.pricingMode === "fixed");
+  const fees = new Map<string, NonNullable<Quote["parcelServiceFees"]>>();
+  if (!services.length) return fees;
+  const parcels = new Map<string, T[]>();
+  for (const item of items) {
+    const key = storeParcelKey(item) + (inCheckout(item) ? "" : ":later");
+    parcels.set(key, [...(parcels.get(key) ?? []), item]);
+  }
+  for (const lines of parcels.values()) {
+    const goods = lines.reduce((sum, line) => sum + line.quote.merchandise, 0);
+    for (const service of services) {
+      if (!lines.some((line) => (line.requestedServiceIds ?? []).includes(service.id))) continue;
+      const total = serviceFeeForCountry(service, lines[0].product.country, config.fx) * parcelServiceUnits(service, lines);
+      let left = total;
+      lines.forEach((line, index) => {
+        const amount = index === lines.length - 1 ? left : Math.min(left, Math.round(total * (goods ? line.quote.merchandise / goods : 1 / lines.length)));
+        left -= amount;
+        fees.set(line.id, [...(fees.get(line.id) ?? []), { id: service.id, amount }]);
+      });
+    }
+  }
+  return fees;
+}
+/**
+ * The lines with their checkout service fees put in (old ones taken out of the total first): the value-percent ones
+ * (the guarantee) and, since 29.11.2026, the fixed-price parcel services.
+ */
 export function withValueServiceFees<T extends CartItem>(items: T[], config: Pricing): T[] {
   const fees = valueServiceFees(items, config);
+  const fixed = fixedServiceFees(items, config);
   return items.map((item) => {
-    const next = fees.get(item.id);
-    if (!next && !item.quote.serviceFees) return item;
-    const total = item.quote.total - serviceFeesOf(item.quote) + (next ?? []).reduce((sum, fee) => sum + fee.amount, 0);
-    return { ...item, quote: { ...item.quote, serviceFees: next, total } };
+    const next = fees.get(item.id), nextFixed = fixed.get(item.id);
+    if (!next && !item.quote.serviceFees && !nextFixed && !item.quote.parcelServiceFees) return item;
+    const total = item.quote.total - serviceFeesOf(item.quote) - parcelServiceFeesOf(item.quote)
+      + (next ?? []).reduce((sum, fee) => sum + fee.amount, 0) + (nextFixed ?? []).reduce((sum, fee) => sum + fee.amount, 0);
+    return { ...item, quote: { ...item.quote, serviceFees: next, parcelServiceFees: nextFixed, total } };
   });
+}
+/** Whether the lines carry the checkout service fees the catalog gives them now (both kinds); else they are priced again. */
+export function serviceFeesCurrent<T extends CartItem>(lines: T[], config: Pricing) {
+  const value = valueServiceFees(lines, config), fixed = fixedServiceFees(lines, config);
+  return lines.every((line) => serviceFeesOf(line.quote) === serviceFeesOf({ serviceFees: value.get(line.id) })
+    && parcelServiceFeesOf(line.quote) === parcelServiceFeesOf({ parcelServiceFees: fixed.get(line.id) }));
 }
 /** A warehouse service's name in every language, for coded history and notifications. */
 const serviceParams = (service: Pick<ServiceOffering, "id" | "title"> | WarehouseServiceRequest): HistoryParams => ({
@@ -1328,7 +1414,7 @@ export function requestWarehouseService(
   const count = service.unit === "package" ? 1 : service.unit === "item" ? order.quantity : units;
   if (!Number.isInteger(count) || count < 1 || count > 100) throw Error("Проверьте количество услуги.");
   const request = {
-    ...buildServiceRequest(service, order.product.country, count, "warehouse", now, note),
+    ...buildServiceRequest(service, order.product.country, count, "warehouse", now, note, undefined, config.fx),
     ...(parcelOrderIds.length > 1 ? { parcelOrderIds } : {}),
   };
   return withNotification(replace(state, {
@@ -1357,16 +1443,21 @@ export function declineWarehouseService(state: State, id: string, requestId: str
   if (order.cancelled || order.status !== 2 || !order.warehouseInspection)
     throw Error("Запрос можно отклонить после приёмки товара и до взвешивания.");
   const request = (order.warehouseServiceRequests ?? []).find((item) => item.id === requestId);
-  if (!request || request.status !== "requested") throw Error("Запрос уже обработан или не найден.");
+  // A service paid with the order (29.11.2026) can be declined while it waits for the warehouse: its amount goes back.
+  const prepaid = request?.prepaid === true && request.status === "approved";
+  if (!request || (request.status !== "requested" && !prepaid)) throw Error("Запрос уже обработан или не найден.");
   if ((order.changeRequests ?? []).some((change) => change.status === "pending" && change.warehouseServiceRequestId === requestId))
     throw Error("Сначала обработайте ожидающее согласование услуги.");
   const note = reason.trim();
   if (note.length < 2 || note.length > 500) throw Error("Укажите причину недоступности услуги.");
-  return withNotification(replace(state, {
+  const refund = prepaid ? request.quotedAmount ?? 0 : 0;
+  const next = replace(state, {
     ...order,
     warehouseServiceRequests: (order.warehouseServiceRequests ?? []).map((item) => item.id === requestId ? { ...item, status: "declined" as const } : item),
-    history: [...order.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}`, code: "service-declined", params: { ...serviceParams(request), reason: note } }],
-  }), "Услуга недоступна", `${request.title.ru}: ${note}`, id, now, { code: "service-declined", params: { ...serviceParams(request), reason: note } });
+    history: [...order.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}${refund ? `. Оплата услуги ${money(refund)} возвращена на баланс Atlas.` : ""}`, code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } }],
+  });
+  if (refund) next.entries = [...next.entries, { id: "service-refund:" + requestId, orderId: id, at: now, amount: refund, debit: "warehouse-services", credit: "customer-credit", description: `Возврат оплаты услуги «${request.title.ru}»: склад не смог её выполнить` }];
+  return withNotification(next, "Услуга недоступна", `${request.title.ru}: ${note}${refund ? ` Возвращено на баланс: ${money(refund)}.` : ""}`.slice(0, 300), id, now, { code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } });
 }
 
 /** One store order: the same store host shipping from the same country. */
@@ -1407,7 +1498,9 @@ export function storeShippingUsd(product: Pick<Product, "sourceShippingUsd" | "s
  * customer asked to remember. The fee is charged only when there is duty to pay (`withCustomsHelpFor`).
  */
 export const customsHelpChosen = (state: Pick<State, "cartCustoms" | "customsPreference">) =>
-  state.cartCustoms ? Boolean(state.cartCustoms.help) : Boolean(state.customsPreference?.help);
+  state.cartCustoms ? Boolean(state.cartCustoms.help) : state.customsPreference?.help ?? defaultCustomsHelp;
+/** With nothing chosen in this cart and nothing remembered, Atlas pays the customs (owner, 29.11.2026). */
+export const defaultCustomsHelp = true;
 /** The estimated duty in soum, rounded up as it is prepaid with the order. */
 export const customsDutySoum = (estimate: Pick<CustomsEstimate, "estimateUsd">, fx: number) => Math.ceil(estimate.estimateUsd * fx);
 /** An order may carry a duty advance with a waived service fee. Older orders may only carry the fee. */
@@ -1432,8 +1525,8 @@ export function setCartDeliverySpeed(state: State, speed: DeliverySpeed, now = D
   if (!state.cart.length) throw Error("Корзина пуста.");
   return { ...state, cart: repriceCart(state.cart.map((item) => ({ ...item, deliverySpeed: speed })), now, config, customsHelpChosen(state)) };
 }
-/** The speed the cart is quoted at (all lines share it): what the customer chose, else standard — a cart line saved without
- * the field is quoted at standard too, so express is never picked for the customer (owner, 3 November 2026). */
+/** The speed the cart is quoted at (all lines share it): what the cart already has (lines carry the speed they were
+ * added or switched at), else the default, express (owner, 29.11.2026). */
 export function cartDeliverySpeed(cart: Pick<CartItem, "deliverySpeed">[]): DeliverySpeed {
   return cart.find((item) => item.deliverySpeed)?.deliverySpeed ?? defaultDeliverySpeed;
 }
@@ -1820,7 +1913,8 @@ export function addToCart(
   // Warehouse services are chosen per store parcel: a new line joins the services its parcel already has.
   const id = crypto.randomUUID();
   const sibling = state.cart.find((line) => storeParcelKey(line) === storeParcelKey({ id, product: p }));
-  const services = currentCartServices(sibling ?? {}, config);
+  // A new store parcel starts with the guarantee on (owner, 29.11.2026); a parcel the customer already set keeps its choice.
+  const services = currentCartServices(sibling ?? { requestedServiceIds: defaultCartServiceIds(config) }, config);
   const cart = [
     ...state.cart,
     {
@@ -2001,8 +2095,8 @@ export function checkoutCart(
   // "Atlas pays customs for me": the duty estimated for this recipient is prepaid with the order, split by goods value.
   // The customer saw this amount on the confirmation step; a different one means the recipient or the month changed.
   // Insurance is in the line totals; a line priced before the choice or the catalog changed is shown again.
-  const expectedFees = valueServiceFees(lines, config);
-  if (lines.some((i) => serviceFeesOf(i.quote) !== serviceFeesOf({ serviceFees: expectedFees.get(i.id) })))
+  // So are the fixed-price parcel services (29.11.2026): the server's own amounts, never the browser's.
+  if (!serviceFeesCurrent(lines, config))
     throw Error("Корзина пересчитана. Проверьте новый итог перед оформлением.");
   const dutyTotal = customsHelpChosen(state) && customs ? customsDutySoum(customs, config.fx) : 0;
   if (customsHelpChosen(state) && (expectedCustomsDuty ?? 0) !== dutyTotal)
@@ -2065,11 +2159,14 @@ export function checkoutCart(
     const chosen = availableServices.filter((service) => parcel.items.some((line) => (line.requestedServiceIds ?? []).includes(service.id)));
     const ids = parcel.items.map((line) => orderIds[cart.indexOf(line)]);
     // A value-percent service (insurance) was paid with the order: the request records the amount, nothing to quote.
+    // A fixed-price one too (29.11.2026): it records what the parcel paid and waits for the warehouse.
     const paid = (service: ServiceOffering) => service.pricingMode === "value-percent"
       ? parcel.items.reduce((sum, line) => sum + (line.quote.serviceFees ?? []).filter((fee) => fee.id === service.id).reduce((total, fee) => total + fee.amount, 0), 0)
-      : undefined;
+      : service.pricingMode === "fixed"
+        ? parcel.items.reduce((sum, line) => sum + (line.quote.parcelServiceFees ?? []).filter((fee) => fee.id === service.id).reduce((total, fee) => total + fee.amount, 0), 0)
+        : undefined;
     parcelRequests.set(ids[0], chosen.map((service) => ({
-      ...buildServiceRequest(service, parcel.items[0].product.country, parcelServiceUnits(service, parcel.items), "checkout", now, undefined, paid(service)),
+      ...buildServiceRequest(service, parcel.items[0].product.country, parcelServiceUnits(service, parcel.items), "checkout", now, undefined, paid(service), config.fx),
       ...(ids.length > 1 ? { parcelOrderIds: ids } : {}),
     })));
   }
@@ -2139,6 +2236,9 @@ export function checkoutCart(
           : []),
         ...(serviceFeesOf(i.quote)
           ? [{ at: now, text: "Гарантия сохранности Atlas: " + money(serviceFeesOf(i.quote)) + " входит в сумму заказа.", code: "insured", params: { fee: serviceFeesOf(i.quote) } }]
+          : []),
+        ...(parcelServiceFeesOf(i.quote)
+          ? [{ at: now, text: "Услуги склада: " + money(parcelServiceFeesOf(i.quote)) + " входят в сумму заказа.", code: "parcel-services", params: { fee: parcelServiceFeesOf(i.quote) } }]
           : []),
         ...(promo && i.quote.promoDiscount
           ? [{ at: now, text: "Промокод " + promo.rule.code + ": скидка " + money(i.quote.promoDiscount) + " с комиссии Atlas.", code: "promo", params: { code: promo.rule.code, discount: i.quote.promoDiscount } }]

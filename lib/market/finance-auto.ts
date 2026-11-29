@@ -322,7 +322,8 @@ export function invoiceData(finance: OrderFinance, feeLines: InvoiceLine[], cust
     status: finance.status, statusRu: invoiceStatusRu[finance.status], customer, lines,
     goods: of("item", "adjustment_price", "adjustment_variant", "adjustment_substitution"),
     // A promo code's discount (a negative line) comes off the Atlas service, so the services subtotal is what was charged.
-    services: of("service", "buyout", "conversion", "optional_services", "customs_help", "adjustment_warehouse-service", "promo_discount"),
+    // The guarantee and the parcel services paid with the order are services too (29.11.2026: the guarantee is on by default).
+    services: of("service", "buyout", "conversion", "optional_services", "parcel_services", "insurance", "customs_help", "adjustment_warehouse-service", "promo_discount"),
     delivery: of("merchant_shipping", "international_shipping", "delivery_margin", "international_reserve", "adjustment_source-shipping"),
     total: total ?? Math.max(0, finance.payable + adjustments),
     split: { transit: finance.goods + finance.storeShipping + finance.reserve, atlasIncome: finance.revenue },

@@ -68,7 +68,8 @@ test("both order lines preserve one merchant charge, one carrier minimum and the
   assert.equal(sum("storeShippingHold"), 0);
   assert.equal(sum("merchantShipping"), Math.ceil(7.99 * tariff.fx));
   assert.equal(sum("vat"), Math.round((ready.cart.reduce((sum, line) => sum + line.quote.total, 0) - discount) * 0.12));
-  assert.equal(sum("carrierShipping"), perKgSoumFor(tariff, "standard"));
+  // A new cart travels express (owner, 29.11.2026).
+  assert.equal(sum("carrierShipping"), perKgSoumFor(tariff, "express"));
   assert.equal(sum("customsAdvance"), estimate);
   assert.equal(sum("promoDiscount"), discount);
   assert.equal(sum("balanceUsed"), balance);

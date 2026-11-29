@@ -335,6 +335,8 @@ export type OrderGroupCopy = {
   serviceStatus: Record<WarehouseServiceRequest['status'], string>;
   /** Insurance paid with the order (a value-percent service): no status to wait for. */
   serviceIncluded: string;
+  /** A $5 service paid with the order (29.11.2026): waiting for the warehouse, or declined with the amount back on the balance. */
+  servicePrepaid: string; serviceRefunded: string;
   /** Line without a stored variant. */
   noVariant: string;
   /** The checkout total over the lines not cancelled. */
@@ -420,6 +422,7 @@ export const orderGroupCopy: Record<Locale, OrderGroupCopy> = /*@__PURE__*/withC
     parcelServices: 'Услуги для всей посылки',
     parcelCovers: (ids) => `на всю посылку: ${ids}`,
     serviceIncluded: 'в сумме заказа',
+    servicePrepaid: 'оплачено с заказом, ждёт склада', serviceRefunded: 'склад не смог — сумма вернулась на баланс',
     serviceStatus: { requested: 'запрошено', quoted: 'ждёт вашего решения', approved: 'одобрено, ждёт выполнения', declined: 'отклонено', completed: 'выполнено' },
     noVariant: 'Без варианта',
     total: 'Итого',
@@ -469,6 +472,7 @@ export const orderGroupCopy: Record<Locale, OrderGroupCopy> = /*@__PURE__*/withC
     parcelServices: 'Butun posilka uchun xizmatlar',
     parcelCovers: (ids) => `butun posilka uchun: ${ids}`,
     serviceIncluded: 'buyurtma summasida',
+    servicePrepaid: 'buyurtma bilan to‘langan, ombor kutilmoqda', serviceRefunded: 'ombor bajara olmadi — summa balansga qaytdi',
     serviceStatus: { requested: 'so‘ralgan', quoted: 'qaroringiz kutilmoqda', approved: 'tasdiqlangan, bajarilishi kutilmoqda', declined: 'rad etilgan', completed: 'bajarilgan' },
     noVariant: 'Variantsiz',
     total: 'Jami',
@@ -518,6 +522,7 @@ export const orderGroupCopy: Record<Locale, OrderGroupCopy> = /*@__PURE__*/withC
     parcelServices: 'Services for the whole parcel',
     parcelCovers: (ids) => `whole parcel: ${ids}`,
     serviceIncluded: 'in the order total',
+    servicePrepaid: 'paid with the order, awaiting the warehouse', serviceRefunded: 'not possible — refunded to your balance',
     serviceStatus: { requested: 'requested', quoted: 'awaiting your decision', approved: 'approved, awaiting fulfilment', declined: 'declined', completed: 'done' },
     noVariant: 'No variant',
     total: 'Total',
