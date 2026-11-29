@@ -1,14 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { products, tariff, blank, addToCart, changeQuantity, setCartCustoms, cartSignature, checkoutCart, orderBill, totalOf, balanceOf, canConfirmCustomsDuty, confirmDemoPayment, confirmCustomsDuty, approveCustomsExtra, advanceOrder, orderPayable, withCustomsHelpFor } from '../lib/market/domain.ts';
+import { products, tariff, blank, addToCart, changeQuantity, setCartCustoms, cartSignature, checkoutCart, orderBill, totalOf, balanceOf, canConfirmCustomsDuty, confirmDemoPayment, confirmCustomsDuty, approveCustomsExtra, advanceOrder, orderPayable, withCustomsHelpFor, customsHelpChosen, serviceFeesOf } from '../lib/market/domain.ts';
 import { cartCustomsEstimate } from '../lib/market/allowance.ts';
 import { orderFinance } from '../lib/market/finance.ts';
 import { customsVersion } from '../lib/market/world.ts';
 
 const help = { outsideUsed: false, help: true }, none = { outsideUsed: false, help: false };
+/** An account that asked to pay customs itself (remembered): its carts start without the fee. */
+const selfPay = () => ({ ...blank(), customsPreference: { help: false } });
+
+test('a new cart starts with "Atlas pays customs" on the server; a choice made or remembered otherwise stays (29.11.2026)', () => {
+  const fresh = addToCart(blank(), products[0], products[0].variants[0], 1000);
+  assert.equal(customsHelpChosen(fresh), true);
+  assert.equal(fresh.cart[0].quote.customsHelp, Math.round(fresh.cart[0].quote.merchandise * 0.0498));
+  // Remembered "I pay myself": no fee.
+  assert.equal(addToCart(selfPay(), products[0], products[0].variants[0], 1000).cart[0].quote.customsHelp, undefined);
+  // Chosen in this cart: kept when more is added.
+  const mine = setCartCustoms(fresh, none, 2000, tariff);
+  const more = addToCart(mine, products[1], products[1].variants[0], 3000);
+  assert.equal(customsHelpChosen(more), false);
+  assert.ok(more.cart.every((line) => line.quote.customsHelp === undefined));
+});
 
 test('"Atlas pays customs for me" adds 4.98% of the goods price (no delivery) to the bill at once, and comes off the same way', () => {
-  const cart = addToCart(blank(), products[0], products[0].variants[0], 1000);
+  const cart = addToCart(selfPay(), products[0], products[0].variants[0], 1000);
   const before = cart.cart[0].quote.total;
   const chosen = setCartCustoms(cart, help, 2000, tariff);
   const line = chosen.cart[0].quote;
@@ -59,8 +74,9 @@ test('"remember for next orders" carries the choice into the next cart; unticked
 });
 
 test('a cart whose lines do not match the customs choice is repriced before checkout', () => {
+  // The lines carry the fee of the default choice; a cart that says "I pay myself" without repricing them is stale.
   const cart = addToCart(blank(), products[0], products[0].variants[0], 1000);
-  const stale = { ...cart, cartCustoms: help };
+  const stale = { ...cart, cartCustoms: none };
   assert.throws(() => checkoutCart(stale, 'k2', cartSignature(stale.cart), false, 2000, customsVersion), /Корзина пересчитана/);
 });
 
@@ -84,7 +100,8 @@ test('the estimated duty is prepaid in the order amount, exactly as the confirma
   assert.equal(order.quote.customsHelp, cart.cart[0].quote.customsHelp, 'with duty to pay, the fee stays');
   assert.ok(order.history.some((entry) => entry.text.includes('оплату таможни через Atlas')));
   const books = orderFinance(order, 'c');
-  assert.equal(books.services, order.quote.customsHelp, 'the duty is transit, not Atlas income');
+  // The guarantee (on by default since 29.11.2026) is Atlas income too; the duty is not.
+  assert.equal(books.services, order.quote.customsHelp + serviceFeesOf(order.quote), 'the duty is transit, not Atlas income');
   assert.equal(books.revenue, books.commission + books.delivery + books.fxGain + books.services);
 });
 

@@ -1395,7 +1395,9 @@ html:root main.site-main:not([data-view="admin"]):not([data-view="operations"]):
 .lo-page .variant-step > div.vp-head > span { min-width: 0; overflow: hidden; color: var(--home-ink); font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .lo-page .variant-step > div.vp-head > span.vp-hint { color: var(--home-muted); font-weight: 400; }
 
-.lo-page .variant-options.vp-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px; }
+/* Every chip shows its whole label (owner, 29.11.2026: "US 6.5" read "US …"): the columns are as wide as the longest label
+   of the group (`--vp-chip-ch`, its length in characters, set by the picker), never under 52px and never over the row. */
+.lo-page .variant-options.vp-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(52px, calc(var(--vp-chip-ch, 0) * 1.15ch + 24px))), 1fr)); gap: 8px; font-size: 14px; font-weight: 700; }
 .lo-page .variant-options.vp-chips::after { content: none; }
 .lo-page .variant-options.vp-chips.vp-wide { display: flex; flex-wrap: wrap; }
 .lo-page .variant-options.vp-chips button,
@@ -1408,6 +1410,9 @@ html:root main.site-main:not([data-view="admin"]):not([data-view="operations"]):
 .lo-page .variant-options.vp-chips.vp-wide button { flex: 0 0 auto; min-width: 52px; max-width: 100%; padding: 0 14px; }
 .lo-page .variant-options.vp-chips button > span,
 .lo-page .variant-options.vp-seg button > span { min-width: 0; max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; text-decoration: inherit; }
+/* A size never hides behind an ellipsis: the column fits it (above), and a label longer than the row wraps instead. */
+.lo-page .variant-options.vp-chips button > span { overflow: visible; text-overflow: clip; }
+.lo-page .variant-options.vp-chips button { height: auto; padding-block: 6px; white-space: normal; line-height: 1.2; text-align: center; }
 .lo-page .lo-config-details { display: grid; gap: 4px; width: 100%; margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .lo-page .lo-config-details > div { display: grid; grid-template-columns: minmax(76px, max-content) minmax(0, 1fr); gap: 8px; }
 .lo-page .lo-config-details dt { color: var(--home-muted); }

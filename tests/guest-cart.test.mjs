@@ -9,7 +9,7 @@ import {
 } from '../lib/market/guest-cart.ts';
 import { ActionError, prepareAction } from '../lib/market/actions-server.ts';
 import { actionSchema } from '../lib/market/actions.ts';
-import { addToCart, blank, cartSignature, products, tariff } from '../lib/market/domain.ts';
+import { addToCart, blank, cartSignature, products, tariff, withoutCustomsHelp } from '../lib/market/domain.ts';
 import { viewAccess } from '../lib/market/access.ts';
 import { defaultPolicy } from '../lib/market/policy.ts';
 import { recentCheckMs } from '../lib/market/cart-check.ts';
@@ -66,12 +66,14 @@ test('adding: the same option adds up, a new one is a new line, at most 20 lines
   assert.equal(removeGuestLines(cart, [key], now).lines.length, maxGuestLines - 1);
 });
 
-test('the estimate is the account cart\'s pricing (one parcel per store, standard speed)', () => {
+test('the estimate is the account cart\'s pricing (one parcel per store, express, the guarantee on)', () => {
   const cart = addGuestLines(emptyGuestCart(now), [{ product: product('a', 40), variant: 'Black · 9', quantity: 1 }, { product: product('b', 20), variant: 'Black · 9', quantity: 2 }], now).cart;
   const estimate = estimateGuestCart(cart, tariff, now);
   const account = addToCart(addToCart(blank(), product('a', 40), 'Black · 9', now, tariff), product('b', 20), 'Black · 9', now, tariff, 2);
-  assert.deepEqual(estimate.map((line) => line.quote.total), account.cart.map((line) => line.quote.total));
-  assert.ok(estimate.every((line) => line.deliverySpeed === 'standard'));
+  // The account cart starts with "Atlas pays customs"; with no duty the bill shows it without the fee, as the estimate does.
+  assert.deepEqual(estimate.map((line) => line.quote.total), withoutCustomsHelp(account.cart).map((line) => line.quote.total));
+  assert.ok(estimate.every((line) => line.deliverySpeed === 'express'));
+  assert.ok(estimate.every((line) => line.quote.serviceFees?.[0]?.id === 'shipping-insurance'));
 });
 
 test('storage: blocked or throwing storage is not an error; an empty cart removes the entry', () => {

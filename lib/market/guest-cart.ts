@@ -1,4 +1,4 @@
-import { productSchema, repriceCart, defaultDeliverySpeed, deliverySpeeds, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
+import { productSchema, repriceCart, defaultCartServiceIds, defaultDeliverySpeed, deliverySpeeds, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
 import type { Action } from './actions.ts';
 
 /**
@@ -113,8 +113,10 @@ export const pendingGuestLines = (cart: GuestCart) => cart.lines.filter((line) =
  */
 export function estimateGuestCart(cart: GuestCart, pricing: Pricing, now = Date.now()): CartItem[] {
   const speed = cart.speed ?? defaultDeliverySpeed;
+  // With the guarantee on, as the account cart starts every parcel (29.11.2026).
+  const services = defaultCartServiceIds(pricing);
   const items = pendingGuestLines(cart).map((line): CartItem => ({
-    id: line.key, product: line.product, variant: line.variant, quantity: line.quantity, requestedServiceIds: [], deliverySpeed: speed,
+    id: line.key, product: line.product, variant: line.variant, quantity: line.quantity, requestedServiceIds: services, deliverySpeed: speed,
     // repriceCart writes every quote; this one only has to be well formed.
     quote: { id: line.key, createdAt: now, expiresAt: now, merchandise: 0, service: 0, shipping: 0, reserve: 0, total: 0, weight: 1, tariffVersion: pricing.version },
     ...(line.note ? { note: line.note } : {}),

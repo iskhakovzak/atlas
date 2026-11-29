@@ -197,7 +197,7 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
 /** Approximate photo width across the catalog's results and filter layouts. */
 const cardSizes = '(min-width: 1560px) 25vw, (min-width: 1240px) 24vw, (min-width: 761px) 33vw, 50vw';
 
-/** The item's costs at the quoted speed: the catalog prices at standard; an express cart re-prices the same lines. */
+/** The item's costs at the quoted speed: the catalog prices at the default (express); a cart at the other speed re-prices the same lines. */
 function costsAt(item: CatalogItem, speed: DeliverySpeed, pricing = tariff): Costs | null {
   if (!item.costs) return null;
   if (speed === catalogDeliverySpeed || item.usd === undefined) return item.costs;

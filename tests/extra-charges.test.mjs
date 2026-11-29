@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToCart, advanceOrder, blank, cancelRefundAmount, cartSignature, checkoutCart, confirmDemoPayment, orderNeedsOperatorAttention, orderPayable, parseState, products } from '../lib/market/domain.ts';
+import { addToCart, advanceOrder, blank, cancelRefundAmount, cartSignature, checkoutCart, confirmDemoPayment, orderNeedsOperatorAttention, orderPayable, parseState, products, setCartServices } from '../lib/market/domain.ts';
 import { actionSchema, applyAction } from '../lib/market/actions.ts';
 import { canPerformAction } from '../lib/market/access.ts';
 import { orderAttention } from '../lib/market/notice-panel.ts';
@@ -11,8 +11,10 @@ import { renderHistory, renderNotification } from '../lib/market/history-copy.ts
 import { customsVersion } from '../lib/market/world.ts';
 import { formatSum } from '../lib/market/format.ts';
 
+// Without the guarantee (on by default since 29.11.2026): its share of an extra invoice is tested in claims.test.mjs.
 const placed = () => {
-  const state = addToCart(blank(), products[0], products[0].variants[0], 1000);
+  const added = addToCart(blank(), products[0], products[0].variants[0], 1000);
+  const state = setCartServices(added, added.cart[0].id, []);
   return checkoutCart(state, 'extra-test', cartSignature(state.cart), false, 1001, customsVersion);
 };
 const paid = () => { const state = placed(); return confirmDemoPayment(state, state.orders[0].id, 1002); };

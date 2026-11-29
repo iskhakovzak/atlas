@@ -231,15 +231,8 @@ export function CartView() {
   const total = totalOf(billed);
   const payable = orderBill(total, cartDuty).total;
   const lineTotal = (item: CartItem, lines = billed) => lines.find(line => line.id === item.id)?.quote.total ?? item.quote.total;
-  // Owner, 7.10.2026: with duty to pay and nothing chosen yet, "Atlas pays customs" is the starting choice. Sent once;
-  // the fee then shows on the card and in the bill, and "I will pay myself" is one tap away.
-  const customsDefaulted = useRef(false);
-  const customsDefault = !state.cartCustoms && state.customsPreference === undefined && lines.length > 0 && customsDutyAmount(customs, pricing) > 0;
-  useEffect(() => {
-    if (!customsDefault || customsDefaulted.current || customsBusy) return;
-    customsDefaulted.current = true;
-    void act({ type: "cart-customs", value: { outsideUsed: false, help: true } });
-  }, [customsDefault, customsBusy, act]);
+  // "Atlas pays customs" is the starting choice on the server (customsHelpChosen, owner 29.11.2026): the fee is already
+  // in the lines and the bill, and "I will pay myself" is one tap away. Nothing is sent from here to set it.
   // "Atlas pays customs for me": the same per-line rounding as the server; once chosen, the fee is in the bill.
   const customsHelpAmount = customsChoices.help
     ? lines.reduce((sum, item) => sum + (item.quote.customsHelp ?? 0), 0)
@@ -499,7 +492,7 @@ export function CartView() {
 
   /**
    * The Atlas safe-arrival guarantee (a value-percent service) as its own row of the parcel, not folded with the warehouse
-   * wishes (14.10.2026): it is the one paid choice with a known price. Never ticked in advance; the amount this parcel would
+   * wishes (14.10.2026). Ticked for every new parcel since 29.11.2026 (owner), the customer can untick it; the amount this parcel would
    * pay stands beside it before the tick, and the last line says what a loss is compensated without it (claimLimit). The
    * server prices it again (cart-services).
    */
@@ -530,8 +523,8 @@ export function CartView() {
 
   /**
    * Warehouse services of one store parcel (owner, 7.10.2026): chosen once for the parcel, counted per parcel (a
-   * contents photo), per piece (checking each item) or as typed (extra photos). They are wishes outside the order total,
-   * folded under "Parcel services"; the guarantee has its own row above them (renderGuarantee).
+   * contents photo), per piece (checking each item) or as typed (extra photos). A priced one ($5 since 29.11.2026) is in
+   * the order total as the server counts it (fixedServiceFees), folded under "Parcel services"; the guarantee has its own row above them.
    */
   function renderParcelServices(parcelKey: string, items: CartItem[]) {
     const services = checkoutServices.filter(service => service.pricingMode !== "value-percent");
@@ -541,12 +534,12 @@ export function CartView() {
     const chosenHere = services.filter(service => chosen.includes(service.id)).length;
     return <details className="basket-services basket-parcel-services">
       <summary><span>{s.parcelServices}<small>{c.services.optional}</small></span>{chosenHere > 0 && <b>{chosenHere}</b>}</summary>
-      <p>{s.parcelServicesHint} {c.services.hint}</p>
+      <p>{s.parcelServicesHint} {c.services.hint}{services.some(service => service.pricingMode === "operator-quote") ? ` ${c.services.quoteHint}` : ""}</p>
       <div className="basket-service-list">{services.map((service) => {
         const checked = chosen.includes(service.id) || service.required;
         const counted = !["package", "item"].includes(service.unit);
         const count = parcelServiceUnits(service, items.map(line => ({ quantity: line.quantity, requestedServiceUnits: counted ? { [service.id]: units[service.id] ?? 1 } : undefined })));
-        const unitFee = serviceFeeForCountry(service, lead.product.country);
+        const unitFee = serviceFeeForCountry(service, lead.product.country, pricing.fx);
         const unitLabel = service.unit === "package" ? s.unitPackage : service.unit === "item" ? s.unitItem(count) : service.unit === "photo" ? s.unitPhoto(count) : `× ${count}`;
         const saving = savingId === service.id;
         const unitName = c.services.units[service.unit];

@@ -7,7 +7,7 @@ import { applyAction, type Action } from './actions.ts';
 import { checkCartSources } from './cart-check.ts';
 import { canonicalCatalogUrl, type CatalogDocument } from './catalog-editor.ts';
 import { communityCatalogProducts } from './community-deals.ts';
-import { cartSignature, checkoutLines, customsHelpChosen, inCheckout, serviceFeesOf, valueServiceFees, products as serverProducts, renewCart, unknownStoreShippingUsd, type Pricing, type Product, type State } from './domain.ts';
+import { cartSignature, checkoutLines, customsHelpChosen, inCheckout, serviceFeesCurrent, products as serverProducts, renewCart, unknownStoreShippingUsd, type Pricing, type Product, type State } from './domain.ts';
 import type { Policy } from './policy.ts';
 import type { PromoRule } from './promo.ts';
 import type { SourcePriceChange } from '../importer/verify.ts';
@@ -216,9 +216,8 @@ export async function prepareAction(state: State, action: Action, deps: PrepareD
     const lines = checkoutLines(state.cart);
     // A line priced before the tariff changed, or without (with) the customs fee the customer (no longer) chose.
     // Insurance (a percent of the parcel) priced under other terms than the catalog's now is shown again too.
-    const fees = valueServiceFees(lines, currentPricing);
-    const tariffChanged = lines.some(item => item.quote.tariffVersion !== currentPricing.version || (item.quote.customsHelp !== undefined) !== customsHelpChosen(state)
-      || serviceFeesOf(item.quote) !== serviceFeesOf({ serviceFees: fees.get(item.id) }));
+    // So are the fixed-price parcel services (29.11.2026).
+    const tariffChanged = !serviceFeesCurrent(lines, currentPricing) || lines.some(item => item.quote.tariffVersion !== currentPricing.version || (item.quote.customsHelp !== undefined) !== customsHelpChosen(state));
     // The raised reserve is outside the total, but the customer sees the new hold before the order is placed.
     const holdChanged = raised && renewCart(state, now, currentPricing).cart.some((item, index) => (item.quote.storeShippingHold ?? 0) !== (state.cart[index].quote.storeShippingHold ?? 0) || item.quote.total !== state.cart[index].quote.total);
     const unreachableOnly = checked.blocked.length > 0 && checked.blocked.every(id => state.cart.find(item => item.id === id)?.sourceIssue?.kind === 'unreachable');

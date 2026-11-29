@@ -24,7 +24,8 @@ const nike = {...products[0], id: 'nike-pegasus', name: 'Pegasus', sourceUrl: 'h
 
 function ordered(insured) {
   let s = addToCart(blank(), nike, nike.variants[0], 1000);
-  if (insured) s = setCartServices(s, s.cart[0].id, ['shipping-insurance']);
+  // The guarantee is ticked for a new parcel (owner, 29.11.2026); an uninsured order is one the customer took it off.
+  s = setCartServices(s, s.cart[0].id, insured ? ['shipping-insurance'] : []);
   return checkoutCart(s, 'k', cartSignature(s.cart), false, 1500, customsVersion);
 }
 /** The order paid and moved to a status, delivered at `deliveredAt` when status 5. */

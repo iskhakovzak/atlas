@@ -310,8 +310,9 @@ test('category changes clear incompatible size selections through either filter 
 
 test('the catalog delivery speed is used by the displayed total and price filters', () => {
   const [product] = products;
-  const [standard] = catalogItems([product], tariff);
-  const [express] = catalogItems([product], tariff, [product], 'express');
+  // The catalog prices at express by default (owner, 29.11.2026); a standard cart re-prices at standard.
+  const [express] = catalogItems([product], tariff);
+  const [standard] = catalogItems([product], tariff, [product], 'standard');
   assert.ok(express.costs.total > standard.costs.total);
   const query = { ...emptyCatalogQuery, priceMax: standard.costs.total };
   assert.equal(applyCatalogQuery([standard], query, context).length, 1);

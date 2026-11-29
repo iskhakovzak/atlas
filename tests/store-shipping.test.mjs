@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyAction } from '../lib/market/actions.ts';
-import { addToCart, blank, changeQuantity, checkoutCart, cartSignature, confirmStoreShipping, holdOf, orderBill, pricingSchema, products, storeOrderShipping, storeOrderShippingUsd, tariff, totalOf, upgradePricing } from '../lib/market/domain.ts';
+import { addToCart, blank, changeQuantity, checkoutCart, cartSignature, confirmStoreShipping, holdOf, orderBill, pricingSchema, products, storeOrderShipping, storeOrderShippingUsd, tariff, totalOf, upgradePricing, withoutCustomsHelp } from '../lib/market/domain.ts';
 import { customsVersion } from '../lib/market/world.ts';
 import { dealQuote } from '../lib/market/deals.ts';
 
@@ -86,7 +86,8 @@ test('revision 8 updates older tariff rows and keeps subsequent operator setting
 test('checkout collects the flat delivery with the bill and applies VAT once to the invoice', () => {
   let state = addToCart(blank(), item('cap', 15), 'One', 1);
   state = addToCart(state, item('belt', 35), 'One', 1);
-  const net = totalOf(state.cart);
+  // No duty on $50: the "Atlas pays customs" fee chosen by default comes off at checkout (withCustomsHelpFor).
+  const net = totalOf(withoutCustomsHelp(state.cart));
   const orders = place(state).orders;
   assert.equal(orderBill(800_990).total, 897_109);
   assert.equal(orders.reduce((sum, order) => sum + order.quote.vat, 0), Math.round(net * 0.12));

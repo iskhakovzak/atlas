@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addToCart, blank, cartDeliverySpeed, products, setCartDeliverySpeed, tariff } from '../lib/market/domain.ts';
+import { addToCart, blank, cartDeliverySpeed, products, setCartDeliverySpeed, setCartServices, tariff } from '../lib/market/domain.ts';
 import { daysRangeFor, deliverySpeedCopy, deliverySpeedOptions, rateTextFor, regionForCountry, fasterText, totalsBySpeed } from '../lib/market/delivery-speed.ts';
 import { calcCopy } from '../lib/market/calc-copy.ts';
 
@@ -52,7 +52,9 @@ test('options read "Express · 5–9 business days · $15.98/kg" and "Standard �
 });
 
 test('standard is cheaper by the per-kg difference on the billable weight', () => {
-  const state = addToCart(blank(), products[0], products[0].variants[0], Date.now(), tariff, 1);
+  // Without the guarantee (3.9% of goods and delivery), the difference is the delivery alone.
+  const added = addToCart(blank(), products[0], products[0].variants[0], Date.now(), tariff, 1);
+  const state = setCartServices(added, added.cart[0].id, [], tariff);
   const totals = totalsBySpeed(state.cart, tariff, Date.now());
   assert.ok(totals.express > totals.standard);
   const weight = state.cart[0].quote.weight;

@@ -37,7 +37,8 @@ export function quoteFxGain(quote: Pick<Quote, "fxMarkup" | "merchandise">): num
 
 export function buildCheckoutSnapshot(quote: Quote, balanceUsed: number): CheckoutSnapshot {
   const fxGain = quoteFxGain(quote);
-  const includedServiceFees = (quote.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0);
+  const includedServiceFees = (quote.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0)
+    + (quote.parcelServiceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0);
   return {
     version: 1,
     quoteId: quote.id,

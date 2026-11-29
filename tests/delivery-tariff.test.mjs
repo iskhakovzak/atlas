@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cartDeliverySpeed, deliveryPerKgUsd, deliveryPerKgUsdFor, effectiveFx, normalizePricing, perKgSoumFor, price, pricingSchema, quote, setCartDeliverySpeed, standardDeliveryPerKgUsd, tariff, upgradePricing, blank, addToCart, products } from '../lib/market/domain.ts';
+import { cartDeliverySpeed, deliveryPerKgUsd, deliveryPerKgUsdFor, effectiveFx, normalizePricing, perKgSoumFor, price, pricingSchema, quote, setCartDeliverySpeed, standardDeliveryPerKgUsd, tariff, upgradePricing, blank, addToCart, products, renewCart } from '../lib/market/domain.ts';
 import { fxRefreshDue, parseBankSellRate, parseCbuRate, withCbuRate } from '../lib/market/fx.ts';
 
 test('the default tariff charges express $15.98 per kg and standard $13.98 per kg, at the tariff rate', () => {
@@ -25,20 +25,23 @@ test('the default tariff charges express $15.98 per kg and standard $13.98 per k
 test('the customer switches the whole cart between express and standard delivery', () => {
   const fx = { ...tariff, fx: 12000, perKg: Math.round(15.98 * 12000) };
   let state = addToCart(blank(), products[0], products[0].variants[0], 1000, fx);
-  // A new cart starts at the cheapest delivery (owner, 30 October 2026); a line saved without the field is standard too,
-  // so express is never picked for the customer (owner, 3 November 2026).
-  assert.equal(cartDeliverySpeed(state.cart), 'standard');
-  assert.equal(cartDeliverySpeed([]), 'standard');
-  assert.equal(cartDeliverySpeed([{ ...state.cart[0], deliverySpeed: undefined }]), 'standard');
-  state = setCartDeliverySpeed(state, 'express', 1000, fx);
-  const express = state.cart[0].quote;
+  // A new cart starts at express (owner, 29.11.2026, reversing 30.10/3.11 when it started at standard).
   assert.equal(cartDeliverySpeed(state.cart), 'express');
+  assert.equal(state.cart[0].deliverySpeed, 'express');
+  assert.equal(cartDeliverySpeed([]), 'express');
+  assert.equal(cartDeliverySpeed([{ ...state.cart[0], deliverySpeed: undefined }]), 'express');
+  const express = state.cart[0].quote;
+  assert.equal(express.deliverySpeed, 'express');
   state = setCartDeliverySpeed(state, 'standard', 1000, fx);
   const standard = state.cart[0].quote;
   assert.equal(cartDeliverySpeed(state.cart), 'standard');
+  // The customer's standard stays: renewing the cart does not put it back to express.
+  assert.equal(cartDeliverySpeed(renewCart(state, 2000, fx).cart), 'standard');
   assert.ok(standard.shipping < express.shipping, 'standard delivery costs less');
   assert.equal(standard.merchandise, express.merchandise, 'only the delivery changes');
-  assert.equal(standard.total - express.total, (standard.shipping - express.shipping) + (standard.reserve - express.reserve));
+  // The guarantee, on by default, is 3.9% of goods and delivery: it follows the delivery too.
+  const fees = (q) => (q.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0);
+  assert.equal(standard.total - express.total, (standard.shipping - express.shipping) + (standard.reserve - express.reserve) + (fees(standard) - fees(express)));
   assert.throws(() => setCartDeliverySpeed(state, 'rocket', 1000, fx));
   assert.throws(() => setCartDeliverySpeed(blank(), 'standard', 1000, fx));
   // A line added later joins the cart at its speed.
@@ -63,30 +66,30 @@ test('a tariff saved before the owner decisions gets $15.98/$13.98 per kg, exact
   const legacy = pricingSchema.parse({ ...tariff, perKgUsd: undefined, standardPerKgUsd: undefined, perKg: 90000, fx: 12600, margin: 0.12, fxSource: undefined, revision: undefined, version: 'managed-1' });
   assert.equal(legacy.fxSource, 'manual');
   const upgraded = upgradePricing(legacy);
-  assert.deepEqual([upgraded.perKgUsd, upgraded.standardPerKgUsd, upgraded.margin, upgraded.fxSource, upgraded.fxMarkup, upgraded.revision], [15.98, 13.98, 0.0998, 'cbu', 1.025, 8]);
+  assert.deepEqual([upgraded.perKgUsd, upgraded.standardPerKgUsd, upgraded.margin, upgraded.fxSource, upgraded.fxMarkup, upgraded.revision], [15.98, 13.98, 0.0998, 'cbu', 1.025, 9]);
   // Until the server reads the bank's rate, the stored rate stands.
   assert.equal(upgraded.fx, 12600);
   assert.equal(upgraded.perKg, Math.round(15.98 * 12600));
-  assert.equal(upgraded.version, 'managed-1+r8');
+  assert.equal(upgraded.version, 'managed-1+r9');
   // Revisions 3–5: no international reserve, customs through Atlas at 4.98%, and a saved 1% conversion or
   // buyout no longer turns the fee into 10.98%; per-country rates give way to $15.98 everywhere.
   const second = upgradePricing(pricingSchema.parse({ ...tariff, revision: 3, margin: 0.1, conversionFee: 0.01, buyoutFee: 0.01, deliveryMargin: 0.1, reserve: 0.2, customsHelpFee: 0.03, countryOverrides: { Китай: { perKgUsd: 14, reserve: 0.3 }, США: { perKgUsd: 16, optionalServices: 5000 } }, version: 'managed-3' }));
-  assert.deepEqual([second.reserve, second.customsHelpFee, second.margin, second.buyoutFee, second.conversionFee, second.deliveryMargin, second.perKgUsd, second.standardPerKgUsd, second.version], [0, 0.0498, 0.0998, 0, 0, 0, 15.98, 13.98, 'managed-3+r8']);
+  assert.deepEqual([second.reserve, second.customsHelpFee, second.margin, second.buyoutFee, second.conversionFee, second.deliveryMargin, second.perKgUsd, second.standardPerKgUsd, second.version], [0, 0.0498, 0.0998, 0, 0, 0, 15.98, 13.98, 'managed-3+r9']);
   assert.deepEqual(second.countryOverrides, { США: { optionalServices: 5000 } });
   assert.equal(deliveryPerKgUsdFor(second, 'Китай'), 15.98);
   // Revision 2 with a 1% conversion fee showed "10,98%" on the home page: the commission folds into the 9.98% fee.
   const tenNinetyEight = upgradePricing(pricingSchema.parse({ ...tariff, perKgUsd: 15, standardPerKgUsd: undefined, fx: 12600, margin: 0.0998, conversionFee: 0.01, revision: 2, version: 'managed-2' }));
-  assert.deepEqual([tenNinetyEight.margin, tenNinetyEight.buyoutFee, tenNinetyEight.conversionFee, tenNinetyEight.perKgUsd, tenNinetyEight.standardPerKgUsd, tenNinetyEight.revision, tenNinetyEight.version], [0.0998, 0, 0, 15.98, 13.98, 8, 'managed-2+r8']);
+  assert.deepEqual([tenNinetyEight.margin, tenNinetyEight.buyoutFee, tenNinetyEight.conversionFee, tenNinetyEight.perKgUsd, tenNinetyEight.standardPerKgUsd, tenNinetyEight.revision, tenNinetyEight.version], [0.0998, 0, 0, 15.98, 13.98, 9, 'managed-2+r9']);
   // Revision 4 ($14.98 everywhere) becomes $15.98 express with $13.98 standard; a rate the owner set by hand at that revision stays.
   const fourteen = upgradePricing(pricingSchema.parse({ ...tariff, perKgUsd: 14.98, standardPerKgUsd: undefined, fx: 12600, fxSource: 'manual', revision: 4, version: 'managed-4' }));
-  assert.deepEqual([fourteen.perKgUsd, fourteen.standardPerKgUsd, fourteen.perKg, fourteen.revision, fourteen.version], [15.98, 13.98, Math.round(15.98 * 12600), 8, 'managed-4+r8']);
+  assert.deepEqual([fourteen.perKgUsd, fourteen.standardPerKgUsd, fourteen.perKg, fourteen.revision, fourteen.version], [15.98, 13.98, Math.round(15.98 * 12600), 9, 'managed-4+r9']);
   const custom = upgradePricing(pricingSchema.parse({ ...tariff, perKgUsd: 13, standardPerKgUsd: 11, fx: 12600, fxSource: 'manual', revision: 4, version: 'managed-4' }));
-  assert.deepEqual([custom.perKgUsd, custom.standardPerKgUsd, custom.perKg, custom.revision], [13, 11, 13 * 12600, 8]);
+  assert.deepEqual([custom.perKgUsd, custom.standardPerKgUsd, custom.perKg, custom.revision], [13, 11, 13 * 12600, 9]);
   const saved = upgradePricing(pricingSchema.parse({ ...tariff, perKgUsd: 13, fx: 12600, fxSource: 'manual', margin: 0.1, version: 'managed-5' }));
   assert.deepEqual([saved.perKg, saved.margin, saved.version], [13 * 12600, 0.1, 'managed-5'], 'a tariff saved after them keeps its own values');
   // Revisions 6–7: a tariff saved at revision 5 keeps the owner's values and only gets the 2.5% conversion markup.
   const five = upgradePricing(pricingSchema.parse({ ...tariff, perKgUsd: 13, fx: 12600, fxSource: 'cbu', fxCbuRate: 12000, fxMarkup: 1.012, margin: 0.1, customsHelpFee: 0.03, revision: 5, version: 'managed-5' }));
-  assert.deepEqual([five.perKgUsd, five.margin, five.customsHelpFee, five.fxMarkup, five.fx, five.revision, five.version], [13, 0.1, 0.03, 1.025, Math.round(12000 * 1.025), 8, 'managed-5+r8']);
+  assert.deepEqual([five.perKgUsd, five.margin, five.customsHelpFee, five.fxMarkup, five.fx, five.revision, five.version], [13, 0.1, 0.03, 1.025, Math.round(12000 * 1.025), 9, 'managed-5+r9']);
   assert.ok(upgradePricing({ ...legacy, version: 'v'.repeat(80) }).version.length <= 80);
 });
 
