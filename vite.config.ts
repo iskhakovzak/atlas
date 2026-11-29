@@ -1,9 +1,9 @@
 import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
-import hostingConfig from "./.openai/hosting.json";
+import hostingConfig from "./.openai/hosting.json" with { type: "json" };
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
-import { sites } from "./build/sites-vite-plugin";
-import { apiTiming } from "./build/api-timing-plugin";
+import { sites } from "./build/sites-vite-plugin.ts";
+import { apiTiming } from "./build/api-timing-plugin.ts";
 import { fileURLToPath } from "node:url";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =

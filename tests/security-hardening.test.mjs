@@ -20,13 +20,19 @@ test('new order numbers carry 48 random bits', () => {
 
 test('every response enforces the CSP and refuses to be framed', async () => {
   const rules = await nextConfig.headers();
-  assert.ok(rules.length >= 2);
-  assert.deepEqual(rules.map((rule) => rule.source), ['/', '/:path*'], 'vinext /:path* misses the bare /');
-  for (const rule of rules) {
+  const security = rules.filter((rule) => rule.source === '/' || rule.source === '/:path*');
+  assert.equal(security.length, 2);
+  for (const rule of security) {
     const headers = new Map(rule.headers.map(({ key, value }) => [key, value]));
     assert.equal(headers.get('X-Frame-Options'), 'DENY', rule.source);
     assert.equal(headers.get('Content-Security-Policy'), contentSecurityPolicy, rule.source);
     assert.equal(headers.has('Content-Security-Policy-Report-Only'), false, rule.source);
+  }
+  // The other rules only give public/ files back their hour of browser caching (vinext 1.4, 3 November 2026);
+  // "/:path*" above still covers those paths, and the service worker keeps the revalidating default.
+  for (const rule of rules.filter((rule) => !security.includes(rule))) {
+    assert.deepEqual(rule.headers, [{ key: 'Cache-Control', value: 'public, max-age=3600' }], rule.source);
+    assert.notEqual(rule.source, '/push-sw.js');
   }
 });
 
