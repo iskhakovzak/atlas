@@ -27,15 +27,35 @@ The fresh catalog has `bundledSyncDisabled=true`, so reading it does not restore
 
 Funded Lime deployments were observed to replace the Caddy container and source Caddyfile. `atlas-edge.service` watches for a new running container ID every three seconds, appends `/opt/atlas/edge/atlas.Caddyfile` to that container's existing configuration, validates it before installation and reloads without restarting the other project. It does not edit Funded Lime's source. An unknown pre-existing Atlas route makes it refuse to overwrite the configuration. Final ownership of a shared durable Caddy configuration should be agreed with the other project's maintainer; brief shared-edge restarts still affect both sites.
 
-## Future deployment
+## Deployment from GitHub main
 
-Use a clean Git checkout, never copy local runtime folders or secrets. Build with `deploy/vps/Dockerfile` (or its server copy `Dockerfile.vps`), then update the image in `/opt/atlas/compose.yml` and run `docker compose -p atlas -f /opt/atlas/compose.yml up -d`. Preserve both persistent mounts and the external edge network. Do not publish future Atlas changes to Sites.
+`atlas-main-deploy.timer` checks `refs/heads/main` of `iskhakovzak/atlas` three minutes after the previous check completes. The VPS reads GitHub over HTTPS, builds a clean `git archive` of the exact commit and gives the Docker image that commit's revision label. The installed service and smoke test come from the files in this directory. A change to those files takes effect after reinstalling the service files from the reviewed commit.
 
-Keep the image workdir `/srv/atlas`. In the observed Linux build, `/app` caused the home page and `/app` route to silently resolve to the same generated page chunk. `scripts/check-vps-build.mjs` rejects that collision; the deployed image passed it and its actual homepage was checked. Re-check all assets, sign-in redirects, unauthenticated API refusal and a real product import before declaring a release complete. Schema migrations run once on startup; do not modify applied migration files.
+The release must include the catalog changes from PR #138. The VPS builds and checks the production bundle, runs lint, TypeScript and the test suite in a container without network access, then starts a canary on a random loopback port with temporary SQLite and no production mounts. The read-only smoke checks the homepage, guest authentication refusal, catalog API and server-rendered catalog, including sort restored from the URL, filter controls, loaded styles and the deal badge when a visible card qualifies. The same HTTP checks run on loopback and public HTTPS after promotion. Candidate validation reserves a 4 GiB container limit and requires 5 GiB of host memory available before starting.
 
-Since 3 November 2026 the VPS build (`ATLAS_DEPLOY_TARGET=vps npm run build`) writes brotli q11 and gzip 9 copies beside every hashed JS/CSS file (`scripts/precompress-static.mjs`); `vinext start` serves them with `Content-Encoding` and `Vary: Accept-Encoding`, and Caddy leaves already-encoded responses alone, so the Caddyfile needs no change. `scripts/check-vps-build.mjs` fails the image when the `.br` files are missing.
+The service shares `/opt/atlas/.compose-update.lock` with manual releases. It checks that GitHub still points at the built SHA and that Compose and the active container are the versions it read before the build. Only the Atlas `web` service is recreated. State, integration configuration and the edge network use the existing mounts and connections. A failed production check restores the previous image. The journal records the full SHA and outcome. A failed SHA is eligible for another automatic attempt after 30 minutes. A new main commit can proceed on the next tick.
 
-For rollback, use a previously verified VPS image with the existing data/config mounts. Do not restore the old Sites DNS target as a data rollback: its demo data and secrets were intentionally removed.
+Applied SQL files must stay byte-identical. For new SQL files the deployer runs the existing backup service before promotion. Keep new migrations compatible with the previous image for rollback.
+
+### Install and operate
+
+From a verified checkout of GitHub main on the VPS:
+
+~~~sh
+install -d -m 0755 /usr/local/lib/atlas-main-deploy
+install -m 0755 deploy/vps/deploy-main.sh /usr/local/lib/atlas-main-deploy/
+install -m 0644 deploy/vps/smoke-deployment.py /usr/local/lib/atlas-main-deploy/
+install -m 0644 deploy/vps/atlas-main-deploy.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now atlas-main-deploy.timer
+systemctl start atlas-main-deploy.service
+~~~
+
+Use `systemctl list-timers atlas-main-deploy.timer --all` to inspect the schedule and `journalctl -u atlas-main-deploy.service -n 100 --no-pager` for the outcome. To retry the current SHA before the cooldown expires, run `/usr/local/lib/atlas-main-deploy/deploy-main.sh --retry` as root. A successful deployment of the same SHA is a no-op on subsequent checks.
+
+Pause the timer with `systemctl disable --now atlas-main-deploy.timer` before a manual rollback. The previous working Compose file is in `/var/lib/atlas-main-deploy/previous-compose.yml` and its image is held as `atlas-rollback:previous`. With the same Compose update lock held, read the image from the saved Compose file, retag the rollback image with that name if necessary, restore the saved Compose file and recreate only `web`. Verify public HTTPS before re-enabling the timer. Resume automatic deployment after the corrective commit is in main.
+
+The image workdir must remain `/srv/atlas`. The Linux build checks that the homepage and `/app` resolve to distinct chunks and that hashed JS/CSS have precompressed assets. Atlas is hosted on the VPS. The prior Sites service remains separate.
 
 ## Scheduled catalog stock
 
