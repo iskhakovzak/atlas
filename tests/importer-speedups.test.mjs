@@ -174,8 +174,11 @@ test('a short store link is expanded through at most 3 redirects to a supported 
   assert.equal(await expandShortLink(original, async () => { loops++; return new Response(null, { status: 302, headers: { location: 'https://a.co/d/' + loops } }); }), original);
   assert.equal(loops, 3);
   // A slow shortener is given about 3 s, not the import's budget.
+  // AbortSignal.timeout does not keep Node alive: on Node 22 the event loop would empty and the test hang.
+  const keepAlive = setInterval(() => {}, 1000);
   const started = Date.now();
   assert.equal(await expandShortLink(original, (_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))), { timeoutMs: 50 }), original);
+  clearInterval(keepAlive);
   assert.ok(Date.now() - started < 1000);
   // Not a shortener: no request at all.
   const page = new URL('https://www.nike.com/t/a/CW2288-111');
