@@ -4,6 +4,7 @@ import {useMemo,useState,type FormEvent} from 'react';
 import {BadgeCheck,CalendarDays,Landmark,Scale} from 'lucide-react';
 import {Amount,ConfirmDialog,Kpi,money,post,type AccountingContext} from './accounting-shared';
 import {normalizeTaxCalendar,taxCalendar,taxStatusNames,taxStatusTone,todayTashkent,type TaxQuarter} from './accounting-helpers';
+import {AccountingVat} from './accounting-vat';
 
 /** Налоги: the quarter calendar (accrued vs marked paid), "mark paid" = a tax_paid ledger entry, and the rate setting. */
 export function AccountingTaxes({ctx}:{ctx:AccountingContext}){
@@ -33,7 +34,8 @@ export function AccountingTaxes({ctx}:{ctx:AccountingContext}){
  const total=quarters.reduce((sum,quarter)=>({accrued:sum.accrued+quarter.accrued,paid:sum.paid+quarter.paid}),{accrued:0,paid:0});
  const year=yearBooks?.year??Number(books.month.slice(0,4));
  return <div className="acc-tab-body">
-  <p className="micro">Налог на прибыль в Узбекистане отчитывается поквартально. Здесь — ориентир по ставке из настроек: начислено = прибыль месяцев квартала × ставка (без взаимозачёта убыточных месяцев), уплачено = записи «Уплаченный налог на прибыль» в журнале. Это не расчёт декларации: сроки, базу и ставку сверьте с бухгалтером. НДС, соцналоги и другие платежи здесь не считаются.</p>
+  <AccountingVat key={books.month} month={books.month} canWrite={canWrite}/>
+  <p className="micro">Ниже — ориентир по налогу на прибыль по ставке из настроек. Расчёт складывает начисления прибыльных месяцев. Отметки об уплате берутся из журнала. Сроки, базу и ставку для декларации подтвердите с бухгалтером.</p>
   <div className="accounting-cards acc-cards-3">
    <Kpi icon={Landmark} label={`Начислено за ${year}, ориентир`} value={<Amount value={total.accrued}/>} note={`ставка ${Math.round(books.settings.profitTaxRate*1000)/10} %`}/>
    <Kpi icon={BadgeCheck} label="Отмечено уплаченным" value={<Amount value={total.paid}/>} note={`по записям журнала за ${year}`}/>

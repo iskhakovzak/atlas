@@ -13,7 +13,7 @@ export function isEbayStoreHost(host: string) {
 
 export const supportedStoreRoots = [
   'shop.simon.com',
-  'carters.com','tommy.com','ralphlauren.com','thenorthface.com',
+  'carters.com','tommy.com','ralphlauren.com','thenorthface.com','casio.com',
   'allbirds.com','kyliecosmetics.com','colourpop.com','fashionnova.com','stevemadden.com','bombas.com',
   'aloyoga.com','rarebeauty.com','rhodeskin.com','glossier.com','summerfridays.com','fentybeauty.com',
   'kith.com','cncpts.com','sneakersnstuff.com','satechi.com','satechi.net','spigen.com',

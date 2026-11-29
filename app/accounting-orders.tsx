@@ -4,6 +4,7 @@ import {useMemo,useState} from 'react';
 import {FileText,Printer,ShoppingBag,TrendingUp,Wallet} from 'lucide-react';
 import {orderMargin,type OrderFinance} from '@/lib/market/finance';
 import {Modal} from './modal';
+import {CheckoutSnapshotFacts} from './order-checkout-breakdown';
 import {Amount,Kpi,load,money,stageNames,statusNames,type AccountingContext} from './accounting-shared';
 import {entryDirection,invoiceFromOrder,monthLabel,normalizeInvoice,type InvoiceView} from './accounting-helpers';
 
@@ -12,7 +13,8 @@ type SortKey='date'|'revenue'|'margin';
 /** Заказы месяца: status, goods, fee, delivery, margin, linked entries, a link to /operations and the printable invoice. */
 export function AccountingOrders({ctx,onShowInLedger}:{ctx:AccountingContext;onShowInLedger:(orderId:string)=>void}){
  const {books}=ctx;
- const [status,setStatus]=useState<'all'|OrderFinance['status']>('all'),[sort,setSort]=useState<SortKey>('date'),[search,setSearch]=useState(''),[open,setOpen]=useState<string|null>(null);
+ const [status,setStatus]=useState<'all'|OrderFinance['status']>('all'),[sort,setSort]=useState<SortKey>('date'),[search,setSearch]=useState('');
+ const [open,setOpen]=useState<{orderId:string;kind:'entries'|'checkout'}|null>(null);
  const rows=useMemo(()=>{
   const needle=search.trim().toLowerCase();
   const list=books.orders.filter(order=>(status==='all'||order.status===status)&&(!needle||order.orderId.toLowerCase().includes(needle)||order.customerId.toLowerCase().includes(needle))).map(order=>({order,margin:orderMargin(order,books.orderEntries)}));
@@ -46,18 +48,29 @@ export function AccountingOrders({ctx,onShowInLedger}:{ctx:AccountingContext;onS
    <p className="micro">Оплаченные в этом месяце и созданные в нём неоплаченные заказы. Фактическая маржа = доход Atlas по заказу − привязанные к нему расходы журнала (перевозчик, комиссия платёжки) за любую дату.</p>
    {rows.length?<div className="acc-scroll acc-cards-on-phone"><table className="accounting-table acc-table acc-orders-table">
     <thead><tr><th scope="col">Заказ</th><th scope="col">Статус</th><th scope="col">Товар (транзит)</th><th scope="col">Комиссия</th><th scope="col">Доставка</th><th scope="col">Курс</th><th scope="col">Услуги</th><th scope="col">Доход Atlas</th><th scope="col">Расходы</th><th scope="col">Факт. маржа</th><th scope="col"><span className="sr-only">Действия</span></th></tr></thead>
-    <tbody>{rows.map(({order,margin})=>{const expanded=open===order.orderId;return [
+    <tbody>{rows.map(({order,margin})=>{
+     const entriesOpen=open?.orderId===order.orderId&&open.kind==='entries';
+     const checkoutOpen=open?.orderId===order.orderId&&open.kind==='checkout';
+     const checkoutId=`acc-checkout-${order.orderId}`;
+     return [
      <tr key={order.orderId} className={order.status==='cancelled'||order.status==='refunded'?'muted-row':undefined}>
       <td data-label="Заказ"><a className="text-link" href={`/operations#${encodeURIComponent(order.orderId)}`}>{order.orderId}</a><small>{order.customerId}</small></td>
       <td data-label="Статус">{statusNames[order.status]}<small>{books.stages[order.orderId]==='cancelled'?'Отменён':stageNames[Number(books.stages[order.orderId])]??'Этап не найден'}</small></td>
       <td data-label="Товар (транзит)" className="num">{money(order.goods)}{order.storeShipping?<small>+ доставка магазина {money(order.storeShipping)}</small>:null}</td>
       <td data-label="Комиссия" className="num">{money(order.commission)}{order.promoDiscount?<small>промокод −{money(order.promoDiscount)}</small>:null}</td><td data-label="Доставка" className="num">{money(order.delivery)}</td><td data-label="Курс" className="num">{money(order.fxGain)}</td><td data-label="Услуги" className="num">{money(order.services)}</td>
       <td data-label="Доход Atlas" className="num"><b>{money(order.revenue)}</b></td>
-      <td data-label="Расходы" className="num">{margin.linkedExpenses?<Amount value={-margin.linkedExpenses}/>:'—'}{margin.entries.length?<button type="button" className="text-button acc-link-small" aria-expanded={expanded} onClick={()=>setOpen(expanded?null:order.orderId)}>{margin.entries.length} зап.</button>:null}</td>
+      <td data-label="Расходы" className="num">{margin.linkedExpenses?<Amount value={-margin.linkedExpenses}/>:'—'}{margin.entries.length?<button type="button" className="text-button acc-link-small" aria-expanded={entriesOpen} onClick={()=>setOpen(entriesOpen?null:{orderId:order.orderId,kind:'entries'})}>{margin.entries.length} зап.</button>:null}</td>
       <td data-label="Факт. маржа" className="num"><b><Amount value={margin.margin}/></b></td>
-      <td className="acc-actions"><button type="button" className="text-button" disabled={invoiceBusy===order.orderId} onClick={()=>void openInvoice(order)}><FileText size={14} aria-hidden="true"/>Счёт-расчёт</button><button type="button" className="text-button" onClick={()=>onShowInLedger(order.orderId)}>В журнале</button></td>
+      <td className="acc-actions"><button type="button" className="text-button checkout-review-open" aria-label={`Смета ${order.orderId}`} aria-expanded={checkoutOpen} aria-controls={checkoutOpen?checkoutId:undefined} onClick={()=>setOpen(checkoutOpen?null:{orderId:order.orderId,kind:'checkout'})}>Смета</button><button type="button" className="text-button" disabled={invoiceBusy===order.orderId} onClick={()=>void openInvoice(order)}><FileText size={14} aria-hidden="true"/>Счёт-расчёт</button><button type="button" className="text-button" onClick={()=>onShowInLedger(order.orderId)}>В журнале</button></td>
      </tr>,
-     expanded?<tr key={order.orderId+'-entries'} className="acc-subrow"><td colSpan={11}><ul className="acc-linked">{margin.entries.map(entry=><li key={entry.id}><span>{entry.occurredOn}</span><span>{books.kinds[entry.kind]?.ru}</span><Amount value={entryDirection(entry)==='in'?entry.amountUzs:-entry.amountUzs} plus/>{entry.note&&<small>{entry.note}</small>}</li>)}</ul></td></tr>:null,
+     entriesOpen?<tr key={order.orderId+'-entries'} className="acc-subrow"><td colSpan={11}><ul className="acc-linked">{margin.entries.map(entry=><li key={entry.id}><span>{entry.occurredOn}</span><span>{books.kinds[entry.kind]?.ru}</span><Amount value={entryDirection(entry)==='in'?entry.amountUzs:-entry.amountUzs} plus/>{entry.note&&<small>{entry.note}</small>}</li>)}</ul></td></tr>:null,
+     checkoutOpen?<tr key={checkoutId} className="acc-subrow acc-checkout-row"><td colSpan={11}>
+      <section className="checkout-review-finance" id={checkoutId} aria-label={`Смета при оформлении ${order.orderId}`}>
+       <b>Смета при оформлении {order.orderId}</b>
+       <p className="micro">Строка доставки в бухгалтерском отчёте объединяет тариф перевозчика и маржу Atlas. Оплата симулируется.</p>
+       <CheckoutSnapshotFacts snapshot={order.checkoutSnapshot} locale="ru"/>
+      </section>
+     </td></tr>:null,
     ]})}</tbody></table></div>:<p className="micro" role="status">Заказов с такими условиями в этом месяце нет.</p>}
   </div>
 

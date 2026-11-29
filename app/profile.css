@@ -83,6 +83,7 @@
 :root .pf-parcel-button { width: 100%; min-height: var(--h-md); }
 
 /* ---------- Six tiles ---------- */
+.pf-tiles, .account-skeleton .sk-tiles { container: profile-shortcuts / inline-size; }
 .pf-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 @media (min-width: 900px) { .pf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .pf-tiles a { position: relative; display: grid; align-content: start; gap: 2px; min-height: 104px; padding: var(--pad-card); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-2); color: var(--text); text-decoration: none; transition: box-shadow var(--dur-fast, .15s) ease, transform var(--dur-fast, .15s) ease; }
@@ -92,6 +93,17 @@
 .pf-tiles span { color: var(--text); font-size: var(--fs-14); font-weight: var(--fw-semibold); line-height: var(--lh-snug); }
 :root .pf-tiles small { color: var(--text-3); font-size: var(--fs-13); line-height: var(--lh-snug); overflow-wrap: anywhere; font-feature-settings: var(--tnum); }
 .pf-tile-dot { position: absolute; top: 14px; right: 14px; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--brand); }
+@container profile-shortcuts (inline-size < 28rem) {
+  .pf-tiles a {
+    display: flex; flex-wrap: wrap; align-items: center; align-content: start;
+    gap: 4px 8px; min-block-size: 84px; padding: 12px;
+  }
+  .pf-tiles a > svg { flex: none; inline-size: 18px; block-size: 18px; margin-block-end: 0; }
+  .pf-tiles a > span { min-inline-size: 0; overflow-wrap: anywhere; }
+  .pf-tiles a > small { flex: 0 1 100%; min-inline-size: 0; }
+  .pf-tile-dot { inset-block-start: 9px; inset-inline: 25px auto; inline-size: 7px; block-size: 7px; }
+  .account-skeleton .sk-tiles .sk-card { min-block-size: 84px; padding: 12px; }
+}
 @media (prefers-reduced-motion: reduce) { .pf-tiles a, .pf-tiles a:hover { transition: none; transform: none; } }
 
 /* ---------- Empty and not found ---------- */
@@ -190,3 +202,9 @@
 .pf-segmented button.selected { background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); font-weight: var(--fw-semibold); }
 :root .pf-theme-row { margin-top: var(--space-3); border-bottom: 0; padding-bottom: 0; }
 :root .pf-notices-lead { margin: var(--space-3) 0 var(--space-2); }
+
+.pf-hub .cabinet-history-toggle { margin: 0 0 var(--space-3); }
+.pf-hub .cabinet-tickets { grid-template-columns: minmax(0, 1fr); }
+.pf-hub .cabinet-ticket-head > b,
+.pf-hub .ticket-reply { overflow-wrap: anywhere; }
+.pf-hub .ticket-reply { white-space: pre-wrap; }

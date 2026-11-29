@@ -30,6 +30,7 @@ const transient = (error: unknown) => error instanceof ManualEntryFallbackError
 export type CartCheckOptions = {
   /** Lines whose store delivery is an Atlas catalog record (resolved by the server, never from the request). */
   editorial?: (product: Product) => boolean;
+  fixedStoreShipping?: boolean;
 };
 
 /**
@@ -83,7 +84,7 @@ export async function checkCartSources(cart: CartItem[], fetchSource: (url: stri
     }
     for (const index of indexes) {
       const item = cart[index];
-      const check = compareProductSnapshot(item.product, item.variant, extracted, now, { editorialShipping: options.editorial?.(item.product) ?? false });
+      const check = compareProductSnapshot(item.product, item.variant, extracted, now, { editorialShipping: options.editorial?.(item.product) ?? false, fixedStoreShipping: options.fixedStoreShipping });
       if (check.status === 'blocked') {
         update(index, { sourceIssue: { kind: check.kind, at: now } });
         result.blocked.push(item.id);

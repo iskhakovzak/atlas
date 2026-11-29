@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quoteFxGain, type CheckoutSnapshot } from "./checkout-snapshot.ts";
 import type { Order } from "./domain.ts";
 
 /**
@@ -84,13 +85,15 @@ export type OrderFinance = {
   commission: number; delivery: number; fxGain: number; services: number; revenue: number;
   /** A promo code's discount on the Atlas fee (redesign stage 6), already taken off `commission`; shown, never added back. */
   promoDiscount?: number;
+  /** Original checkout figures, before settlement, balance refunds or additional charges. */
+  checkoutSnapshot?: CheckoutSnapshot;
 };
 export const monthOf = (at: number) => new Date(at + 5 * 3600_000).toISOString().slice(0, 7); // Tashkent time
 
 export function orderFinance(order: Order, customerId: string): OrderFinance {
   const q = order.quote;
   // The markup on the Central Bank rate is part of the goods line; it is Atlas income, the rest is transit.
-  const fxGain = q.fxMarkup ? Math.round(q.merchandise * (1 - 1 / q.fxMarkup)) : 0;
+  const fxGain = quoteFxGain(q);
   const approved = (order.changeRequests ?? []).filter((item) => item.status === "approved" && item.amountDelta !== 0);
   const delta = (kinds: string[]) => approved.filter((item) => kinds.includes(item.kind)).reduce((sum, item) => sum + item.amountDelta, 0);
   // After weighing, the final shipping replaces the estimate; the unused reserve went back to the customer.
@@ -115,6 +118,7 @@ export function orderFinance(order: Order, customerId: string): OrderFinance {
     goods, storeShipping, reserve: order.settlement ? 0 : q.reserve, payable: q.total,
     commission, delivery, fxGain, services, revenue: commission + delivery + fxGain + services,
     ...(promoDiscount ? { promoDiscount } : {}),
+    ...(order.checkoutSnapshot ? { checkoutSnapshot: order.checkoutSnapshot } : {}),
   };
 }
 

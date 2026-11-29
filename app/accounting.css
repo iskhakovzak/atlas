@@ -7,7 +7,7 @@
    inside .acc-scroll. */
 
 /* ---------- layout and type ---------- */
-.accounting { gap: 24px; min-width: 0; }
+.accounting { grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
 .accounting .accounting-head { align-items: flex-start; }
 .accounting .accounting-head > div { max-width: 70ch; }
 .accounting .accounting-head h3 { font-size: 20px; font-weight: 700; line-height: 1.25; }
@@ -267,6 +267,7 @@
   /* wide tables become stacked cards: the header hides, every cell shows its column name */
   .accounting .acc-cards-on-phone { overflow: visible; border: 0 !important; background: transparent !important; }
   .accounting .acc-cards-on-phone > table { min-width: 0; width: 100%; display: block; }
+  .accounting .acc-scroll.acc-cards-on-phone > .acc-orders-table { min-width: 0; }
   .accounting .acc-cards-on-phone thead { display: none; }
   .accounting .acc-cards-on-phone tbody { display: grid; gap: 10px; }
   .accounting .acc-cards-on-phone tr { display: grid; gap: 4px; height: auto; padding: 12px; border-radius: var(--r-card); }

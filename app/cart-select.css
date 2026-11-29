@@ -245,8 +245,7 @@ html:not([data-theme="dark"]) .cl-photo .product-img { mix-blend-mode: multiply;
 .cl-sub > .basket-later-tag { flex: none; margin: 0; }
 .cl-store a { display: inline-flex; align-items: center; gap: 3px; color: inherit; text-decoration: none; }
 .cl-store a:hover { color: var(--home-accent); text-decoration: underline; text-underline-offset: 2px; }
-.cl-note-toggle { position: relative; display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--home-accent); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.35; cursor: pointer; }
-.cl-note-toggle::after { content: ""; position: absolute; inset: -12px -6px; }
+.cl-note-toggle { display: inline-flex; flex: none; align-items: center; gap: 4px; min-block-size: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--home-accent); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.35; cursor: pointer; }
 .cl-note-toggle:hover span { text-decoration: underline; text-underline-offset: 2px; }
 .cl-sum { grid-area: sum; color: var(--home-ink); font-size: 16px; font-weight: 700; line-height: 1.3; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cl-notes { grid-area: notes; display: grid; gap: 6px; min-width: 0; margin-top: 10px; }
@@ -257,12 +256,10 @@ html:not([data-theme="dark"]) .cl-photo .product-img { mix-blend-mode: multiply;
 .cl-qty { grid-area: bar; justify-self: start; align-self: center; margin-top: 10px; }
 .cl-actions { grid-area: bar; justify-self: end; align-self: center; margin-top: 10px; display: flex; align-items: center; gap: 4px; }
 .cl-qty .basket-qty { border-radius: 10px; }
-.cl-qty .basket-qty button { position: relative; width: 32px; height: 32px; border-radius: 9px; }
-.cl-qty .basket-qty button::after { content: ""; position: absolute; inset: -6px 0; }
+.cl-qty .basket-qty button { width: 32px; height: 32px; border-radius: 9px; }
 .cl-qty .basket-qty output { min-width: 26px; font-size: 14px; }
-/* Heart, "save for later" and remove: 32 px ghost icons, each taking taps from a 44 px frame; the words stay for screen readers. */
+/* The compact desktop controls grow on touch screens, with individual space for every action. */
 .cl-actions :is(.basket-later, .remove-item) { position: relative; display: inline-grid; place-items: center; width: 32px; min-width: 32px; height: 32px; min-height: 32px; margin: 0; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--home-muted); }
-.cl-actions :is(.basket-later, .remove-item)::after { content: ""; position: absolute; inset: -6px; }
 .cl-actions :is(.basket-later, .remove-item):hover:not(:disabled) { background: var(--home-soft); color: var(--home-ink); }
 .cl-actions .remove-item:not(.confirming):hover:not(:disabled) { color: #a33236; }
 .cl-actions :is(.basket-later, .remove-item):focus-visible { outline: 2px solid var(--home-accent); outline-offset: 0; }
@@ -274,10 +271,18 @@ html:not([data-theme="dark"]) .cl-photo .product-img { mix-blend-mode: multiply;
 .cl-variants { margin: 0; padding: 0; }
 .basket-group-head.cl { padding-bottom: 10px; }
 
+@media (pointer: coarse) {
+  :is(.basket-item.cl, .cl-variant) { --cart-quantity-column: 116px; }
+  .cl-sub { flex-wrap: wrap; }
+  .cl-note-toggle { min-block-size: 44px; min-inline-size: 44px; }
+  .cl-qty .basket-qty button { inline-size: 44px; block-size: 44px; }
+  .cl-actions :is(.basket-later, .remove-item) { min-inline-size: 44px; min-block-size: 44px; }
+}
+
 /* Wide parcel: one row per line. Fixed quantity, sum and icon columns, so option rows line up under their product. */
 @container cartparcel (min-width: 700px) {
   .basket-item.cl, .cl-variant {
-    grid-template-columns: 20px 72px minmax(0, 1fr) 96px 132px 112px;
+    grid-template-columns: 20px 72px minmax(0, 1fr) var(--cart-quantity-column, 96px) 132px 112px;
     grid-template-areas: "sel photo text qty sum actions" ". . notes notes notes notes" ". . note note note note";
     align-items: center; column-gap: 16px; row-gap: 0; padding: 14px 16px;
   }

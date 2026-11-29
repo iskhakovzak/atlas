@@ -23,26 +23,29 @@ test('merchant records retain unique identity, safe sources and unconfirmed ship
     assert.throws(() => applyAction(blank(), {type:'cart-add',product:p,variant:p.variants[0]}, false), /доставку магазина/);
   }
 });
+function retailCosts(usd, weight, pricing, speed) {
+  const net = price(usd, weight, 1, usd < 100 ? 7.99 : 0, pricing, speed);
+  const vat = Math.round(net.total * 0.12);
+  return { ...net, vat, total: net.total + vat };
+}
 test('merchant totals match checkout pricing and source-only discounts', () => {
   const p = merchantFinds.find(p => p.referenceUsd);
   const deal = dealQuote(p, tariff);
-  // Above $50 an unknown store delivery is free.
-  assert.ok(p.usd > tariff.storeShippingFreeFromUsd);
+  assert.equal(dealQuote({ ...p, usd: 100 }, tariff).costs.sourceShipping, 0);
   // The storefront quotes standard delivery (owner, 30 October 2026); express is the cart's choice.
-  assert.deepEqual(deal.costs, price(p.usd, p.weight, 1, 0, tariff, 'standard'));
-  assert.ok(deal.costs.total < price(p.usd, p.weight, 1, 0, tariff, 'express').total);
-  assert.equal(dealQuote({ ...p, usd: 20 }, tariff).costs.sourceShipping, 0, 'the hold is never in the total');
-  assert.equal(dealQuote({ ...p, usd: 20 }, tariff).holdUsd, 10);
+  assert.deepEqual(deal.costs, retailCosts(p.usd, p.weight, tariff, 'standard'));
+  assert.ok(deal.costs.total < retailCosts(p.usd, p.weight, tariff, 'express').total);
+  assert.equal(dealQuote({ ...p, usd: 20 }, tariff).costs.sourceShipping, Math.ceil(7.99 * tariff.fx));
   assert.equal(deal.savingsUsd, p.referenceUsd - p.usd);
   assert.equal(deal.discount, Math.round((p.referenceUsd - p.usd) / p.referenceUsd * 100));
-  assert.equal(deal.costs.total, deal.costs.merchandise + deal.costs.service + deal.costs.sourceShipping + deal.costs.shipping + deal.costs.reserve);
+  assert.equal(deal.costs.total, deal.costs.merchandise + deal.costs.service + deal.costs.sourceShipping + deal.costs.shipping + deal.costs.reserve + deal.costs.vat);
   assert.equal(dealQuote(p, {...tariff, fx:14000}).discount, deal.discount);
 });
 test('stale catalog snapshots still get a clearly unconfirmed server-rate estimate',()=>{
   const p={...merchantFinds[0],usd:1,sourcePrice:24,sourceCurrency:'EUR',priceNeedsConfirmation:true,referenceUsd:999};
   const config={...tariff,rates:{...tariff.rates,EUR:1.1}};
   const deal=dealQuote(p,config);
-  assert.deepEqual(deal.costs,price(26.4,p.weight,1,p.sourceShippingEstimated?0:p.sourceShippingUsd,config,'standard'));
+  assert.deepEqual(deal.costs,retailCosts(26.4,p.weight,config,'standard'));
   assert.equal(deal.discount,0);assert.equal(deal.referenceUsd,undefined);
 });
 test('reference prices never leak to legacy, changed or unrelated listings', () => {
@@ -85,7 +88,7 @@ test('the storefront quotes the cheapest option the store still sells, and stand
     { label: '7', available: true, price: 12, quantity: 0 },
   ] };
   assert.equal(cheapestUsd(p, tariff), 27, 'sold-out and zero-stock options do not count');
-  assert.deepEqual(dealQuote(p, tariff).costs, price(27, p.weight, 1, 0, tariff, 'standard'));
+  assert.deepEqual(dealQuote(p, tariff).costs, retailCosts(27, p.weight, tariff, 'standard'));
   assert.equal(cheapestUsd({ ...p, sourceVariants: [{ label: '5', available: true, price: 60 }] }, tariff), 43, 'never above the product price');
   assert.equal(catalogQuoteSpeed([]), 'standard');
   assert.equal(catalogQuoteSpeed([{ deliverySpeed: 'express' }]), 'express');

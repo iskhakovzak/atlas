@@ -2,8 +2,9 @@
 // customer notes (migration 0011), staff sign-ins and the system status. Rights are checked by the route.
 import {database,HttpError,operatorAccounts,pricingAndPolicy,staffMembers,type AuditEvent,type StaffMember} from './server';
 import {readCatalog} from './catalog-server';
-import {adminSettingsSchema,attentionFor,attentionItems,dashboardKpis,defaultAdminSettings,orderFunnel,parseAdminSettings,auditPageSize,type AdminSettings,type AttentionItem,type DashboardAccount,type DashboardKpis,type FunnelStage} from './admin-dashboard';
+import {adminSettingsSchema,attentionFor,attentionItems,splitAttention,dashboardKpis,defaultAdminSettings,orderFunnel,parseAdminSettings,auditPageSize,type AdminSettings,type AttentionItem,type DashboardAccount,type DashboardKpis,type FunnelStage} from './admin-dashboard';
 import type {Permission} from './access';
+import {queueTabTotals} from './operator-queue';
 import {apiTimingSummary,type ApiTimingSummary} from './api-timing';
 import {statuses,type Pricing} from './domain';
 import type {OrderFinance} from './finance';
@@ -23,7 +24,18 @@ export async function saveAdminSettings(input:unknown,user:{userId:string;email:
 }
 
 // ---------- Dashboard ----------
-export type AdminDashboard={kpis:DashboardKpis;funnel:FunnelStage[];attention:AttentionItem[];attentionTotal:number;catalogErrors:number;computedAt:number};
+export type AdminDashboard={kpis:DashboardKpis;funnel:FunnelStage[];attention:AttentionItem[];dismissed:AttentionItem[];attentionTotal:number;queue:ReturnType<typeof queueTabTotals>;openTickets:number;catalogErrors:number;computedAt:number};
+const attentionSettingPrefix='admin-attention:';
+
+export async function setAttentionDismissed(item:AttentionItem,dismissed:boolean,userId:string){
+ const db=database(), key=attentionSettingPrefix+item.id;
+ if(dismissed){
+  await db.prepare("INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,'true',?,?) ON CONFLICT(key) DO NOTHING").bind(key,Date.now(),userId).run();
+ }else{
+  await db.prepare('DELETE FROM market_settings WHERE key=?').bind(key).run();
+ }
+}
+
 /** Catalog entries whose last store check failed (name, error, when); an unreadable catalog gives none. */
 export async function catalogCheckErrors(){
  try{
@@ -34,10 +46,14 @@ export async function catalogCheckErrors(){
 /** Everything on the overview tab, computed on the server; attention items are cut to the viewer's rights. */
 export async function adminDashboard(input:{accounts:DashboardAccount[];pricing:Pricing;staff:StaffMember[];settings:AdminSettings;can:(permission:Permission)=>boolean;now?:number}):Promise<AdminDashboard>{
  const now=input.now??Date.now();
- const catalogErrors=input.can('catalog.manage')?await catalogCheckErrors():[];
+ const [catalogErrors,hidden]=await Promise.all([
+  input.can('catalog.manage')?catalogCheckErrors():[],
+  database().prepare("SELECT key FROM market_settings WHERE key GLOB 'admin-attention:*'").all<{key:string}>(),
+ ]);
  const all=attentionItems({accounts:input.accounts,pricing:input.pricing,catalogErrors,staff:input.staff,settings:input.settings,now});
- const attention=attentionFor(all,input.can);
- return {kpis:dashboardKpis(input.accounts,now),funnel:orderFunnel(input.accounts),attention,attentionTotal:attention.length,catalogErrors:catalogErrors.length,computedAt:now};
+ const {attention,dismissed}=splitAttention(attentionFor(all,input.can),new Set(hidden.results.map(row=>row.key.slice(attentionSettingPrefix.length))));
+ const openTickets=input.accounts.reduce((count,account)=>count+account.state.supportTickets.filter(ticket=>ticket.status==='open').length,0);
+ return {kpis:dashboardKpis(input.accounts,now),funnel:orderFunnel(input.accounts),attention,dismissed,attentionTotal:attention.length,queue:queueTabTotals(input.accounts),openTickets,catalogErrors:catalogErrors.length,computedAt:now};
 }
 
 // ---------- Audit: server-side filter and pages ----------

@@ -3,7 +3,9 @@ import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} fro
 import {markSignedIn} from '@/lib/market/action-session';
 import {ArrowLeft,ArrowRight,ChevronRight,Loader2,Mail,MapPin,MessageCircle,Package,Send,ShieldCheck,Smartphone} from 'lucide-react';
 import {useMarket} from '@/lib/market/store';
-import {safeReturnTo} from '@/lib/auth/return-to';
+import {loginPath,safeReturnTo} from '@/lib/auth/return-to';
+import SiteLink from '@/components/site-link';
+import {isStaffSignInTarget} from '@/lib/market/access';
 import {telegramUserFromHash,telegramUserFromMessage,telegramWidgetOrigin,telegramWidgetScript,type TelegramWidgetUser} from '@/lib/auth/telegram-widget';
 import {appleSignInNative,isNative,nativePlatform,openExternal} from '@/lib/native/bridge';
 import {beginHandoff} from '@/lib/native/pkce';
@@ -104,6 +106,11 @@ export function AppleButton({methods,returnTo,label,link=false,className='btn ap
  return <button type="button" className={className} disabled={busy} onClick={()=>void run()}><AppleMark/>{label}</button>;
 }
 
+const staffSignInCopy=/*@__PURE__*/withCyrillic({
+ ru:{title:'Вход в управление Atlas',intro:'Войдите с рабочей почтой, которой выдан доступ. При входе через Google выберите этот адрес.',customerEntry:'Вход для покупателей'},
+ uz:{title:'Atlas boshqaruviga kirish',intro:'Ruxsat berilgan ish pochtangiz bilan kiring. Google orqali kirishda shu manzilni tanlang.',customerEntry:'Xaridorlar uchun kirish'},
+ en:{title:'Sign in to Atlas management',intro:'Use the work email that has access. Select that address when signing in with Google.',customerEntry:'Customer sign-in'},
+});
 export function LoginView(){
  const {status,state,pricing}=useMarket();
  const c=copy[state.communication.language as Locale]??copy.ru;
@@ -117,12 +124,13 @@ export function LoginView(){
 
  useEffect(()=>{
   const params=new URLSearchParams(window.location.search);
-  queueMicrotask(()=>{setReturnTo(safeReturnTo(params.get('return_to')));setReturnReady(true);const failed=params.get('error');if(failed==='google'||failed==='apple')setError(c.errors[failed])});
+  const destination=safeReturnTo(params.get('return_to')),staff=isStaffSignInTarget(destination);
+  queueMicrotask(()=>{setReturnTo(destination);setReturnReady(true);const failed=params.get('error');if(failed==='google'||failed==='apple')setError(c.errors[failed])});
   fetch('/api/auth/methods',{credentials:'same-origin'}).then(response=>response.ok?response.json() as Promise<Methods>:Promise.reject(new Error(String(response.status)))).then(value=>{
    setMethods(value);
-   // With Telegram, Google and Apple off and a single other method, its form opens at once.
-   const others=(['phone','email'] as const).filter(key=>value[key]);
-   setTab(!value.telegram&&!value.google&&!appleOffered(value)&&others.length===1?others[0]:null);
+   // Staff use a method that verifies an email. A solitary code form opens directly.
+   const others=(['phone','email'] as const).filter(key=>value[key]&&(!staff||key==='email'));
+   setTab((staff||!value.telegram)&&!value.google&&!appleOffered(value)&&others.length===1?others[0]:null);
   }).catch(()=>setFailed(true));
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[]);
@@ -137,11 +145,14 @@ export function LoginView(){
   <p>{c.signedIn}</p>
   <span className="login-done-bar" aria-hidden="true"/>
  </section>;
- const tabs=methods?([['telegram',!!methods.telegram],['phone',methods.phone],['email',methods.email],['google',methods.google],['apple',appleOffered(methods)]] as const).filter(([,enabled])=>enabled):[];
+ const staff=isStaffSignInTarget(returnTo);
+ const telegram=staff?null:methods?.telegram,phone=!staff&&methods?.phone;
+ const tabs=methods?([!!telegram,phone,methods.email,methods.google,appleOffered(methods)]).filter(Boolean):[];
  const locale=(state.communication.language as Locale)??'ru',w=choiceCopy[locale]??choiceCopy.ru;
+ const work=staffSignInCopy[locale];
  // On a computer the card has a column beside it: what the account is for, each line a feature the account already has.
  return <div className="login-layout"><section className="surface login-card">
-  <h1>{returnTo.startsWith('/cart')?c.cartTitle:c.title}</h1><p className="login-intro">{c.intro}</p>
+  <h1>{staff?work.title:returnTo.startsWith('/cart')?c.cartTitle:c.title}</h1><p className="login-intro">{staff?work.intro:c.intro}</p>
   {error&&<div className="notice error" role="alert">{error}</div>}
   {!methods&&!failed&&<div className="login-skeleton" role="status"><span className="sr-only">{c.loading}</span><i aria-hidden="true"/><b aria-hidden="true"/><i aria-hidden="true"/><i aria-hidden="true"/></div>}
   {(failed||(methods&&!tabs.length))&&<div className="notice" role="status">{c.none}</div>}
@@ -150,10 +161,10 @@ export function LoginView(){
       1 November 2026). Without Telegram only the equal rows remain. Phone and email open their form, Google and Apple
       their flow. */}
   {methods&&(tab===null||tab==='telegram'||tab==='google'||tab==='apple')?<div className="login-panel">
-   {methods.telegram&&(methods.telegramBot?<TelegramBotLogin locale={locale} onDone={done} onError={showError}/>:<TelegramLogin bot={methods.telegram} hint={c.telegramHint} onDone={done} onError={showError}/>)}
-   {methods.telegram&&tabs.length>1&&<div className="login-or" role="separator"><span>{w.or}</span></div>}
+   {telegram&&(methods.telegramBot?<TelegramBotLogin locale={locale} onDone={done} onError={showError}/>:<TelegramLogin bot={telegram} hint={c.telegramHint} onDone={done} onError={showError}/>)}
+   {telegram&&tabs.length>1&&<div className="login-or" role="separator"><span>{w.or}</span></div>}
    <div className="login-choices">
-    {methods.phone&&<button type="button" className={'btn '+(methods.telegram?'secondary':'primary')+' login-choice'} onClick={()=>{setTab('phone');setError(null)}}><Smartphone size={20} aria-hidden="true"/><span>{w.phone}</span><ChevronRight className="login-choice-go" size={18} aria-hidden="true"/></button>}
+    {phone&&<button type="button" className={'btn '+(telegram?'secondary':'primary')+' login-choice'} onClick={()=>{setTab('phone');setError(null)}}><Smartphone size={20} aria-hidden="true"/><span>{w.phone}</span><ChevronRight className="login-choice-go" size={18} aria-hidden="true"/></button>}
     {methods.email&&<button type="button" className="btn secondary login-choice" onClick={()=>{setTab('email');setError(null)}}><Mail size={20} aria-hidden="true"/><span>{w.email}</span><ChevronRight className="login-choice-go" size={18} aria-hidden="true"/></button>}
     {methods.google&&<ProviderLink provider="google" returnTo={returnTo} className="btn secondary login-choice"><GoogleMark/><span>{c.googleButton}</span><ChevronRight className="login-choice-go" size={18} aria-hidden="true"/></ProviderLink>}
     {appleOffered(methods)&&<AppleButton methods={methods} returnTo={returnTo} label={c.appleButton} className="btn login-choice apple" onDone={done} onError={showError}/>}
@@ -162,6 +173,7 @@ export function LoginView(){
    <button type="button" className="text-button login-back" onClick={()=>{setTab(null);setError(null)}}><ArrowLeft size={16} aria-hidden="true"/>{w.back}</button>
    <OtpLogin key={tab} channel={tab} c={c} dev={!!methods.devCodes} onDone={done} onError={showError}/>
   </div>}
+  {staff&&<SiteLink href={loginPath('/account')} className="text-button login-back">{work.customerEntry}<ArrowRight size={16} aria-hidden="true"/></SiteLink>}
   <small className="login-legal">{c.legal.before}<a href="/terms">{c.legal.terms}</a>{c.legal.and}<a href="/privacy">{c.legal.privacy}</a>{c.legal.after}</small>
  </section>
   <aside className="surface login-benefits" aria-labelledby="login-benefits-title">

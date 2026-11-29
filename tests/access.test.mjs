@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {viewAccess,signInPath,memberViews,adminViews} from '../lib/market/access.ts';
+import {viewAccess,signInPath,isStaffSignInTarget,memberViews,adminViews} from '../lib/market/access.ts';
 import {applyAction} from '../lib/market/actions.ts';
 import {blank} from '../lib/market/domain.ts';
 import {preferredLocale} from '../lib/market/i18n.ts';
@@ -26,6 +26,12 @@ test('sign-in preserves product intent but rejects external and recursive return
  assert.equal(new URL(signInPath(path),'https://atlas.local').searchParams.get('return_to'),path);
  assert(signInPath(path).startsWith('/login?return_to='));
  for(const path of ['https://evil.test','//evil.test','/\\evil.test','/signin-with-chatgpt','/callback','/login','/login?return_to=%2F','/api/auth/logout'])assert.equal(signInPath(path),signInPath('/'));
+});
+test('staff sign-in follows only known local management destinations',()=>{
+ for(const path of ['/admin','/admin/?tab=customers','/operations#AT-1','/analytics?lang=ru'])
+  assert.equal(isStaffSignInTarget(path),true,path);
+ for(const path of ['/account','/admin-help','/login?return_to=%2Fadmin','https://example.com/admin','//example.com/admin'])
+  assert.equal(isStaffSignInTarget(path),false,path);
 });
 test('customer support replies return a ticket to awaiting support, not answered',()=>{
  const state=applyAction(blank(),{type:'support-create',subject:'Доставка',text:'Где моя посылка?'},false);

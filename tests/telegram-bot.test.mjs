@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { botCommands, botLinks, botLang, classifyBotFailure, parseBotUpdate, validStartToken } from '../lib/auth/telegram-bot.ts';
+import { botCommands, botLinks, botLang, classifyBotFailure, parseBotUpdate, telegramPublicCommandMenus, validStartToken } from '../lib/auth/telegram-bot.ts';
 
 const token = 'AbCdEfGhIjKlMnOpQrStUvWxYz012-_9';
 const from = { id: 123456789, is_bot: false, first_name: 'Zarina', last_name: 'Karimova', language_code: 'uz' };
@@ -59,9 +59,16 @@ test('Bot API failures are told apart by their description: only "not started" a
   for (const status of [0, 401, 404, 500, 502]) assert.deepEqual(classifyBotFailure({ status }), { kind: 'unavailable' });
 });
 
-test('the command menu offers only /stop, Uzbek by default', () => {
-  for (const key of ['default', 'ru', 'uz', 'en']) assert.deepEqual(botCommands[key].map(item => item.command), ['stop']);
+test('the public and private command scopes both expose the interactive shortcuts', () => {
+  const commands=['start','orders','tickets','help','settings','language','stop'];
+  for (const key of ['default', 'ru', 'uz', 'oz', 'en']) assert.deepEqual(botCommands[key].map(item => item.command),commands);
   assert.equal(botCommands.default[0].description, botCommands.uz[0].description);
+  assert.match(botCommands.oz[0].description,/[А-Яа-я]/);
+  assert.equal(botLang('uz-Cyrl-UZ'),'oz');
+  const menus=telegramPublicCommandMenus();
+  for(const scope of ['default','all_private_chats']){
+    assert.deepEqual(menus.filter(menu=>menu.scope.type===scope).map(menu=>menu.language_code),[undefined,'ru','uz','en']);
+  }
   for (const list of Object.values(botCommands)) for (const item of list) assert.ok(item.description.length >= 3 && item.description.length <= 256);
 });
 

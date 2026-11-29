@@ -8,7 +8,7 @@ import { buildSitemap, publicPageEntries } from '../lib/seo/sitemap.ts';
 // The pages the app stores require: privacy policy, terms, support, app landing and deletion instructions.
 const pages = ['/privacy', '/terms', '/support', '/app', '/delete-account'];
 
-test('sitemap lists every store-required page with its ?lang versions (uz, uz-Cyrl, ru, en) and an x-default', () => {
+test('sitemap lists each store-required page at its canonical language URLs', () => {
   const xml = buildSitemap(publicPageEntries());
   for (const path of pages) {
     if (path === '/privacy' || path === '/terms') {
@@ -18,7 +18,9 @@ test('sitemap lists every store-required page with its ?lang versions (uz, uz-Cy
       continue;
     }
     assert.match(xml, new RegExp(`<loc>https://atlasmarket.uz${path}</loc>`), path);
-    for (const [lang, hreflang] of [['uz', 'uz'], ['oz', 'uz-Cyrl'], ['ru', 'ru'], ['en', 'en']]) {
+    assert.match(xml, new RegExp(`hreflang="uz" href="https://atlasmarket.uz${path}"`));
+    assert.doesNotMatch(xml, new RegExp(`<loc>https://atlasmarket.uz${path}\\?lang=uz</loc>`), path);
+    for (const [lang, hreflang] of [['oz', 'uz-Cyrl'], ['ru', 'ru'], ['en', 'en']]) {
       assert.match(xml, new RegExp(`<loc>https://atlasmarket.uz${path}\\?lang=${lang}</loc>`), `${path} ${lang}`);
       assert.match(xml, new RegExp(`hreflang="${hreflang}" href="https://atlasmarket.uz${path}\\?lang=${lang}"`));
     }
@@ -28,9 +30,9 @@ test('sitemap lists every store-required page with its ?lang versions (uz, uz-Cy
 
 test('robots allows the public pages for every agent and keeps /api/ and /auth/ blocked', async () => {
   const robots = await readFile(new URL('../public/robots.txt', import.meta.url), 'utf8');
-  const agents = robots.split(/\n(?=User-agent:)/).filter((block) => block.startsWith('User-agent:'));
-  assert.equal(agents.length, 3);
-  for (const block of agents) {
+  const groups = robots.replace(/\r\n/g, '\n').split(/\n\n/).filter((block) => /^User-agent:/m.test(block));
+  assert.equal(groups.length, 3);
+  for (const block of groups) {
     for (const path of pages) assert.match(block, new RegExp(`^Allow: ${path.replace('-', '\\-')}$`, 'm'), path);
     assert.match(block, /^Disallow: \/api\/$/m);
     assert.match(block, /^Disallow: \/auth\/$/m);

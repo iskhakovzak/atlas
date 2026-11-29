@@ -132,8 +132,8 @@ export const verbatim = (value: string) => `\uE000${value}\uE001`;
 /** Uzbek Latin text to Cyrillic. URLs, e-mails, brands, codes and `verbatim` values are left as they are. */
 export function toCyrillic(text: string): string {
   if (!text || !/[A-Za-z\uE000]/.test(text)) return text;
-  // Leave verbatim values, URLs, e-mail addresses, file names, paths and {placeholders} untouched.
-  return text.replace(/(\uE000[^\uE001]*\uE001|https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|\/[\w\-/?=&#.%]*|\{[^}]*\}|\b[\w-]+\.(?:com|uz|ru|net|org|io|app|pdf|csv)\b)|([A-Za-z‘’ʻʼ'`´]+(?:-[A-Za-z‘’ʻʼ'`´]+)*)/g, (match, protectedPart: string | undefined, token: string | undefined) => {
+  // Leave verbatim values, the Atlas Market name, URLs, addresses, paths and placeholders untouched.
+  return text.replace(/(\uE000[^\uE001]*\uE001|\bAtlas Market\b|https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|\/[\w\-/?=&#.%]*|\{[^}]*\}|\b[\w-]+\.(?:com|uz|ru|net|org|io|app|pdf|csv)\b)|([A-Za-z‘’ʻʼ'`´]+(?:-[A-Za-z‘’ʻʼ'`´]+)*)/g, (match, protectedPart: string | undefined, token: string | undefined) => {
     if (protectedPart) return protectedPart.startsWith("\uE000") ? protectedPart.slice(1, -1) : protectedPart;
     if (!token) return match;
     // A leading or trailing quote mark is punctuation, not a letter.

@@ -2,6 +2,9 @@
 // app/legal-documents.tsx, labelled exactly like its <h3>. The governing text is Russian, so the labels are too
 // (rendered with lang="ru" in uz/en); tests/legal-toc.test.mjs checks every entry against the document.
 
+/** The draft purchase offer shown at checkout. Keep past order confirmations at their original revision. */
+export const purchaseOfferVersion = "2026-11-22";
+
 export type LegalTocEntry = { id: string; title: string };
 
 export const offerToc: readonly LegalTocEntry[] = [

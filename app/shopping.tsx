@@ -1,12 +1,13 @@
 "use client";
 
+import {launchCopy} from '@/lib/market/launch-copy';
 import { productTitle, titleOf } from "@/lib/market/product-name";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "@/components/site-link";
-import { ArrowRight, ArrowUpRight, Bookmark, ClipboardPaste, Clock3, Heart, Info, Loader2, MessageSquare, Minus, Package, Plus, RotateCcw, ShieldCheck, ShoppingBag, Store, TriangleAlert, Truck } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Bookmark, ClipboardPaste, Clock3, Heart, Info, Loader2, MessageSquare, Minus, Package, Plus, RotateCcw, ShieldCheck, ShoppingBag, Store, TriangleAlert } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMarket } from "@/lib/market/store";
-import { cartDeliverySpeed, checkoutLines, customsHelpChosen, inCheckout, maxLineQuantity, parcelServiceUnits, storeParcelKey, storeShippingReserves, totalOf, serviceTitle, serviceDescription, serviceFeeForCountry, withCustomsHelpFor, type CartItem, type DeliverySpeed, type Product } from "@/lib/market/domain";
+import { cartDeliverySpeed, checkoutLines, customsHelpChosen, inCheckout, maxLineQuantity, parcelServiceUnits, storeParcelKey, orderBill, totalOf, serviceTitle, serviceDescription, serviceFeeForCountry, withCustomsHelpFor, type CartItem, type DeliverySpeed, type Product } from "@/lib/market/domain";
 import { guaranteeAmount, parcelRoomKg, parcelStoreHost, reorderCandidates, uninsuredParcelLimit } from "@/lib/market/cart-parcel";
 import { orderGroupCopy } from "@/lib/market/order-groups";
 import { LazyProductSheet, preloadProductSheet } from "./product-sheet-lazy";
@@ -17,7 +18,7 @@ import { formatKg, formatPercent, formatSum, formatUsd } from "@/lib/market/form
 import { cartCopy, countryLabel, itemCount, linkOrderCopy, parcelCount, type CartCopy } from "@/lib/market/customer-copy";
 import { cartCustomsEstimate } from "@/lib/market/allowance";
 import { calcCopy } from "@/lib/market/calc-copy";
-import { CalcLines, CustomsPanel, DeliverySpeedSwitch, HoldNote, customsDutyAmount, sumQuotes, usdText } from "./calc-summary";
+import { StoreDeliveryNote, CalcLines, CustomsPanel, DeliverySpeedSwitch, customsDutyAmount, sumQuotes, usdText } from "./calc-summary";
 import type { Locale } from "@/lib/market/i18n";
 import { LoadingCards, ProductImage } from "./market-ui";
 import { Money } from "./money";
@@ -125,7 +126,6 @@ function PriceHold({ expiresAt, c }: { expiresAt: number; c: CartCopy }) {
 }
 
 /** Dollars rounded up to the cent, sign first ("$12,50"), as the rest of the cart writes them. */
-const usd = (amount: number, locale: Locale) => usdText(Math.ceil(amount * 100 - 1e-6) / 100, locale);
 
 export function CartView() {
   const { state, act, ready, error, status, pricing, catalogProducts, catalogReady, loadCatalog } = useMarket();
@@ -229,7 +229,7 @@ export function CartView() {
   // The Atlas balance and the recipient are chosen on the checkout page (redesign stage 6): the cart shows the total.
   const billed = withCustomsHelpFor(lines, customs, pricing.fx);
   const total = totalOf(billed);
-  const payable = total + cartDuty;
+  const payable = orderBill(total, cartDuty).total;
   const lineTotal = (item: CartItem, lines = billed) => lines.find(line => line.id === item.id)?.quote.total ?? item.quote.total;
   // Owner, 7.10.2026: with duty to pay and nothing chosen yet, "Atlas pays customs" is the starting choice. Sent once;
   // the fee then shows on the card and in the bill, and "I will pay myself" is one tap away.
@@ -259,7 +259,6 @@ export function CartView() {
   const speedTip = parcelsDiffer(speedCountries) ? deliverySpeedCopy[locale].appliesToCart : undefined;
   const speedDays = (country: string) => { const range = daysRangeFor(pricing, [country], speed); return range ? deliverySpeedCopy[locale].days(range[0], range[1]) : ""; };
   // Store orders whose delivery price is unknown: a separate hold up to the threshold, free above it.
-  const reserves = storeShippingReserves(lines, pricing);
   // One block per store parcel: one store shipping from one country (a second dispatch country is a second block).
   const parcels = state.cart.reduce<{ key: string; store: string; title: string; country: string; origin: string; items: CartItem[] }[]>((groups, item) => {
     const key = storeParcelKey(item);
@@ -566,7 +565,7 @@ export function CartView() {
   }
 
   // Each fee on its own line; the store-delivery hold and customs stay outside the amount to pay.
-  const linesFor = (duty: number, fromBalance: number, lines = sums) => <CalcLines sums={{ ...lines, customsDuty: duty, total: lines.total + duty }} locale={locale} pricing={pricing} weightKg={cartWeight} storeShippingState="none" anyFree={reserves.some(entry => entry.free)} speed={speed}>
+  const linesFor = (duty: number, fromBalance: number, lines = sums) => <CalcLines sums={{ ...lines, customsDuty: duty, total: lines.total + duty }} locale={locale} pricing={pricing} weightKg={cartWeight} storeShippingState="none" speed={speed}>
     {fromBalance > 0 && <div className="basket-lines basket-lines-credit"><div className="basket-line"><span className="basket-line-label">{c.summary.fromBalance}</span><b>−{formatSum(fromBalance, locale)}</b></div></div>}
   </CalcLines>;
   const summaryLines = linesFor(cartDuty, 0);
@@ -620,8 +619,6 @@ export function CartView() {
         {merging && <p className="basket-loading" role="status"><Loader2 size={18} className="spin" aria-hidden="true" /> {checkoutCopy[locale].merge.moving}</p>}
         <GuestProblems lines={guestProblems} locale={locale} onDismiss={(key) => guestCart.remove([key])} />
         {parcels.map(parcel => {
-          const reserve = reserves.find(entry => parcel.items.some(item => entry.itemIds.includes(item.id)));
-          const reserveShown = Boolean(reserve && reserve.reserveUsd > 0);
           // "More from {store}" (14.10.2026): only for a store the catalog has, and once per parcel, in the first note shown.
           const host = parcelStoreHost(parcel.items);
           const more = host && catalogHosts.has(host) ? <Link href={`/catalog?store=${encodeURIComponent(host)}`}>{c.item.moreFrom(parcel.store)}<ArrowRight size={14} aria-hidden="true" /></Link> : null;
@@ -629,13 +626,10 @@ export function CartView() {
           const room = parcelRoomKg(parcel.items.filter(ticked));
           return <section className="basket-parcel" key={parcel.key} aria-label={parcel.title}>
             <h2 className="basket-parcel-title">{parcels.length > 1 || parcel.items.length > 1 ? selectBox(parcel.items, s.selectStore(parcel.store)) : <Store size={16} aria-hidden="true" />}<span>{parcel.title}</span><small>{[parcel.country, speedDays(parcel.origin)].filter(Boolean).join(" · ")}</small></h2>
+            <StoreDeliveryNote items={parcel.items.filter(inCheckout)} locale={locale} pricing={pricing} />
             {productGroups(parcel.items).map(lines => lines.length === 1 ? renderItem(lines[0]) : renderGroup(lines))}
-            {/* Only an open question goes here; free store delivery is its own line in the bill. */}
-            {reserve && reserveShown && <p className="basket-parcel-note">
-              <Truck size={16} aria-hidden="true" /><span>{c.item.parcelReserve(usd(reserve.missingUsd, locale))}{more && <> {more}</>}</span>
-            </p>}
             {room !== undefined && <p className="basket-parcel-note basket-parcel-room">
-              <Package size={16} aria-hidden="true" /><span>{c.item.parcelRoom(formatKg(room, locale), parcel.store)}{!reserveShown && more && <> {more}</>}</span>
+              <Package size={16} aria-hidden="true" /><span>{c.item.parcelRoom(formatKg(room, locale), parcel.store)}{more && <> {more}</>}</span>
             </p>}
             {renderGuarantee(parcel.key, parcel.items)}
             {renderParcelServices(parcel.key, parcel.items)}
@@ -657,14 +651,10 @@ export function CartView() {
           {lines.length > 0 && <PriceHold expiresAt={earliestExpiry} c={c} />}
           <button ref={setSummaryCta} type="button" className="btn primary basket-cta" disabled={verifying} aria-busy={verifying || selecting} aria-disabled={!lines.length || selecting || undefined} aria-describedby={!lines.length ? "basket-none-hint" : undefined} onClick={() => void openCheckout()}>{verifying ? <>{c.summary.verifying}<Loader2 size={18} className="spin" aria-hidden="true" /></> : selecting ? <>{s.saving}<Loader2 size={18} className="spin" aria-hidden="true" /></> : <>{s.checkoutN(count)}<ArrowRight size={18} aria-hidden="true" /></>}</button>
           {/* What the button leads to (14.10.2026): the recipient and the checks come first; nothing is paid without a yes. */}
-          {lines.length > 0 && <ul className="basket-assurance basket-cta-assurance"><li><ShieldCheck size={16} aria-hidden="true" />{c.summary.assurance}</li></ul>}
+          {lines.length > 0 && <ul className="basket-assurance basket-cta-assurance"><li><ShieldCheck size={16} aria-hidden="true" />{launchCopy[locale].price}</li></ul>}
           {!lines.length && <p id="basket-none-hint" className="basket-none-hint" role="status"><Info size={16} aria-hidden="true" />{s.noneSelected}</p>}
           {lines.length > 0 && laterCount > 0 && <p className="basket-later-note">{s.laterCount(laterCount)}</p>}
         </div>
-        {sums.storeShippingHold > 0 && <section className="folio-outside" aria-labelledby="basket-outside-title">
-          <h3 id="basket-outside-title">{c.summary.outside}</h3>
-          <HoldNote amount={sums.storeShippingHold} locale={locale} pricing={pricing} />
-        </section>}
       </aside>
     </div>
 

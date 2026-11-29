@@ -47,23 +47,24 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
  * A store's page (redesign stage 8, 1 November 2026): the catalog filtered by this store under a compact header with the
  * store's link field and delivery days; without catalog products only the header and how to order from it. 404 for a
  * slug outside the store list. BreadcrumbList Home → Магазины → store, and the products as a CollectionPage. The page gets
- * only this store's part of the catalog (scoped seed), so its products are in the HTML however large the catalog grows.
+ * only this store's part of the catalog (scoped seed), with a slim first page when that seed is too large to inline.
  * `/stores/NIKE` and an old `/stores?brand=nike` reach it by a 308 from middleware.ts (store-pages.ts storePageRedirect).
  */
 export default async function Page({ params, searchParams }: Props) {
-  const [{ slug }, query, requested] = await Promise.all([params, searchParams, requestedPageLocale()]);
+  const [{ slug }, query, requested, locale] = await Promise.all([params, searchParams, requestedPageLocale(), pageLocale()]);
   const brand = storeBySlug(slug);
   if (!brand) notFound();
-  const { seed, counts, productIds } = await readStoreCatalog(brand.key);
+  const { seed, firstPage, counts, productIds } = await readStoreCatalog(brand.key);
   const count = counts ? counts.get(brand.key) ?? 0 : null;
   const lang = typeof query.lang === 'string' ? query.lang : undefined;
+  const initial = readCatalogQuery(query);
   // The products the page lists, as product page addresses (no prices: those are in each product's own Product data),
   // from the whole catalog: the list does not depend on whether this store's products fit into the HTML.
   const itemPaths = productIds.map(productPath);
   return <Marketplace view="stores" crumb={brand.name} crumbPath={storePath(brand.key)}>
     {itemPaths.length > 0 && <JsonLd data={collectionPage({ path: storePath(brand.key), requested, name: brand.name, itemPaths })} />}
     <CatalogSeed value={seed}>
-      <CatalogView mode="catalog" initial={readCatalogQuery(query)} lang={lang}
+      <CatalogView mode="catalog" initial={initial} firstPage={firstPage?.(initial, locale)} lang={lang}
         store={{ slug: brand.key, count, head: <StoreHead slug={brand.key} count={count} />, foot: <StoreAbout slug={brand.key} /> }} />
     </CatalogSeed>
   </Marketplace>;

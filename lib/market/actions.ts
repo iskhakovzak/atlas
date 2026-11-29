@@ -26,6 +26,7 @@ import {
   setCartDeliverySpeed,
   balanceOf,
   totalOf,
+  orderBill,
   validateSource,
   tariff,
   markNotificationsRead,
@@ -76,6 +77,7 @@ import { assertCartPolicy, defaultPolicy, productRestriction, type Policy } from
 import { customsVersion, paddedWeight, toUsd } from "./world.ts";
 import { safeImage } from "../importer/extract.ts";
 import { cookieConsentVersion } from "./cookie-consent.ts";
+import { launchContactFields } from "./launch-contact.ts";
 import { normalizePromoCode, promoDiscount, promoErrors, promoOrderSum, promoProblem, type PromoRule } from "./promo.ts";
 
 /** How long the server keeps removed cart lines for «Вернуть»: the toast shows for 8 s, the rest covers a slow network. */
@@ -84,6 +86,9 @@ const id = z.string().max(5000),
   amount = z.number().finite().nonnegative();
 export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("favorite"), id }),
+  z.object({ type: z.literal("contact-profile"), value: launchContactFields }),
+  z.object({ type: z.literal("manual-payment-record"), id, batchId: z.string().min(1).max(80), amount: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("manual-extra-record"), id, chargeId: id, amount: z.number().int().positive() }),
   z.object({ type: z.literal("order-image"), id, image: z.string().max(5000) }),
   z.object({
     type: z.literal("cart-add"),
@@ -121,11 +126,13 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cart-check") }),
   z.object({
     type: z.literal("checkout"),
-    key: id,
+    key: z.string().min(1).max(80),
     signature: z.string().max(100000),
     useBalance: z.boolean(),
     expectedCredit: amount,
     consentVersion: z.literal(customsVersion),
+    // Older demo clients omit this. Only a checkout that presents the draft offer sends it.
+    purchaseConfirmation: z.object({ version: z.string().trim().min(1).max(40), payable: amount }).optional(),
     delivery: deliveryProfileSchema.optional(),
     deliveryProfileId: z.string().min(1).max(80).optional(),
     identityProfileId: z.string().min(1).max(100).optional(),
@@ -270,10 +277,11 @@ export function applyAction(
   pricing: Pricing = tariff,
   policy: Policy = defaultPolicy,
   /** Server data an action needs besides the account: the promo code a checkout names, as stored (null: none such). */
-  extras: { promo?: PromoRule | null; now?: number } = {},
+  extras: { promo?: PromoRule | null; now?: number; manualCheckout?: boolean } = {},
 ): State {
   if (
-    (a.type === "advance" ||
+    (a.type === "manual-payment-record" || a.type === "manual-extra-record" ||
+      a.type === "advance" ||
       a.type === "receive" ||
       a.type === "confirm-store-shipping" ||
       a.type === "confirm-customs-duty" ||
@@ -419,7 +427,7 @@ export function applyAction(
       }
       if (
         (a.useBalance
-          ? Math.min(totalOf(billed) - (promo?.expected ?? 0) + (customsHelpChosen(s) ? a.customsDuty ?? 0 : 0), Math.max(0, balanceOf(s)))
+          ? Math.min(orderBill(totalOf(billed) - (promo?.expected ?? 0), customsHelpChosen(s) ? a.customsDuty ?? 0 : 0).total, Math.max(0, balanceOf(s)))
           : 0) !== a.expectedCredit
       )
         throw Error("Баланс изменился. Проверьте итог заново.");
@@ -428,7 +436,7 @@ export function applyAction(
         a.key,
         a.signature,
         a.useBalance,
-        Date.now(),
+        extras.now ?? Date.now(),
         a.consentVersion,
         a.delivery,
         deliveryProfileId,
@@ -437,8 +445,14 @@ export function applyAction(
         customs,
         a.customsDuty,
         promo,
+        a.purchaseConfirmation,
+        extras.manualCheckout,
       );
     }
+    case "contact-profile":
+      return {...s, launchContact:{...a.value,savedAt:extras.now ?? Date.now()}};
+    case "manual-payment-record":
+      return confirmDemoBatchPayment(s, a.batchId, a.amount, extras.now, true);
     case "payment-demo":
       return confirmDemoPayment(s, a.id);
     case "payment-demo-batch":
@@ -520,6 +534,8 @@ export function applyAction(
       return decideParcelClaim(s, a.id, a.claimId, a.decision, a.amount, a.note);
     case "extra-charge-cancel":
       return cancelExtraCharge(s, a.id, a.chargeId);
+    case "manual-extra-record":
+      return payExtraCharge(s, a.id, a.chargeId, a.amount, extras.now, true);
     case "extra-charge-pay":
       return payExtraCharge(s, a.id, a.chargeId, a.amount);
     case "cancel":

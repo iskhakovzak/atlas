@@ -58,7 +58,7 @@ const rows: [key: string, name: string, focus: StoreFocus, country: StoreCountry
   ['spacenk', 'Space NK', 'beauty', 'uk'], ['douglas', 'Douglas', 'beauty', 'de'], ['notino', 'Notino', 'beauty', 'cz'], ['druni', 'Druni', 'beauty', 'es'], ['arenal', 'Perfumerías Arenal', 'beauty', 'es'], ['primor', 'Primor', 'beauty', 'es'],
   ['3ina', '3INA', 'beauty', 'es'], ['saigucosmetics', 'Saigu', 'beauty', 'es'], ['kikomilano', 'KIKO Milano', 'beauty', 'it'],
 
-  ['apple', 'Apple', 'tech', 'us'], ['samsung', 'Samsung', 'tech', 'us'], ['google', 'Google Store', 'tech', 'us'], ['microsoft', 'Microsoft Store', 'tech', 'us'], ['sony', 'Sony', 'tech', 'us'],
+  ['casio', 'CASIO', 'tech', 'uk'], ['apple', 'Apple', 'tech', 'us'], ['samsung', 'Samsung', 'tech', 'us'], ['google', 'Google Store', 'tech', 'us'], ['microsoft', 'Microsoft Store', 'tech', 'us'], ['sony', 'Sony', 'tech', 'us'],
   ['xiaomi', 'Xiaomi', 'tech', 'cn'], ['oneplus', 'OnePlus', 'tech', 'us'], ['nothing', 'Nothing', 'tech', 'uk'], ['lg', 'LG', 'tech', 'us'], ['dell', 'Dell', 'tech', 'us'], ['hp', 'HP', 'tech', 'us'],
   ['lenovo', 'Lenovo', 'tech', 'us'], ['razer', 'Razer', 'tech', 'us'], ['logitech', 'Logitech', 'tech', 'us'], ['bose', 'Bose', 'tech', 'us'], ['jbl', 'JBL', 'tech', 'us'], ['gopro', 'GoPro', 'tech', 'us'],
   ['nikon', 'Nikon', 'tech', 'us'], ['anker', 'Anker', 'tech', 'us'], ['satechi', 'Satechi', 'tech', 'us'], ['spigen', 'Spigen', 'tech', 'us'], ['dyson', 'Dyson', 'tech', 'us'], ['philips', 'Philips', 'tech', 'us'],
@@ -123,7 +123,7 @@ export const heroStores: StoreBrand[] = ['nike', 'zara', 'amazon', 'apple', 'ihe
  * Roots whose bare domain is not the shop: google.com is the search engine, sony.com and philips.com are corporate
  * sites. Links to "open the store" go to the storefront host the importer already accepts (lib/importer/stores.ts).
  */
-const storefrontHomes: Record<string, string> = { 'google.com': 'store.google.com', 'sony.com': 'electronics.sony.com', 'philips.com': 'www.usa.philips.com' };
+const storefrontHomes: Record<string, string> = { 'casio.com': 'www.casio.com/uk/', 'google.com': 'store.google.com', 'sony.com': 'electronics.sony.com', 'philips.com': 'www.usa.philips.com' };
 /** The page a "open the store" link opens: a storefront root, or the brand's main storefront. */
 export function storefrontUrl(store: Pick<StoreBrand, 'storefronts'> | string) {
   const root = typeof store === 'string' ? store : store.storefronts[0].root;

@@ -7,6 +7,14 @@
 - Только администратор (`ATLAS_OPERATOR_EMAIL`): `unlock`, `bank-import`, `bank-confirm`. Остальным — 403 `err_50` / «Доступно только администратору.».
 - Все мутации пишутся в `market_audit_events` (`ledger.add`, `ledger.void`, `ledger.replace`, `ledger.auto`, `ledger.bank-import`, `accounting.settings`, `accounting.lock`, `accounting.unlock`).
 
+## Исходная смета и рабочий сценарий НДС
+
+С миграции 0019 заказ в книгах может содержать `checkoutSnapshot` с суммами на момент оформления. Поле отсутствует у старых заказов. Итог, разбивка оплаты и первоначальные суммы остаются в снимке после изменения операционных данных.
+
+- `GET /api/finance/tax-scenario?month=YYYY-MM[&revision=N]` возвращает последнюю или выбранную версию и справочные суммы по сметам заказов с отметкой об оплате.
+- `POST /api/finance/tax-scenario` принимает `{month, expectedRevision, input:{own, taxAgent, rationale}}`. Каждый из двух расчётов принимает `{amountUzs, rateBps, amountIncludesVat}` или `null`, пока условия требуют уточнения. Первое сохранение использует ревизию 0. Ставка 12% задаётся как 1200 базисных пунктов.
+- Миграция 0020 хранит параметры и рассчитанный сервером результат отдельными версиями. Запись устаревшей версии или закрытого месяца получает 409. Права такие же, как у бухгалтерии. Назначение расчёта — внутренняя сверка с бухгалтером.
+
 ## Виды записей (`kinds` в ответе `GET ?month=`)
 `ledgerKinds` из `finance.ts`: `kind → { direction: "in"|"out", group: "transit"|"expense"|"income"|"tax", ru, uz, en }`. Новые виды:
 - `balance_payment` — in, transit, «Оплата с внутреннего баланса» (клиент оплатил заказ балансом; внутреннее движение, не приход денег).
@@ -22,10 +30,10 @@
 | `goods_purchase` | `status ≥ 1` («Выкуплен»), не отменён | `orderFinance.goods` (товар без курсовой наценки + одобренные изменения цены) | день события «Выкуплен» в истории |
 | `store_shipping` | `storeShippingSettlement.actual > 0` (при доплате — только после согласия клиента, иначе `estimated`) | `actual` | день события в истории |
 | `customs_paid` | есть `customsSettlement` | `actual` (при неподтверждённой доплате — `estimated`) | `customsSettlement.at` |
-| `balance_refund-settlement` | `settlement.refund > 0` | `refund` | день события «Взвешивание завершено» |
-| `balance_refund-store-shipping` | `storeShippingSettlement.refund > 0` | `refund` | день события |
-| `balance_refund-customs` | `customsSettlement.refund > 0` | `refund` | `customsSettlement.at` |
-| `balance_refund-cancel` | заказ отменён | то, что было у Atlas: `payment.amount` (если была отметка оплаты) + `balanceUsed` | день события «Заказ отменён» |
+| `balance_refund-settlement` | возврат после взвешивания | запись баланса `settlement:<id>` | день зачисления |
+| `balance_refund-store-shipping` | возврат разницы по доставке магазина | запись баланса `store-shipping:<id>` | день зачисления |
+| `balance_refund-customs` | возврат остатка предоплаты пошлины | запись баланса `customs-duty:<id>` | день зачисления |
+| `balance_refund-cancel` | возврат при отмене | запись баланса `cancel:<id>` | день зачисления |
 
 Не автоматизируется: расход перевозчика (`carrier`), комиссии платёжной системы и банка, прочие расходы — вводятся вручную. `customs_help_fee` автозаписью **не** создаётся: комиссия за помощь с таможней уже входит в доход заказа (`services` в `market_order_finance`), запись в журнале удвоила бы доход.
 

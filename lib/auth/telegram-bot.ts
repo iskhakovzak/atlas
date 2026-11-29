@@ -1,4 +1,4 @@
-import {withCyrillic} from '../market/uz-cyrl.ts';
+import {toCyrillic,withCyrillic} from '../market/uz-cyrl.ts';
 /**
  * Sign-in through the Atlas Telegram bot (owner, 6 October 2026): the button opens the Telegram app with a
  * one-time start token, the bot asks to confirm, and the page that started it signs in by itself.
@@ -25,9 +25,14 @@ export function botLinks(bot: string, token: string) {
   return { app: `tg://resolve?domain=${encodeURIComponent(bot)}&start=${token}`, web: `https://t.me/${encodeURIComponent(bot)}?start=${token}` };
 }
 
-type Lang = 'ru' | 'uz' | 'en';
-export function botLang(code: unknown): Lang {
+export const botLanguages = ['ru', 'uz', 'oz', 'en'] as const;
+export type BotLanguage = typeof botLanguages[number];
+export function isBotLanguage(value:unknown):value is BotLanguage {
+  return typeof value==='string' && (botLanguages as readonly string[]).includes(value);
+}
+export function botLang(code: unknown): BotLanguage {
   const value = typeof code === 'string' ? code.toLowerCase() : '';
+  if (value==='oz'||/^uz[-_]cyrl(?:[-_]|$)/.test(value)) return 'oz';
   return value.startsWith('uz') ? 'uz' : value.startsWith('en') ? 'en' : 'ru';
 }
 export const botText = /*@__PURE__*/withCyrillic({
@@ -41,6 +46,7 @@ export const botText = /*@__PURE__*/withCyrillic({
     expired: 'Ссылка для входа устарела. Вернитесь на сайт и нажмите «Войти через Telegram» ещё раз.',
     hello: '<b>Atlas — покупки в магазинах мира с доставкой в Ташкент</b>\n\nЧтобы войти, откройте сайт и нажмите «Войти через Telegram».',
     open: 'Открыть Atlas',
+    menu: 'Главное меню бота',
     toast: 'Вход подтверждён',
   },
   uz: {
@@ -53,6 +59,7 @@ export const botText = /*@__PURE__*/withCyrillic({
     expired: 'Kirish havolasi eskirgan. Saytga qaytib, «Telegram orqali kirish»ni yana bosing.',
     hello: '<b>Atlas — dunyo do‘konlaridan Toshkentga yetkazib berish bilan xaridlar</b>\n\nKirish uchun saytni ochib, «Telegram orqali kirish»ni bosing.',
     open: 'Atlasni ochish',
+    menu: 'Bot bosh menyusi',
     toast: 'Kirish tasdiqlandi',
   },
   en: {
@@ -65,27 +72,42 @@ export const botText = /*@__PURE__*/withCyrillic({
     expired: 'This sign-in link has expired. Go back to the site and tap “Sign in with Telegram” again.',
     hello: '<b>Atlas — shopping from stores worldwide with delivery to Tashkent</b>\n\nTo sign in, open the site and tap “Sign in with Telegram”.',
     open: 'Open Atlas',
+    menu: 'Bot main menu',
     toast: 'Sign-in confirmed',
   },
-}) satisfies Record<Lang, Record<string, string>>;
+}) satisfies Record<BotLanguage, Record<string, string>>;
 
 export type BotUpdate =
-  | { kind: 'start'; chatId: number; token?: string; lang: Lang }
-  | { kind: 'confirm'; callbackId: string; chatId: number; messageId: number; token: string; lang: Lang; user: { id: string; name: string }; media: boolean }
+  | { kind: 'start'; chatId: number; token?: string; lang: BotLanguage }
+  | { kind: 'confirm'; callbackId: string; chatId: number; messageId: number; token: string; lang: BotLanguage; user: { id: string; name: string; username?: string }; media: boolean }
   // Order notices (lib/market/telegram-notices-server.ts). `subject` is the sender's "tg:<id>".
   /** Plain /start too: it completes a "Turn on" pressed on the site within the last 30 minutes. */
-  | { kind: 'notify'; chatId: number; subject: string; lang: Lang; plain: boolean }
-  | { kind: 'stop'; chatId: number; subject: string; lang: Lang }
+  | { kind: 'notify'; chatId: number; subject: string; lang: BotLanguage; plain: boolean }
+  | { kind: 'stop'; chatId: number; subject: string; lang: BotLanguage }
   /** Any other text: the bot does not read replies and points to support (at most once an hour per chat). */
-  | { kind: 'text'; chatId: number; subject: string; lang: Lang };
+  | { kind: 'text'; chatId: number; subject: string; lang: BotLanguage };
 
-/** The bot's command menu: only /stop, in the languages Telegram users here have; the default is Uzbek. */
+const commands=['start','orders','tickets','help','settings','language','stop'] as const;
+const commandList=(descriptions:readonly [string,string,string,string,string,string,string]) =>
+  commands.map((command,index)=>({command,description:descriptions[index]}));
+const uzCommands=commandList(['Bosh menyu','Buyurtmalarim','Murojaatlarim','Yordam','Sozlamalar','Tilni o‘zgartirish','Buyurtma bildirishnomalarini o‘chirish']);
 export const botCommands = {
-  default: [{ command: 'stop', description: 'Buyurtma bildirishnomalarini o‘chirish' }],
-  ru: [{ command: 'stop', description: 'Выключить уведомления о заказах' }],
-  uz: [{ command: 'stop', description: 'Buyurtma bildirishnomalarini o‘chirish' }],
-  en: [{ command: 'stop', description: 'Turn off order notifications' }],
-} as const;
+  default: uzCommands,
+  ru: commandList(['Главное меню','Мои заказы','Мои обращения','Помощь Atlas','Настройки','Сменить язык','Выключить уведомления о заказах']),
+  uz: uzCommands,
+  oz: uzCommands.map(item=>({...item,description:toCyrillic(item.description)})),
+  en: commandList(['Main menu','My orders','My support tickets','Atlas help','Settings','Change language','Turn off order notifications']),
+};
+export const telegramMenuVersion=1;
+
+/** Telegram's public command locales use two-letter ISO codes. Uzbek Cyrillic is picked in a private chat. */
+export function telegramPublicCommandMenus() {
+  return (['default','all_private_chats'] as const).flatMap(type=>
+    (['default','ru','uz','en'] as const).map(language=>({
+      scope:{type}, ...(language==='default'?{}:{language_code:language}), commands:botCommands[language],
+    })),
+  );
+}
 
 /**
  * The Telegram an account's order notices may go to, from the rows already read (lib/auth/server.ts
@@ -124,7 +146,7 @@ function person(from: Raw | undefined) {
   if (!from || !/^\d{1,20}$/.test(String(from.id ?? '')) || from.is_bot === true) return undefined;
   const name = [from.first_name, from.last_name].filter(value => typeof value === 'string' && value.trim()).join(' ').slice(0, 120);
   const username = typeof from.username === 'string' ? from.username.slice(0, 64) : '';
-  return { id: String(from.id), name: name || (username ? '@' + username : '') };
+  return { id: String(from.id), name: name || (username ? '@' + username : ''), ...(/^[a-z0-9_]{4,32}$/i.test(username)?{username}:{}) };
 }
 
 /**

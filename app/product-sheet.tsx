@@ -1,5 +1,5 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {BadgeCheck,RotateCw} from 'lucide-react';
 import {X} from 'lucide-react';
 import {Sheet,SheetContent,SheetTitle,SheetDescription,SheetClose} from '@/components/ui/sheet';
@@ -21,6 +21,7 @@ import {officialBadgeLabel,officialListing,officialStoreText} from '@/lib/market
 import {uzText} from '@/lib/market/uz-cyrl';
 import {StoreBadge} from './store-logo';
 import {productPath} from '@/lib/market/catalog-links';
+import {recordShoppingProduct} from '@/lib/market/customer-engagement';
 // Styles of this lazily loaded part: they arrive with its chunk, before it renders. The product page is the link
 // page's component, so its rules come along (vite.config.ts gives the file its own chunk, named as on the server).
 import './styles/link-pages.css';
@@ -36,6 +37,9 @@ export function ProductSheet({product,variant,onClose}:{product:Product|null;var
   const side=useSheetSide();
   const swipe=useSwipeClose(onClose);
   const {state}=useMarket();
+  const productId=product?.id;
+  const opener=useRef<HTMLElement|null>(null);
+  useEffect(()=>{if(productId)recordShoppingProduct(productId)},[productId]);
   const t=productDetailCopy[state.communication.language as Locale];
   // The product stays on the sheet while it slides away (×, swipe, Escape or Back all close it the same way): without
   // it the sheet emptied at once and seemed to vanish (owner, 2 November 2026). A newly opened product replaces it.
@@ -47,7 +51,18 @@ export function ProductSheet({product,variant,onClose}:{product:Product|null;var
   const {full,failed,retry}=useFullCatalogProduct(view as MerchantFind|null);
   return <Sheet open={!!product} onOpenChange={open=>{if(!open)onClose()}}>
     {/* Focus goes to the sheet itself, not the "×": a ring on the close button was the first thing seen on every open. */}
-    <SheetContent side={side} showCloseButton={false} className={'product-sheet pd-sheet product-sheet-'+side} onOpenAutoFocus={event=>{event.preventDefault();(event.currentTarget as HTMLElement|null)?.focus({preventScroll:true})}}>
+    <SheetContent side={side} showCloseButton={false} className={'product-sheet pd-sheet product-sheet-'+side} onOpenAutoFocus={event=>{
+        event.preventDefault();
+        const active=document.activeElement;
+        opener.current=active instanceof HTMLElement && active!==document.body ? active : null;
+        (event.currentTarget as HTMLElement|null)?.focus({preventScroll:true});
+      }} onCloseAutoFocus={event=>{
+        if(opener.current?.isConnected){
+          event.preventDefault();
+          opener.current.focus({preventScroll:true});
+        }
+        opener.current=null;
+      }}>
       {side==='bottom'&&<span className="sheet-handle" aria-hidden="true" {...swipe}/>}
       {view&&<>
         <SheetTitle className="sr-only">{view.name}</SheetTitle>

@@ -1,8 +1,11 @@
 "use client";
+import {telegramHelpUrl} from '@/lib/market/telegram-commerce';
+import {launchCopy} from '@/lib/market/launch-copy';
 
 import {ArrowRight,ArrowUpRight,FileText,LifeBuoy,MessageCircle,Package,ShieldCheck,Smartphone,Trash2} from "lucide-react";
 import Link from "@/components/site-link";
 import {useMarket} from "@/lib/market/store";
+import {instagramProfileUrl} from "@/lib/market/site-content";
 import {signInPath} from "@/lib/market/access";
 import type {Locale} from "@/lib/market/i18n";
 import {PageHeading} from "./market-ui";
@@ -52,16 +55,17 @@ const copy=/*@__PURE__*/withCyrillic({
 });
 
 export function SupportView(){
- const {status,sessionHint,siteContent,pricing}=useMarket();
+ const {status,sessionHint,siteContent,pricing,telegramBot}=useMarket();
  const {locale,c}=useHomeCopy();
  const t=copy[locale];
  const {contacts}=siteContent;
+ const botLink=telegramHelpUrl(telegramBot,locale);
  const links=[
-  contacts.telegramSupport&&{href:`https://t.me/${contacts.telegramSupport}`,label:c.footer.telegramSupport,value:"@"+contacts.telegramSupport},
+  botLink&&telegramBot?{href:botLink,label:launchCopy[locale].help,value:"@"+telegramBot}:contacts.telegramSupport&&{href:`https://t.me/${contacts.telegramSupport}`,label:c.footer.telegramSupport,value:"@"+contacts.telegramSupport},
   contacts.telegramChannel&&{href:`https://t.me/${contacts.telegramChannel}`,label:c.footer.telegramChannel,value:"@"+contacts.telegramChannel},
   contacts.phone&&{href:`tel:${contacts.phone.replace(/[^+\d]/g,"")}`,label:c.footer.phone,value:contacts.phone},
   contacts.supportEmail&&{href:`mailto:${contacts.supportEmail}`,label:t.email,value:contacts.supportEmail},
-  contacts.instagram&&{href:`https://instagram.com/${contacts.instagram}`,label:c.footer.instagram,value:"@"+contacts.instagram},
+  contacts.instagram&&{href:instagramProfileUrl(contacts.instagram),label:c.footer.instagram,value:"@"+contacts.instagram},
  ].filter((item):item is {href:string;label:string;value:string}=>Boolean(item));
  // While the account loads, a session cookie already means "signed in" (as the header shows it): no guest button flashes.
  const signedIn=status==="authenticated"||(status==="loading"&&sessionHint);

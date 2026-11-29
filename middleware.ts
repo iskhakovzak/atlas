@@ -9,7 +9,7 @@ import { applyCspRollback, cspReportOnly } from "@/lib/security/csp";
 /** Old document pages → their section of /account/documents (query kept, e.g. ?recipient=). */
 export const movedDocumentPages: Record<string, string> = { "/identity": "#passports", "/declaration": "#declarations" };
 
-// `?lang=uz|oz|ru|en` is the hreflang version of a page: the server renders it in that language,
+// An explicit `?lang=uz|oz|ru|en` selects the language the server renders,
 // so crawlers that do not run scripts see the same text as the title. The browser then saves the
 // choice (lib/market/store.tsx). A client-sent header is always replaced, never trusted.
 export function middleware(request: NextRequest) {

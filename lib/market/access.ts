@@ -1,4 +1,4 @@
-import {loginPath} from '../auth/return-to.ts';
+import {loginPath,safeReturnTo} from '../auth/return-to.ts';
 export type SessionStatus = 'loading' | 'guest' | 'authenticated' | 'error';
 // The cart and /cart/checkout are open to guests (redesign stage 6): the cart lives in the browser, sign-in is inside the checkout.
 // The parcel-first profile (stage 7): documents, settings and parcel pages stay member-only.
@@ -105,6 +105,8 @@ export function resolveAccess(input: { email?: string | null; method?: string | 
  * Customer-only actions (cancel, approve-extra, checkout…) are never operator actions: `undefined`.
  */
 export const operatorActions: Record<string, { permission: Permission; roles?: readonly StaffRole[] }> = {
+  'manual-payment-record': { permission: 'finance.write' },
+  'manual-extra-record': { permission: 'finance.write' },
   'advance': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-store-shipping': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-customs-duty': { permission: 'operations.act', roles: ['procurement'] },
@@ -151,6 +153,7 @@ export const operationsKindPermissions: Record<string, Permission> = {
   'customer-note': 'customers.manage',
   'staff-deactivate': 'staff.manage',
   'admin-settings': 'system.manage',
+  'attention-dismissal': 'system.manage',
   'projection-rebuild': 'system.manage',
   'passport-scans-purge': 'system.manage',
 };
@@ -179,6 +182,10 @@ export function viewAccess(view: string, status: SessionStatus, access: AccessLi
   if (!adminViews.has(view)) return 'allow';
   const required = adminViewPermissions[view];
   return (required ? hasPermission(access, required) : hasStaffAccess(access)) ? 'allow' : 'forbidden';
+}
+export function isStaffSignInTarget(returnTo: string) {
+  const pathname = new URL(safeReturnTo(returnTo), 'https://atlas.local').pathname;
+  return adminViews.has(pathname.slice(1).replace(/\/$/, ''));
 }
 export function signInPath(returnTo = '/') {
   return loginPath(returnTo);

@@ -57,9 +57,13 @@ export function deliveryDaysFor(
   return pricing.deliveryDays?.[region] ?? siteContent.deliveryDays[region];
 }
 
-/** Code defaults: nothing is filled here. Pages read the stored document through `useMarket().siteContent`. */
+export function instagramProfileUrl(username: string): string {
+  return `https://www.instagram.com/${username}/`;
+}
+
+/** Code defaults for public business details. Published settings can provide a different handle. */
 export const siteContent: SiteContent = {
-  contacts: { telegramSupport: null, telegramChannel: null, phone: null, instagram: null, supportEmail: null, supportHours: null, pickupAddress: null },
+  contacts: { telegramSupport: null, telegramChannel: null, phone: null, instagram: 'atlasmarket.uzb', supportEmail: null, supportHours: null, pickupAddress: null },
   legal: { entityName: null, inn: null, address: null },
   apps: { appStoreUrl: null, playStoreUrl: null },
   // Express routes and approximate times from the owner (6 October 2026): 5–9 business days from the US, 7–9 elsewhere,

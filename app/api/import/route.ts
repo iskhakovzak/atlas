@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { describeImportDiagnostic, fetchProduct, isAmazonUsUrl, ManualEntryFallbackError, UnsupportedStoreError, validateManualSourceUrl } from '@/lib/importer/fetch';
 import { isBrowserStoreHost, isManualEntryStoreHost, isSupportedStoreHost } from '@/lib/importer/stores';
 import { merchantRequest } from '@/lib/importer/worker-fetch';
-import { canonicalProductUrl } from '@/lib/importer/source-identity';
+import { canonicalProductUrl, isKnownNonProductImportUrl, ProductPageRequiredError } from '@/lib/importer/source-identity';
 import { isConfirmedEbaySoldOut } from '@/lib/importer/ebay';
 import { desktopStoreUrl, expandShortLink, isShortLink } from '@/lib/importer/short-links';
 import { createImportFlights, freshRetryGapMs } from '@/lib/importer/import-flight';
@@ -11,7 +11,7 @@ import { dedupeSafeImages } from '@/lib/importer/extract';
 import { database, deferBackground, sameOrigin, json, failure, HttpError, requestJson } from '@/lib/market/server';
 import { currentUser } from '@/lib/auth/server';
 import { importRateBuckets } from '@/lib/market/import-preview';
-import { apiErrorMessage, importManualEntryMessage, importManualStoreMessage, importPendingMessage, requestLocale, serverError } from '@/lib/market/i18n';
+import { apiErrorMessage, importManualEntryMessage, importManualStoreMessage, importPendingMessage, importProductPageRequired, requestLocale, serverError } from '@/lib/market/i18n';
 import { translateDomainError } from '@/lib/market/domain-errors';
 import { classifyImportError } from '@/lib/market/import-monitor';
 import { importMonitorLive, monitorImport } from '@/lib/market/import-monitor-server';
@@ -60,6 +60,15 @@ export async function POST(request: Request) {
     const warm = Boolean(payload.data.warm);
 
     const failed = (error: unknown) => {
+      if (error instanceof ProductPageRequiredError) {
+        const page = new URL(sourceUrl);
+        return json({
+          sourceUrl: page.origin + page.pathname,
+          error: importProductPageRequired(locale),
+          errorKind: 'product-page-required',
+          manualEntryAvailable: false,
+        }, 422);
+      }
       // Walmart through Bright Data: the collection is still running. The client asks again after retryAfterMs;
       // the same snapshot is polled, never collected (and paid for) twice.
       if (error instanceof ManualEntryFallbackError && error.reason === 'pending') {
@@ -80,11 +89,16 @@ export async function POST(request: Request) {
         : unsupported ? serverError(locale, unsupported.code, { count: unsupported.supportedStoreCount })
         : locale === 'ru' ? (error as Error).message : translateDomainError((error as Error).message, locale) ?? apiErrorMessage(422, locale);
       const partial = error instanceof ManualEntryFallbackError ? error.partial : undefined;
-      // Every failure opens the form (owner, 30.10.2026), never a bare error. When the store could not answer, the
-      // customer may fill it in and order by hand (orderByHand: the cart accepts the confirmation only then); a link to
-      // a missing product says so instead (errorKind 'link').
+      // When the store could not answer, the customer may fill it in and order by hand (orderByHand).
+      // An errorKind of 'link' shows the store's message for a missing product.
       const kind = classifyImportError(error)?.kind;
       return json({ ...partial, sourceUrl, error: message, ...(unsupported ? { errorCode: unsupported.code } : {}), manualEntryAvailable: true, orderByHand: canManuallyEnter, monitored, ...(kind === 'link' ? { errorKind: 'link' } : {}) }, 422);
+    };
+
+    const reportFailure = (error: unknown, url: string, options: {replay?: boolean} = {}) => {
+      const diagnostic = error instanceof ManualEntryFallbackError ? describeImportDiagnostic(error.diagnostic) : '';
+      const event = classifyImportError(error, diagnostic);
+      if (event) monitorImport(request, user, {host: new URL(url).hostname, url, ...event, quiet: warm, ...options});
     };
 
     // Answers that ask no store, so they are given before the rate limit: a wall or an incomplete page from the last
@@ -93,12 +107,12 @@ export async function POST(request: Request) {
     // and the stored import. Automatic opens can reuse a just-completed warm check. An explicit retry needs a new
     // answer. Amazon US prices depend on the delivery location and are never cached.
     const known = async (cacheOnly = false) => {
-      const host = new URL(sourceUrl).hostname;
-      if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host)) return undefined;
+      const page = new URL(sourceUrl);
+      const host = page.hostname;
+      if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host) || isKnownNonProductImportUrl(page)) return undefined;
       const wall = cacheOnly ? undefined : flights.recentFailure(sourceUrl, fresh ? freshRetryGapMs : undefined);
       if (wall) {
-        const sorted = warm ? undefined : classifyImportError(wall);
-        if (sorted) monitorImport(request, user, { host, url: sourceUrl, ...sorted, replay: true });
+        if (!warm) reportFailure(wall, sourceUrl, {replay: true});
         return failed(wall);
       }
       const recentOnly = !cacheOnly && fresh;
@@ -158,8 +172,15 @@ export async function POST(request: Request) {
         if (answer) { timings.lookup = performance.now() - started; return timed(answer); }
       }
     }
-    const host = new URL(sourceUrl).hostname;
-    const liveLocationRequired = isAmazonUsUrl(new URL(sourceUrl));
+    const page = new URL(sourceUrl);
+    const host = page.hostname;
+    if (isKnownNonProductImportUrl(page)) {
+      const error = new ProductPageRequiredError();
+      if (!warm) reportFailure(error, sourceUrl);
+      timings.lookup = performance.now() - started;
+      return timed(failed(error));
+    }
+    const liveLocationRequired = isAmazonUsUrl(page);
 
     // A site outside the store list, or a store Atlas cannot read, is not asked: the page opens the form for the
     // customer's own entry right away, with the confirmation checkbox, and the line can be ordered.
@@ -182,14 +203,12 @@ export async function POST(request: Request) {
     const url = sourceUrl;
     timings.lookup = performance.now() - started;
     const merchantStarted = performance.now();
-    const { outcome, checkedAt: fetchedAt } = await flights.run(url, async () => {
+    const { outcome, checkedAt: fetchedAt, leader } = await flights.run(url, async () => {
       try { return await fetchProduct(url, merchantRequest); }
       finally { timings.merchant = performance.now() - merchantStarted; }
     }, async ({outcome, checkedAt}) => {
       if (!outcome.ok) {
-        const diagnostic = outcome.error instanceof ManualEntryFallbackError ? describeImportDiagnostic(outcome.error.diagnostic) : '';
-        const sorted = classifyImportError(outcome.error, diagnostic);
-        if (sorted) monitorImport(request, user, { host, url, ...sorted, quiet: warm });
+        reportFailure(outcome.error, url);
         if (isConfirmedEbaySoldOut(outcome.error)) {
           const error = outcome.error;
           deferBackground(import('@/lib/market/catalog-refresh').then(({ refreshCatalogFromLiveImport }) => refreshCatalogFromLiveImport(url, { error }, checkedAt)), 'Catalog live stock update failed');
@@ -220,7 +239,11 @@ export async function POST(request: Request) {
       deferBackground(import('@/lib/market/catalog-refresh').then(({ refreshCatalogFromLiveImport }) => refreshCatalogFromLiveImport(url, { data }, checkedAt)), 'Catalog live refresh failed');
     });
     timings.merchant ??= performance.now() - merchantStarted;
-    if (!outcome.ok) return timed(failed(outcome.error));
+    if (!outcome.ok) {
+      // The shared merchant attempt is counted once. A foreground follower still gets its own customer notice.
+      if (!leader && !warm) reportFailure(outcome.error, url, {replay: true});
+      return timed(failed(outcome.error));
+    }
     return timed(json({ ...outcome.data, fetchedAt, expiresAt: fetchedAt + importCacheMs, cached: false }));
   } catch (error) {
     return timed(await failure(error, request));

@@ -246,3 +246,12 @@ html[data-theme="dark"] .home-main .home-trust-icon { color: var(--link); }
   .home-main .home-bill-note { display: none; }
   .home-main .home-bill-total strong { font-size: var(--fs-24); }
 }
+
+.home-hero .home-telegram-help {
+  display: inline-flex;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-block: var(--space-3) var(--space-1);
+  min-height: 48px;
+}
+@media (max-width: 480px) { .home-hero .home-telegram-help { width: 100%; } }

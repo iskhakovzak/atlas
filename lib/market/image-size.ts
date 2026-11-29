@@ -1,3 +1,5 @@
+import { isChanelPhotoPath } from './chanel-photo.ts';
+
 // Store photos are saved at the store's full size (Amazon 1500 px, Nike 1070 px, Target 800 px) while a card shows
 // 150-250 px and a cart line 52-80 px. sizedImage asks the store's own image server for a copy about `px` wide, for
 // the URL schemes below only; any other address comes back unchanged. The saved address never changes: this is
@@ -20,6 +22,9 @@ export function sizedImage(src: string, px: number): string {
   let url: URL;
   try { url = new URL(src); } catch { return src; }
   const host = url.hostname.toLowerCase(), size = Math.round(px);
+  if (host === 'www.chanel.com' && !url.port && !url.username && !url.password && !url.search && isChanelPhotoPath(url.pathname)) {
+    return '/api/chanel-photo?path=' + encodeURIComponent(url.pathname);
+  }
   // Amazon: the size sits in the file name, "71abc._AC_SL1500_.jpg" (SL/UL the longer side, SX/UX the width,
   // SY/UY the height). Only the number changes: dropping or adding "AC" would crop the white margins differently.
   if (host === 'm.media-amazon.com' && url.pathname.startsWith('/images/I/')) {

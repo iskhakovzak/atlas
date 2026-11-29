@@ -11,12 +11,25 @@ export type ProjectionStatement={
 };
 export type ProjectionDb={prepare(sql:string):ProjectionStatement;batch(statements:ProjectionStatement[]):Promise<unknown>};
 
+// A new app build can start before migration 0019. Probe only while there are snapshots to write and recheck a
+// missing column after a minute so a running instance picks up the migration without waiting for a restart.
+const checkoutSnapshotSchemaByDb = new WeakMap<ProjectionDb, { available: boolean; recheckAt: number }>();
+async function canProjectCheckoutSnapshot(db: ProjectionDb): Promise<boolean> {
+  const now = Date.now();
+  const cached = checkoutSnapshotSchemaByDb.get(db);
+  if (cached && now < cached.recheckAt) return cached.available;
+  const { results } = await db.prepare('PRAGMA table_info(market_order_finance)').all<{ name: string }>();
+  const available = results.some(column => column.name === 'checkout_snapshot');
+  checkoutSnapshotSchemaByDb.set(db, { available, recheckAt: available ? Infinity : now + 60_000 });
+  return available;
+}
+
 /**
  * Everything the projection of one order is derived from: the order itself and its demo payment entry (the auto
  * ledger reads it). Two equal fingerprints give identical rows, so an unchanged order needs no write.
  */
 export function orderFingerprint(order:Order,entries:State['entries']){
- const payment=entries.find(entry=>entry.id==='demo-payment:'+order.id);
+ const payment=entries.find(entry=>entry.id==='demo-payment:'+order.id||entry.id==='manual-payment:'+order.id);
  return JSON.stringify(payment?[order,payment]:[order]);
 }
 
@@ -56,6 +69,7 @@ export async function foreignOrderIds(db:ProjectionDb,id:string,orderIds:string[
 export function feeLines(order:Order){
  const fees=[['item','Товар',order.quote.merchandise],['service','Сервис Atlas',order.quote.service],['buyout','Комиссия за выкуп',order.quote.buyout??0],['conversion','Конвертация',order.quote.conversion??0],['merchant_shipping','Доставка магазина',order.quote.sourceShipping??0],['international_shipping','Международная доставка',order.quote.shipping],['delivery_margin','Маржа доставки',order.quote.deliveryMargin??0],['international_reserve','Резерв доставки',order.quote.reserve],['optional_services','Дополнительные услуги',order.quote.optionalServices??0],['customs_help','Оплата таможни через Atlas',order.quote.customsHelp??0],['customs_duty','Предоплата пошлины',order.quote.customsDuty??0],['insurance','Гарантия сохранности Atlas',(order.quote.serviceFees??[]).reduce((sum,fee)=>sum+fee.amount,0)]] as const;
  const lines:[string,string,string,number,number][]=fees.map(([kind,label,amount])=>[`${order.id}:${kind}`,kind,label,amount,order.createdAt]);
+ if(order.quote.vat)lines.push([`${order.id}:vat`,'vat','НДС 12%',order.quote.vat,order.createdAt]);
  // A promo code's discount on the Atlas fee (redesign stage 6), as a negative line; only on orders that had one.
  if(order.quote.promoDiscount)lines.push([`${order.id}:promo_discount`,'promo_discount',`Скидка по промокоду ${order.promo?.code??''}`.trim(),-order.quote.promoDiscount,order.createdAt]);
  for(const adjustment of (order.changeRequests??[]).filter(item=>item.status==='approved'&&item.amountDelta!==0))lines.push([`${order.id}:adjustment:${adjustment.id}`,`adjustment_${adjustment.kind}`,adjustment.title,adjustment.amountDelta,adjustment.respondedAt??adjustment.createdAt]);
@@ -87,9 +101,30 @@ export async function writeProjection(db:ProjectionDb,id:string,state:State,opti
  await db.batch(statements);
  // The books (migration 0009) in their own batch: a database without the table still syncs everything above.
  if(orders.length)try{
-  // An order with a promo discount also writes promo_discount (migration 0017). Such orders exist only once the promo
-  // tables do, so a database before 0017 never gets a statement naming the new column.
-  await db.batch(orders.map(order=>{const f=orderFinance(order,id),promo=f.promoDiscount?1:0;return db.prepare(`INSERT INTO market_order_finance (order_id,customer_id,status,created_at,paid_at,month,goods,store_shipping,reserve,payable,commission,delivery,fx_gain,services,revenue,updated_at${promo?',promo_discount':''}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${promo?',?':''}) ON CONFLICT(order_id) DO UPDATE SET customer_id=excluded.customer_id,status=excluded.status,paid_at=excluded.paid_at,month=excluded.month,goods=excluded.goods,store_shipping=excluded.store_shipping,reserve=excluded.reserve,payable=excluded.payable,commission=excluded.commission,delivery=excluded.delivery,fx_gain=excluded.fx_gain,services=excluded.services,revenue=excluded.revenue,updated_at=excluded.updated_at${promo?',promo_discount=excluded.promo_discount':''} WHERE market_order_finance.customer_id=excluded.customer_id`).bind(f.orderId,f.customerId,f.status,f.createdAt,f.paidAt??null,f.month??null,f.goods,f.storeShipping,f.reserve,f.payable,f.commission,f.delivery,f.fxGain,f.services,f.revenue,now,...(promo?[f.promoDiscount]:[]))}));
+  const hasSnapshotColumn = orders.some(order => order.checkoutSnapshot) && await canProjectCheckoutSnapshot(db);
+  await db.batch(orders.map(order => {
+    const f = orderFinance(order, id);
+    const columns = ['order_id', 'customer_id', 'status', 'created_at', 'paid_at', 'month', 'goods', 'store_shipping',
+      'reserve', 'payable', 'commission', 'delivery', 'fx_gain', 'services', 'revenue', 'updated_at'];
+    const values = [f.orderId, f.customerId, f.status, f.createdAt, f.paidAt ?? null, f.month ?? null, f.goods,
+      f.storeShipping, f.reserve, f.payable, f.commission, f.delivery, f.fxGain, f.services, f.revenue, now];
+    // Promo orders only exist once migration 0017 is installed.
+    if (f.promoDiscount) {
+      columns.push('promo_discount');
+      values.push(f.promoDiscount);
+    }
+    const updates = columns.slice(1).map(column => `${column}=excluded.${column}`);
+    if (hasSnapshotColumn && f.checkoutSnapshot) {
+      columns.push('checkout_snapshot');
+      values.push(JSON.stringify(f.checkoutSnapshot));
+      updates.push('checkout_snapshot=coalesce(market_order_finance.checkout_snapshot,excluded.checkout_snapshot)');
+    }
+    return db.prepare(`INSERT INTO market_order_finance (${columns.join(',')})
+      SELECT ${values.map(() => '?').join(',')}
+      WHERE EXISTS (SELECT 1 FROM market_order_records WHERE id=? AND customer_id=?)
+      ON CONFLICT(order_id) DO UPDATE SET ${updates.join(',')}
+      WHERE market_order_finance.customer_id=excluded.customer_id`).bind(...values, f.orderId, f.customerId);
+  }));
  }catch(error){console.error('Order finance projection failed',error)}
  return {orders,foreign};
 }

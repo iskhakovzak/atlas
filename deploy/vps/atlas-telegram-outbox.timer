@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry queued Atlas Telegram messages
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=15s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

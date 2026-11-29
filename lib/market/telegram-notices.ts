@@ -6,6 +6,7 @@ import { noticesCopy } from './notices-copy.ts';
 import { withCyrillic } from './uz-cyrl.ts';
 import { telegramSilent } from './telegram-state.ts';
 import { productTitle } from './product-name.ts';
+import { escapeTelegramHtml as escapeHtml } from './telegram-format.ts';
 
 // Order notices in Telegram: the bot's words and the message built from the account's new notices.
 // The words hold no HTML: Uzbek Cyrillic is transliterated from the Latin copy and would turn <b> into <б>.
@@ -22,7 +23,7 @@ export const telegramCopy = /*@__PURE__*/withCyrillic({
     notifyStart: 'Чтобы получать сюда уведомления о заказах, включите их в кабинете Atlas.',
     notifyFailed: 'Не получилось включить уведомления. Отправьте /start ещё раз через минуту.',
     openSettings: 'Открыть настройки',
-    autoReply: 'Этот бот только присылает уведомления и не читает ответы. Вопрос по заказу — напишите в поддержку.',
+    autoReply: 'Для вопроса по заказу откройте /orders. Все диалоги с поддержкой доступны в /tickets.',
     contactSupport: 'Написать в поддержку',
     action: 'Нужно ваше действие',
     batch: (count: number) => `Новости по заказам: ${count}`,
@@ -44,7 +45,7 @@ export const telegramCopy = /*@__PURE__*/withCyrillic({
     notifyStart: 'Buyurtmalar haqidagi bildirishnomalarni bu yerda olish uchun ularni Atlas kabinetida yoqing.',
     notifyFailed: 'Bildirishnomalarni yoqib bo‘lmadi. Bir daqiqadan so‘ng /start ni qayta yuboring.',
     openSettings: 'Sozlamalarni ochish',
-    autoReply: 'Bu bot faqat bildirishnoma yuboradi va javoblarni o‘qimaydi. Buyurtma bo‘yicha savol bo‘lsa — yordam xizmatiga yozing.',
+    autoReply: 'Buyurtma bo‘yicha savol uchun /orders bo‘limini oching. Yordam bilan yozishmalar /tickets bo‘limida.',
     contactSupport: 'Yordamga yozish',
     action: 'Sizdan harakat kerak',
     batch: (count: number) => `Buyurtmalar bo‘yicha yangiliklar: ${count}`,
@@ -66,7 +67,7 @@ export const telegramCopy = /*@__PURE__*/withCyrillic({
     notifyStart: 'To get order notifications here, turn them on in your Atlas account.',
     notifyFailed: 'Couldn’t turn the notifications on. Send /start again in a minute.',
     openSettings: 'Open settings',
-    autoReply: 'This bot only sends notifications and doesn’t read replies. For questions about an order, contact support.',
+    autoReply: 'Open /orders to ask about an order. See your conversations with support in /tickets.',
     contactSupport: 'Contact support',
     action: 'Your action is needed',
     batch: (count: number) => `Order updates: ${count}`,
@@ -94,7 +95,6 @@ export type TelegramMessage = {
   reply_markup?: { inline_keyboard: Button[][] };
 };
 
-const escapeHtml = (value: string) => value.replace(/[]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const clip = (value: string, max: number) => (value.length > max ? value.slice(0, max - 1).trimEnd() + '…' : value);
 /** Telegram counts its 4096 characters after reading the HTML: tags do not count, an entity is one character. */
 export const visibleLength = (html: string) => html.replace(/<\/?[bi]>/g, '').replace(/&(?:amp|lt|gt);/g, '_').length;
@@ -119,8 +119,8 @@ function noticeBlock(notice: Notification, orders: readonly Pick<Order, 'id' | '
   return [
     isActionNotice(notice) ? `<i>${escapeHtml(t.action)}</i>` : '',
     `<b>${escapeHtml(clip(title, 120))}</b>`,
-    escapeHtml(clip(message, 600)),
     about ? escapeHtml(about) : '',
+    escapeHtml(clip(message, 600)),
   ].filter(Boolean).join('\n');
 }
 

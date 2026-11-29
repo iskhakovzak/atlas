@@ -1,13 +1,14 @@
 'use client';
 import {useId,useState} from 'react';
-import {Check,HandCoins,Scale,ShieldCheck,Star,Wallet,Zap} from 'lucide-react';
+import {Check,HandCoins,Scale,ShieldCheck,Star,Zap} from 'lucide-react';
 import {formatKg,formatPercent,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {allowanceAfterCartUsd,courierAllowanceUsd} from '@/lib/market/customs';
-import {customsDutySoum,deliveryPerKgUsdFor,unknownStoreShippingUsd,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
+import {customsDutySoum,deliveryPerKgUsdFor,orderBill,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
 import {daysRangeFor,deliverySpeedCopy,type DeliverySpeedOption} from '@/lib/market/delivery-speed';
 import {packagingKg} from '@/lib/market/world';
 import type {Locale} from '@/lib/market/i18n';
+import {withCyrillic} from '@/lib/market/uz-cyrl';
 import {SummaryLine} from './price-summary';
 import {CustomsHow} from './customs-how';
 import {InfoTip} from '@/components/info-tip';
@@ -16,6 +17,23 @@ type Sums=Pick<Quote,'merchandise'|'service'|'shipping'|'reserve'|'total'>&{buyo
 
 /** The guarantee's rate when every guaranteed line shares one (a parcel over the threshold takes the higher rate). */
 type GuaranteeRate={insuranceRate?:number};
+
+const storeDeliveryCopy = withCyrillic({
+ ru: { charge: 'До склада', free: 'Доставка до склада бесплатна', remaining: 'До бесплатной доставки осталось' },
+ uz: { charge: 'Omborgacha', free: 'Omborgacha yetkazish bepul', remaining: 'Bepul yetkazishgacha qoldi' },
+ en: { charge: 'To the warehouse', free: 'Free delivery to the warehouse', remaining: 'Until free delivery' },
+});
+
+export function StoreDeliveryNote({items, locale, pricing}:{items:CartItem[];locale:Locale;pricing:Pricing}){
+ const linked=items.filter(item=>item.product.sourceUrl);
+ if(!linked.length)return null;
+ const subtotal=linked.reduce((sum,item)=>sum+item.product.usd*item.quantity,0);
+ const {chargeUsd,remainingUsd}=storeOrderShipping(subtotal,pricing);
+ const c=storeDeliveryCopy[locale];
+ return <p className="basket-store-delivery" aria-live="polite" aria-atomic="true">
+  {chargeUsd>0 ? <><strong>{c.charge} — {formatUsd(chargeUsd,locale)}</strong><span>{c.remaining} {formatUsd(remainingUsd,locale)}</span></> : <strong>{c.free}</strong>}
+ </p>;
+}
 
 /** Sum of quote lines, for a cart or the link-order preview. */
 export function sumQuotes(quotes:(Partial<Sums>&Pick<Partial<Quote>,'serviceFees'>)[]):Required<Sums>&GuaranteeRate{
@@ -56,6 +74,7 @@ export function CalcLines({sums,locale,pricing,weightKg,speed,children}:{sums:Re
    {/* The rate is a small chip after the name: "· 2,9%" used to wrap to a line of its own in the narrow summary. */}
    {sums.insurance>0&&<SummaryLine label={c.lines.insurance} note={sums.insuranceRate===undefined?undefined:c.lines.insuranceRate(formatPercent(sums.insuranceRate,locale))} amount={sums.insurance} locale={locale}/>}
    {sums.optionalServices>0&&<SummaryLine label={c.lines.optional} amount={sums.optionalServices} locale={locale}/>}
+   <SummaryLine label={c.vat} amount={orderBill(sums.total-sums.customsDuty).vat} locale={locale}/>
    {sums.customsDuty>0&&<SummaryLine label={c.lines.customsDuty} amount={sums.customsDuty} locale={locale} help={c.customsDutyHelp} helpLabel={c.lines.customsDuty}/>}
   </div>
   {children}
@@ -83,17 +102,6 @@ export function DeliverySpeedSwitch({value,options,locale,onChange,busy=false,no
  </div>;
 }
 
-/** The hold for unknown store delivery, shown apart from the amount to pay. */
-export function HoldNote({amount,locale}:{amount:number;locale:Locale;/** Kept for callers; the rule itself is the help of the bill's store-delivery line. */pricing?:Pricing}){
- const c=calcCopy[locale];
- if(amount<=0)return null;
- return <div className="calc-hold" role="note">
-  <Wallet size={18} aria-hidden="true"/>
-  <div><span>{c.hold}</span><small>{c.holdNote}</small></div>
-  <b>{formatSum(amount,locale)}</b>
- </div>;
-}
-
 /**
  * The bill before a link is pasted: the same rows as a real bill (CalcLines) — the items, «Сервис Atlas» (the Atlas fee)
  * and international delivery — the amounts left as blanks, each row stating its live rule from the tariff. It shows the
@@ -107,6 +115,7 @@ export function BlankBill({pricing,locale}:{pricing:Pricing;locale:Locale}){
   [c.lines.items,b.itemSet],
   [c.lines.service,b.feeRule(formatPercent(pricing.margin+pricing.buyoutFee+pricing.conversionFee,locale))],
   [c.lines.international(''),b.deliveryRule(c.speedRule(formatUsd(deliveryPerKgUsdFor(pricing),locale),daysText('express'),formatUsd(deliveryPerKgUsdFor(pricing,undefined,'standard'),locale),daysText('standard')),formatKg(packagingKg,locale))],
+  [c.lines.storeShipping,b.storeRule(formatUsd(pricing.storeShippingFreeFromUsd??tariff.storeShippingFreeFromUsd,locale),formatUsd(flatStoreShippingUsd,locale))],
   // A reserve on top of delivery only when the tariff still sets one (none since 5 October 2026).
   ...(pricing.reserve>0?[[c.lines.intlReserve,b.reserveRule] as [string,string]]:[]),
  ];
@@ -116,7 +125,6 @@ export function BlankBill({pricing,locale}:{pricing:Pricing;locale:Locale}){
   <dl className="bill">{rows.map(([label,rule])=><div key={label}><dt>{label}</dt><dd className="bill-fill" aria-hidden="true"/><dd className="bill-note">{rule}</dd></div>)}</dl>
   <p className="bill-total"><span>{c.lines.total}</span><span className="bill-fill" aria-hidden="true"/></p>
   <div className="bill-blank-outside"><h3>{c.outside}</h3><ul>
-   <li>{b.storeRule(formatUsd(pricing.storeShippingFreeFromUsd??50,locale),formatUsd(unknownStoreShippingUsd,locale))}</li>
    <li>{b.customsRule(formatUsd(pricing.customsAllowanceUsd??courierAllowanceUsd,locale))}</li>
   </ul></div>
  </section>;

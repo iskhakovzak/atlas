@@ -207,6 +207,7 @@ html[data-theme="dark"] .single-colorway-source > span { color: var(--night-ink)
 /* Narrow phones: the sum always shows in full ("13 668 999 сум"); the button gives way — no arrow, tighter padding,
    and on the narrowest screens its text wraps onto two lines (12 October 2026). */
 @media (max-width: 430px) {
+  .basket-sticky { padding-block: 6px; }
   .basket-sticky > div { flex: none; }
   .basket-sticky strong { font-size: 16px; }
   .basket-sticky .btn { flex-shrink: 1; min-width: 0; padding-inline: 14px; white-space: normal; line-height: 1.15; text-align: center; }
@@ -482,9 +483,9 @@ html[data-theme="dark"] .lo-pick-tick { color: #10241a; }
 .lo-pick-remove:hover { color: var(--home-ink); }
 .lo-manual-option { display: flex; gap: 10px; align-items: center; }
 .lo-manual-option input { flex: 1; min-width: 0; }
-/* Calculation data in labelled blocks: two columns on a wide screen. */
-.lo-blocks { display: grid; gap: 10px; }
-@media (min-width: 1100px) {
+/* Calculation data uses the width of the form, including when it sits beside a photo. */
+.lo-blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-6); }
+@container link-order-fields (min-width: 560px) {
   .lo-blocks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .lo-block { display: grid; align-content: start; gap: 6px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--home-line); border-radius: var(--r-card); }
@@ -616,7 +617,7 @@ html[data-theme="dark"] .lo-added { border-color: rgba(128, 208, 172, .35); back
 .lo-data-toggle small { overflow-wrap: anywhere; color: var(--home-muted); font-size: 13px; line-height: var(--lh-body); }
 .lo-data-sign { flex-shrink: 0; color: var(--home-accent); font-size: 24px; line-height: 1; }
 .lo-data-toggle:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 4px; border-radius: var(--r-sm); }
-.lo-data-fields { display: grid; gap: 2px; margin-top: 10px; }
+.lo-data-fields { display: grid; gap: 2px; margin-top: 10px; container: link-order-fields / inline-size; }
 .lo-data-fields[hidden] { display: none; }
 /* Calculation details Atlas loaded (from the store or its catalog): read-only "label — value" lines with a lock, never
    inputs that look editable; what Atlas could not load stays an ordinary field next to them. */
@@ -685,6 +686,7 @@ html[data-theme="dark"] .calc-customs header b.ok { color: var(--night-jade); }
 
 /* The cart beside the order button on the link-order page: count bumps when something is added. */
 .lo-cta-row { display: flex; align-items: stretch; gap: 10px; }
+.lo-page .pd-telegram-help { display: flex; justify-content: center; width: 100%; min-height: 46px; margin-top: var(--space-3); text-align: center; }
 .lo-cta-row > .basket-cta { flex: 1; min-width: 0; }
 .lo-cart-entry { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px; border: 1.5px solid var(--home-accent, var(--c-brand)); border-radius: var(--r-card); background: var(--home-surface, #fff); color: var(--home-accent, var(--c-brand)); font-size: 14px; font-weight: 700; text-decoration: none; }
 .lo-cart-entry b { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: var(--r-pill); background: var(--home-accent, var(--c-brand)); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; animation: lo-cart-bump .45s ease-out; }
@@ -1188,7 +1190,6 @@ html[data-theme="dark"] .lo-load-stage > svg { color: var(--night-jade, var(--ni
   .lo-page .lo-source-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
-.lo-page .lo-data .lo-blocks { gap: 0; }
 .lo-page .lo-block { gap: 8px; padding: 16px 0; border: 0; border-top: 1px solid var(--home-line); border-radius: 0; }
 .lo-page .lo-block > legend { float: left; width: 100%; margin: 0 0 2px; color: var(--home-ink); font-size: 14px; font-weight: 700; }
 .lo-page .lo-block .field label, .lo-page .lo-field-label { display: block; margin-bottom: 6px; color: var(--home-muted); font-size: 13px; font-weight: 500; }
@@ -1196,10 +1197,6 @@ html[data-theme="dark"] .lo-load-stage > svg { color: var(--night-jade, var(--ni
 .lo-page .lo-block-row { align-items: start; }
 .lo-page .lo-block-stack { display: grid; gap: 14px; }
 .lo-page .lo-weight-basis.estimate { font-weight: 500; }
-@media (min-width: 900px) {
-  /* Two groups side by side keep the hairline between rows, not a box around each. */
-  .lo-layout.manual .lo-data .lo-blocks { column-gap: 28px; }
-}
 
 /* An amount with its unit inside the field: "10 USD", "1 кг". */
 .lo-unit-input { position: relative; display: block; }
@@ -1410,7 +1407,11 @@ html:root main.site-main:not([data-view="admin"]):not([data-view="operations"]):
 }
 .lo-page .variant-options.vp-chips.vp-wide button { flex: 0 0 auto; min-width: 52px; max-width: 100%; padding: 0 14px; }
 .lo-page .variant-options.vp-chips button > span,
-.lo-page .variant-options.vp-seg button > span { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; text-decoration: inherit; }
+.lo-page .variant-options.vp-seg button > span { min-width: 0; max-width: 100%; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; text-decoration: inherit; }
+.lo-page .lo-config-details { display: grid; gap: 4px; width: 100%; margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.lo-page .lo-config-details > div { display: grid; grid-template-columns: minmax(76px, max-content) minmax(0, 1fr); gap: 8px; }
+.lo-page .lo-config-details dt { color: var(--home-muted); }
+.lo-page .lo-config-details dd { margin: 0; font-weight: 600; }
 .lo-page .variant-options.vp-chips button:hover:not(:disabled):not([aria-pressed="true"]) { border-color: #1f4d3b; color: var(--home-ink); }
 .lo-page .variant-options:is(.vp-chips, .vp-seg) button[aria-pressed="true"],
 .lo-page .variant-options:is(.vp-chips, .vp-seg) button[aria-pressed="true"]:hover { border-color: #1f4d3b; background: #1f4d3b; color: #fff; box-shadow: none; }

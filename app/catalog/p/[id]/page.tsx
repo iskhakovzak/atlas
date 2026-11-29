@@ -7,6 +7,7 @@ import { notFound } from 'next/navigation';
 import { pageLocale } from '../../../page-locale';
 import { productMetadata } from '../../../route-metadata';
 import { publicCatalogProduct } from '@/lib/market/initial-data';
+import { singleCatalogColorLabel } from '@/lib/market/catalog-facets';
 import { dealQuote } from '@/lib/market/deals';
 import { formatSum } from '@/lib/market/format';
 import { supportedLocale } from '@/lib/market/i18n';
@@ -32,8 +33,9 @@ const shownBrand = (product: { brand?: string; sourceUrl?: string }) => {
   const store = brandForHost(host);
   return displayBrand(product.brand, store?.name ?? host, store?.focus === 'marketplace' ? store.name : undefined) || undefined;
 };
-/** The card's "to Tashkent" sum, as the catalog grid prices it (lib/market/deals.ts), for the title and search engines. */
-const catalogSum = (found: NonNullable<Awaited<ReturnType<typeof publicCatalogProduct>>>) => dealQuote(found.product, found.pricing, [found.product]).costs?.total;
+/** Search metadata uses a total only while the catalog has a confirmed source price. */
+const catalogSum = ({product, pricing}: NonNullable<Awaited<ReturnType<typeof publicCatalogProduct>>>) =>
+  product.priceNeedsConfirmation ? undefined : dealQuote(product, pricing, [product]).costs?.total;
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const [{ id }, { lang }, locale] = await Promise.all([params, searchParams, pageLocale()]);
@@ -41,7 +43,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!found) return { title: '404', robots: { index: false, follow: false } };
   const requested = supportedLocale(typeof lang === 'string' ? lang : undefined) ?? locale;
   const sum = catalogSum(found);
-  return productMetadata({ ...found.product, brand: shownBrand(found.product) }, sum ? formatSum(sum, requested) : undefined, typeof lang === 'string' ? lang : undefined, locale);
+  const color = singleCatalogColorLabel(found.product.facets, requested);
+  return productMetadata({ ...found.product, brand: shownBrand(found.product), color }, sum ? formatSum(sum, requested) : undefined, typeof lang === 'string' ? lang : undefined, locale);
 }
 
 /**
@@ -50,14 +53,20 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
  * not publish. Colours, sizes and the add button work here as in the sheet; the server checks the store on add.
  */
 export default async function Page({ params, searchParams }: Props) {
-  const [{ id }, { lang }] = await Promise.all([params, searchParams]);
+  const [{ id }, { lang }, locale] = await Promise.all([params, searchParams, pageLocale()]);
   const found = await findProduct(decodedId(id));
   if (!found) notFound();
   const { product } = found;
-  // The JSON-LD address is the canonical one: `?lang=` only when the page was asked in a language (app/route-metadata.ts).
+  // The JSON-LD link uses the same canonical language URL as the page metadata.
   const requested = supportedLocale(typeof lang === 'string' ? lang : undefined) ?? undefined;
+  const images = [product.image, ...(product.sourceImages ?? [])].filter((image): image is string => Boolean(image?.startsWith('https://')));
+  const data = productLd({
+    id: product.id, name: product.name, brand: shownBrand(product), description: product.description,
+    category: product.category, color: singleCatalogColorLabel(product.facets, requested ?? locale),
+    images, totalSoum: catalogSum(found),
+  }, requested);
   return <Marketplace view="products" crumb={productTitle(product.name, product.brand)} crumbPath={productPath(product.id)}>
-    <JsonLd data={productLd({ id: product.id, name: product.name, brand: shownBrand(product), description: product.description, category: product.category, images: [product.image, ...(product.sourceImages ?? [])].filter((image): image is string => Boolean(image?.startsWith('https://'))), totalSoum: catalogSum(found) }, requested)} />
+    <JsonLd data={data} />
     <ProductOrder mode="catalog" product={product} />
   </Marketplace>;
 }

@@ -28,7 +28,7 @@ export type ProductDetailCopy = {
   priceCheckedToday: (time: string) => string;
   priceCheckOnAdd: string;
   guaranteeTrust: string;
-  days: (from: number, to: number) => string;
+  deliveryWindow: (from: number, to: number) => string;
   about: string;
   deliveryTitle: string;
   noDescription: string;
@@ -51,15 +51,15 @@ export type ProductDetailCopy = {
 
 export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*/withCyrillic({
   ru: {
-    toTashkent: 'до Ташкента, всё включено',
+    toTashkent: 'С доставкой до Ташкента',
     from: 'от',
     fromAfter: '',
     breakdown: 'Из чего сумма',
     item: 'Товар',
     service: 'Сервис Atlas',
     serviceHelp: fee => `Комиссия Atlas ${fee} от цены товара: выкуп, проверка и упаковка на складе.`,
-    delivery: (kg, speed) => kg ? `Доставка по тарифу · ${kg} кг · ${speed}` : `Доставка по тарифу · ${speed}`,
-    storeShipping: 'Доставка магазина до склада',
+    delivery: (kg, speed) => kg ? `Со склада до Ташкента · ${kg} кг · ${speed}` : `Со склада до Ташкента · ${speed}`,
+    storeShipping: 'От магазина до склада',
     guarantee: 'Гарантия сохранности',
     duty: 'Пошлина',
     dutyApart: 'оплачивается на таможне',
@@ -69,7 +69,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     priceCheckedToday: time => `Цена сверена сегодня в ${time}`,
     priceCheckOnAdd: 'Цену сверим с магазином при добавлении',
     guaranteeTrust: 'Гарантия сохранности',
-    days: (from, to) => `${from}–${to} рабочих дней`,
+    deliveryWindow: (from, to) => `От зарубежного склада — около ${from}–${to} раб. дней`,
     about: 'О товаре',
     deliveryTitle: 'Доставка',
     noDescription: 'Описание магазина откроется по ссылке на его страницу.',
@@ -87,15 +87,15 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     approxTotal: 'Примерная сумма',
   },
   uz: {
-    toTashkent: 'Toshkentgacha, hammasi kiritilgan',
+    toTashkent: 'Toshkentgacha yetkazish bilan',
     from: '',
     fromAfter: 'dan',
     breakdown: 'Summa nimadan iborat',
     item: 'Tovar',
     service: 'Atlas xizmati',
     serviceHelp: fee => `Atlas komissiyasi tovar narxining ${fee}: xarid, tekshiruv va omborda qadoqlash.`,
-    delivery: (kg, speed) => kg ? `Tarif bo‘yicha yetkazish · ${kg} kg · ${speed}` : `Tarif bo‘yicha yetkazish · ${speed}`,
-    storeShipping: 'Do‘kondan omborgacha yetkazish',
+    delivery: (kg, speed) => kg ? `Ombordan Toshkentgacha · ${kg} kg · ${speed}` : `Ombordan Toshkentgacha · ${speed}`,
+    storeShipping: 'Do‘kondan omborgacha',
     guarantee: 'Saqlash kafolati',
     duty: 'Boj',
     dutyApart: 'bojxonada to‘lanadi',
@@ -105,7 +105,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     priceCheckedToday: time => `Narx bugun ${time} da tekshirilgan`,
     priceCheckOnAdd: 'Qo‘shishda narxni do‘kon bilan tekshiramiz',
     guaranteeTrust: 'Saqlash kafolati',
-    days: (from, to) => `${from}–${to} ish kuni`,
+    deliveryWindow: (from, to) => `Xorijdagi ombordan taxminan ${from}–${to} ish kuni`,
     about: 'Tovar haqida',
     deliveryTitle: 'Yetkazish',
     noDescription: 'Do‘kon tavsifi uning sahifasidagi havola orqali ochiladi.',
@@ -123,15 +123,15 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     approxTotal: 'Taxminiy summa',
   },
   en: {
-    toTashkent: 'to Tashkent, all included',
+    toTashkent: 'With delivery to Tashkent',
     from: 'from',
     fromAfter: '',
     breakdown: 'What the sum is made of',
     item: 'Item',
     service: 'Atlas service',
     serviceHelp: fee => `Atlas fee, ${fee} of the item price: buying, checking and packing at the warehouse.`,
-    delivery: (kg, speed) => kg ? `Delivery by tariff · ${kg} kg · ${speed}` : `Delivery by tariff · ${speed}`,
-    storeShipping: 'Store delivery to the warehouse',
+    delivery: (kg, speed) => kg ? `Warehouse to Tashkent · ${kg} kg · ${speed}` : `Warehouse to Tashkent · ${speed}`,
+    storeShipping: 'Store to warehouse',
     guarantee: 'Safe-arrival guarantee',
     duty: 'Duty',
     dutyApart: 'paid at customs',
@@ -141,7 +141,7 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     priceCheckedToday: time => `Price checked today at ${time}`,
     priceCheckOnAdd: 'We check the price with the store when you add it',
     guaranteeTrust: 'Safe-arrival guarantee',
-    days: (from, to) => `${from}–${to} business days`,
+    deliveryWindow: (from, to) => `About ${from}–${to} business days from the overseas warehouse`,
     about: 'About the item',
     deliveryTitle: 'Delivery',
     noDescription: 'The store’s description is on its own page, linked below.',

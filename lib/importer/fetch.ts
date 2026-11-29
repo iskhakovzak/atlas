@@ -3,12 +3,13 @@ import {normalizeMerchantVariants} from './variant-normalization.ts';
 import {adidasListingFamily,declarationFor,dedupeSafeImages,extractAdidasProduct,extractProduct,inferProductCategory,safeImage,type Extracted} from './extract.ts';
 import {extractTarget, targetRequest} from './target.ts';
 import {extractShopify, isShopifyStorefrontPage, shopifyEndpoints, shopifyPageCurrency, shopifyProductEndpoints} from './shopify.ts';
+import {completeNewBalanceProduct, isNewBalanceHost, newBalanceModelUrl} from './newbalance.ts';
 import {shopifyShopHandle} from './brand-name.ts';
 import {extractVictoriasSecret, victoriasSecretRequest} from './victoriassecret.ts';
 import {fillUltaVariantPrices, isUltaExtraction} from './ulta.ts';
 import {isEbayStoreHost,isManualEntryStoreHost,isSupportedStoreHost,supportedStoreCount} from './stores.ts';
 import {applyMerchantProfile} from './merchant-profiles.ts';
-import {isMerchantProductUrl, sameMerchantRedirect} from './source-identity.ts';
+import {casioUkWatchModel, isKnownNonProductImportUrl, isMerchantProductUrl, ProductPageRequiredError, sameMerchantRedirect} from './source-identity.ts';
 import {isMerchantChallengePage} from './challenge.ts';
 import {EbayBrowseApiError, EbayListingUnavailableError, EbayManualReviewError, fetchEbayProduct, type EbayBrowseConfig} from './ebay.ts';
 import {BrightDataApiError, BrightDataPendingError, brightDataCollectionRunning, brightDataStoreNames, brightDataTarget, fetchBrightDataProduct, type BrightDataRuntime} from './brightdata.ts';
@@ -152,6 +153,7 @@ type PublicRequestOptions = {
   clientHints?: boolean;
   /** Fixed same-merchant origins that may be used during a safe redirect. */
   allowedOrigins?: string[];
+  productPage?: boolean;
 };
 export type MerchantFetch = ((input: string | URL, init?: RequestInit) => Promise<Response>) & {
   ebayBrowseConfig?: () => EbayBrowseConfig;
@@ -301,24 +303,46 @@ function amazonLocationToken(html: string) {
 // isolate for 15 minutes: the next Amazon item needs one page instead of page → address → page (~2 s less through
 // the gateway). It is used only while the page it returns still names the ZIP; otherwise the full path runs again.
 const amazonSessionMs = 15 * 60_000;
-let amazonSession: {cookies: Map<string, string>; until: number} | undefined;
+let amazonSession: {cookies: Map<string, string>; until: number; route: string | null} | undefined;
 export function resetAmazonSession() { amazonSession = undefined; }
+
+async function readAmazonHtml(response: Response) {
+  const html = await readBody(response, 'html');
+  if (isMerchantChallengePage(html)) {
+    throw withDiagnostic(new ManualEntryFallbackError('Amazon показал экран проверки вместо карточки товара.', undefined, 'blocked'), responseDiagnostic(response, {vendor: 'Amazon'}));
+  }
+  return html;
+}
+
+async function requireAmazonRoute(response: Response, route: string | null) {
+  if (response.headers.get('x-atlas-route') === route) return;
+  await response.body?.cancel();
+  throw withDiagnostic(new ManualEntryFallbackError('Маршрут Amazon изменился во время проверки адреса доставки.', undefined, 'network'), responseDiagnostic(response));
+}
 
 async function readAmazonWithSession(url: URL, signal: AbortSignal, fetcher: MerchantFetch) {
   const session = amazonSession;
   if (!session || session.until < Date.now()) return undefined;
   const jar = new Map(session.cookies);
   const response = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
-  if (response.status !== 200) { await response.body?.cancel(); amazonSession = undefined; return undefined; }
+  if (response.status !== 200 || response.headers.get('x-atlas-route') !== session.route) {
+    await response.body?.cancel();
+    amazonSession = undefined;
+    return undefined;
+  }
   mergeCookies(jar, response);
-  const html = await readBody(response, 'html', maxHtmlBytes);
+  const html = await readAmazonHtml(response);
   if (!html.includes(AMAZON_US_POSTAL_CODE)) { amazonSession = undefined; return undefined; }
-  amazonSession = {cookies: jar, until: session.until};
+  amazonSession = {cookies: jar, until: session.until, route: session.route};
   return {text: html, url};
 }
 
-async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFetch = fetch) {
-  const reused = await readAmazonWithSession(start, signal, fetcher).catch(() => { amazonSession = undefined; return undefined; });
+async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFetch = fetch, {productPage = false} = {}) {
+  const reused = await readAmazonWithSession(start, signal, fetcher).catch(error => {
+    amazonSession = undefined;
+    if (error instanceof ManualEntryFallbackError && error.reason === 'blocked') throw error;
+    return undefined;
+  });
   if (reused) return reused;
   const jar = new Map<string, string>([['i18n-prefs', 'USD'], ['lc-main', 'en_US']]);
   let url = start;
@@ -332,18 +356,17 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
       try { url = allowedUrl(new URL(location, url).href); }
       catch { throw new ManualEntryFallbackError('Amazon изменил адрес страницы. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect'); }
       if (!isAmazonUsUrl(url)) throw new ManualEntryFallbackError('Amazon изменил регион. Заполните данные вручную; другой региональный адрес не открывался.',undefined,'redirect');
+      if (productPage && isKnownNonProductImportUrl(url)) throw new ProductPageRequiredError();
       continue;
     }
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
       throw Error('Магазин сообщил, что карточка товара не найдена. Проверьте ссылку.');
     }
-    // Amazon product pages carry a large client-side state payload. Keep a
-    // separate, still bounded ceiling for this allowlisted host so a valid
-    // post-location page is not mistaken for an unusable import.
-    const html = await readBody(response, 'html', maxHtmlBytes);
+    const html = await readAmazonHtml(response);
     const token = amazonLocationToken(html);
-    if (!token) throw new ManualEntryFallbackError();
+    if (!token) throw withDiagnostic(new ManualEntryFallbackError('Amazon не показал выбор региона доставки.', undefined, 'incomplete'), responseDiagnostic(response));
+    const route = response.headers.get('x-atlas-route');
 
     // Amazon's public location endpoint is the same action triggered by the
     // "Deliver to" dialog. It accepts an anonymous session; no account login
@@ -363,6 +386,7 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
       },
       body: new URLSearchParams({locationType: 'LOCATION_INPUT', countryCode: 'US', zipCode: AMAZON_US_POSTAL_CODE, storeContext: 'generic', deviceType: 'web', pageType: 'Gateway', actionSource: 'glow', almBrandId: 'undefined'}),
     }, fetcher);
+    await requireAmazonRoute(locationResponse, route);
     mergeCookies(jar, locationResponse);
     const locationText = await readBody(locationResponse, 'json');
     let locationData: {isValidAddress?: number; address?: {countryCode?: string; zipCode?: string}};
@@ -374,10 +398,11 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
     jar.set('i18n-prefs', 'USD');
     jar.set('lc-main', 'en_US');
     const refreshed = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
+    await requireAmazonRoute(refreshed, route);
     mergeCookies(jar, refreshed);
     if (refreshed.status >= 300 && refreshed.status < 400) throw new ManualEntryFallbackError('Amazon изменил адрес карточки после выбора региона. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect');
-    const refreshedHtml = await readBody(refreshed, 'html', maxHtmlBytes);
-    if (refreshedHtml.includes(AMAZON_US_POSTAL_CODE)) amazonSession = {cookies: new Map(jar), until: Date.now() + amazonSessionMs};
+    const refreshedHtml = await readAmazonHtml(refreshed);
+    if (refreshedHtml.includes(AMAZON_US_POSTAL_CODE)) amazonSession = {cookies: new Map(jar), until: Date.now() + amazonSessionMs, route};
     // Location validation is already done by verifying the locationData response
     // from the address-change endpoint above. The HTML representation of the ZIP
     // may change or be hidden behind JS.
@@ -442,6 +467,7 @@ async function readPublic(start: URL, signal: AbortSignal, format: 'html' | 'jso
       if (format === 'html' && /^\/(?:blocked|captcha|challenge)\b/i.test(url.pathname)) throw withDiagnostic(new ManualEntryFallbackError(undefined, undefined, 'blocked'), responseDiagnostic(response, {vendor: 'redirect-wall'}));
       if (format === 'html' && !sameMerchantRedirect(start, url)) throw new ManualEntryFallbackError('Магазин изменил витрину или регион. Проверьте ссылку и заполните данные вручную; другой адрес не открывался.', undefined, 'redirect');
       if (format === 'json' && url.origin !== start.origin && !options.allowedOrigins?.includes(url.origin)) throw new ManualEntryFallbackError('Магазин изменил регион API. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect');
+      if (options.productPage && isKnownNonProductImportUrl(url)) throw new ProductPageRequiredError();
       continue;
     }
     const direct = directEgress(response);
@@ -649,7 +675,9 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
         if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
       }
     }
-    const page: {text: string; url: URL; direct?: boolean; diagnostic?: ImportDiagnostic} = isAmazonUsUrl(url) ? await readAmazonUs(url, controller.signal, fetcher) : await readPublic(url, controller.signal, 'html', {}, fetcher);
+    const page: {text: string; url: URL; direct?: boolean; diagnostic?: ImportDiagnostic} = isAmazonUsUrl(url)
+      ? await readAmazonUs(url, controller.signal, fetcher, {productPage: true})
+      : await readPublic(url, controller.signal, 'html', {productPage: true}, fetcher);
     if (/\/products\//.test(url.pathname) && !/\/products\//.test(page.url.pathname)) throw Error('Магазин убрал карточку товара. Укажите другую ссылку.');
     const challenge = detectBotChallenge(page.text);
     if (challenge) throw withDiagnostic(botChallengeError(challenge), {...page.diagnostic, vendor: challenge});
@@ -659,11 +687,23 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
     try {
       extracted = applyMerchantProfile(extractProduct(page.text, page.url.href), page.url.href);
     } catch (error) {
-      if (error instanceof ManualEntryFallbackError || error instanceof Error && error.name === 'AbortError') throw error;
+      if (error instanceof ProductPageRequiredError || error instanceof ManualEntryFallbackError || error instanceof Error && error.name === 'AbortError') throw error;
       const isEbay=/^ebay\./i.test(page.url.hostname);
       throw new ManualEntryFallbackError(isEbay
         ? 'eBay не предоставил данные объявления в доступном формате. Проверьте и подтвердите цену и вариант вручную.'
         : 'Страница магазина не предоставила данные товара в доступном формате. Проверьте и подтвердите цену и вариант вручную.');
+    }
+    if (isNewBalanceHost(page.url.hostname)) {
+      const modelUrl = extracted.variantScope === 'group' ? undefined : newBalanceModelUrl(page.text, page.url);
+      let model: Extracted | undefined;
+      if (modelUrl) {
+        try {
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
+          const companion = await readPublic(modelUrl, signal, 'html', {}, fetcher);
+          if (companion.url.href === modelUrl.href) model = extractProduct(companion.text, modelUrl.href);
+        } catch { /* The size page remains useful when its model is unavailable. */ }
+      }
+      extracted = completeNewBalanceProduct(extracted, model);
     }
     // A supported store on Shopify outside shopifyStoreRoots: when the page itself gave no price or no options, its
     // public /products/<handle>.js (one more request on the same route) carries both, in the page's Shopify currency.
@@ -708,6 +748,17 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
     }
     return finalizeExtraction(withEgressWarning(extracted, page.direct),page.url.href);
   } catch(error) {
+    if (error instanceof ProductPageRequiredError) throw error;
+    const casioModel = casioUkWatchModel(url);
+    if (casioModel && (error instanceof ManualEntryFallbackError && !error.partial || error instanceof Error && error.name === 'AbortError')) {
+      // The model comes from the product link. Price, stock and the photo still need the storefront.
+      const partial: Extracted = {
+        sourceUrl: url.href, title: 'CASIO ' + casioModel, brand: 'CASIO', country: 'Великобритания',
+        category: 'Аксессуары', warnings: [],
+      };
+      const fallback = error instanceof ManualEntryFallbackError ? error : undefined;
+      throw withDiagnostic(new ManualEntryFallbackError(fallback?.message, partial, fallback?.reason ?? 'timeout'), {...fallback?.diagnostic});
+    }
     // eBay blocks or reshapes public listing responses often. Keep those links
     // in the manual-confirmation flow instead of stranding the customer on a
     // hard import error. A confirmed 404/410 is still definitive and must not

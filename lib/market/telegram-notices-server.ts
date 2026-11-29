@@ -6,6 +6,7 @@ import { consentVersion } from "./account-delete";
 import { botReply, telegramCopy, telegramMessagesFor, telegramSettingsPath, telegramSupportPath, welcomeMessage } from "./telegram-notices";
 import { casUpdate, newNotices, setTelegramNotices, shouldNotifyTelegram, stopOutcome, telegramPending, type AccountUpdate, type TelegramChange, type TelegramLanguage, type TelegramOffReason } from "./telegram-state";
 import { sendTelegram, telegramAccountsOf, telegramBotConnected, telegramConfigured, telegramConsentSubject, telegramNoticesLive, type TelegramNoticeHooks } from "@/lib/auth/server";
+import { telegramPreference } from "@/lib/auth/telegram-preferences";
 import { siteOrigin } from "@/lib/seo/structured-data";
 
 // Order notices in Telegram, only with the customer's consent (owner, 14.10.2026).
@@ -18,6 +19,7 @@ import { siteOrigin } from "@/lib/seo/structured-data";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const brief = (error: unknown) => String(error).slice(0, 200);
+const preferredLanguage=async (subject:string) => (await telegramPreference(database(),subject).catch(()=>null))?.language;
 /** The switch: the database could not be read — "try again", never "attach Telegram first". */
 const databaseDown = (): never => {
   throw new HttpError(503, "err_83");
@@ -86,7 +88,8 @@ export async function deliverTelegramNotices(userId: string, previous: State, ne
     return; // more than 30 messages an hour: the bell still has them all
   }
   // The news in one message, then each action (the passport, a доплата) in its own (telegramMessagesFor, 1 November 2026).
-  for (const message of telegramMessagesFor(newNotices(previous, next, now), next.orders, next.communication.language, siteOrigin, now)) {
+  const locale=await preferredLanguage(subject)??next.communication.language;
+  for (const message of telegramMessagesFor(newNotices(previous, next, now), next.orders, locale, siteOrigin, now)) {
     let sent = await sendTelegram(subject, message);
     // Only Telegram's own "wait" is retried, once and briefly; a timeout may have delivered, so it is not.
     if (!sent.ok && sent.failure.kind === "rate" && (sent.failure.retryAfter ?? 99) <= 3) {
@@ -109,7 +112,7 @@ export async function deliverTelegramNotices(userId: string, previous: State, ne
 
 /** The welcome after a successful "Turn on"; if Telegram refuses it after all, the consent it followed is undone. */
 async function welcome(userId: string, subject: string, locale: TelegramLanguage, since: number) {
-  const sent = await sendTelegram(subject, welcomeMessage(locale, siteOrigin));
+  const sent = await sendTelegram(subject, welcomeMessage(await preferredLanguage(subject)??locale, siteOrigin));
   if (sent.ok) return;
   let undone: AccountUpdate<State> | undefined;
   if (sent.failure.kind === "not-started")
@@ -181,16 +184,29 @@ async function accountFor(subject: string) {
   return stored ? { userId, state: stored.state } : null;
 }
 
+export async function telegramOrderNoticeStatus(subject:string) {
+  const account=await accountFor(subject);
+  if (!account) return 'unlinked';
+  const value=account.state.communication;
+  if (value.telegramEnabled===true && value.telegramSince!==undefined) {
+    return await telegramConsentSubject(account.userId,value.telegramSince)===subject ? 'on' : 'reconnect';
+  }
+  if (telegramPending(value) && await telegramConsentSubject(account.userId,value.telegramPendingAt)===subject) return 'pending';
+  return 'off';
+}
+
 /** /start notify, or plain /start (`plain`): true when it answered. Throws when it could not be done. */
 async function startNotices(update: Parameters<TelegramNoticeHooks["notify"]>[0], live: boolean) {
   const found = await accountFor(update.subject);
   if (!found) {
     if (update.plain) return false;
-    const t = telegramCopy[update.lang];
+    const t = telegramCopy[await preferredLanguage(update.subject)??update.lang];
     await sendTelegram(update.subject, botReply(t.notifyStart, siteOrigin, { text: t.openSettings, path: telegramSettingsPath }));
     return true;
   }
-  const value = found.state.communication, t = telegramCopy[value.language];
+  const value = found.state.communication;
+  const language=await preferredLanguage(update.subject);
+  const t=telegramCopy[language??value.language];
   // "Turn on" pressed on the site within 30 minutes, from this very Telegram: the consent is already given there.
   if (live && telegramPending(value) && (await telegramConsentSubject(found.userId, value.telegramPendingAt)) === update.subject) {
     const now = Date.now();
@@ -198,14 +214,14 @@ async function startNotices(update: Parameters<TelegramNoticeHooks["notify"]>[0]
     if (result.status === "failed") throw result.error ?? new Error("Telegram notices not turned on");
     if (result.status === "saved") {
       await recordConsent(found.userId, value.telegramPendingAt!);
-      await sendTelegram(update.subject, welcomeMessage(result.state.communication.language, siteOrigin));
+      await sendTelegram(update.subject, welcomeMessage(language??result.state.communication.language, siteOrigin));
       return true;
     }
     // Unchanged: the wait ended meanwhile; answered below like any other Start.
   }
   if (update.plain) return false;
   if (value.telegramEnabled === true && value.telegramSince !== undefined && (await telegramConsentSubject(found.userId, value.telegramSince)) === update.subject) {
-    await sendTelegram(update.subject, welcomeMessage(value.language, siteOrigin));
+    await sendTelegram(update.subject, welcomeMessage(language??value.language, siteOrigin));
     return true;
   }
   await sendTelegram(update.subject, botReply(t.notifyStart, siteOrigin, { text: t.openSettings, path: telegramSettingsPath }));
@@ -229,7 +245,7 @@ export const telegramNoticeHooks: TelegramNoticeHooks = {
       outcome = "failed";
     }
     if (outcome === "failed") await recordProblem("stop-failed");
-    const t = telegramCopy[language];
+    const t = telegramCopy[await preferredLanguage(update.subject)??language];
     await sendTelegram(update.subject, botReply(outcome === "stopped" ? t.stopped : outcome === "already" ? t.alreadyOff : t.stopFailed, siteOrigin));
   },
   async notify(update, live) {
@@ -240,13 +256,14 @@ export const telegramNoticeHooks: TelegramNoticeHooks = {
       await recordProblem("notify-failed");
       // A plain Start falls back to the usual welcome; "/start notify" is told it did not work, not "turn it on on the site".
       if (update.plain) return false;
-      await sendTelegram(update.subject, botReply(telegramCopy[update.lang].notifyFailed, siteOrigin));
+      const language=await preferredLanguage(update.subject)??update.lang;
+      await sendTelegram(update.subject, botReply(telegramCopy[language].notifyFailed, siteOrigin));
       return true;
     }
   },
   async text(update) {
     const found = await accountFor(update.subject).catch(() => null);
-    const t = telegramCopy[found?.state.communication.language ?? update.lang];
+    const t = telegramCopy[await preferredLanguage(update.subject)??found?.state.communication.language??update.lang];
     await sendTelegram(update.subject, botReply(t.autoReply, siteOrigin, { text: t.contactSupport, path: telegramSupportPath }));
   },
 };

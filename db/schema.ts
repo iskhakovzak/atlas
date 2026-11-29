@@ -1,4 +1,5 @@
-import {sqliteTable,text,integer,real,index,uniqueIndex} from 'drizzle-orm/sqlite-core';
+import {sql} from 'drizzle-orm';
+import {sqliteTable,text,integer,real,index,uniqueIndex,primaryKey,check} from 'drizzle-orm/sqlite-core';
 export const accounts=sqliteTable('market_accounts',{userId:text('user_id').primaryKey(),name:text('name').notNull(),state:text('state').notNull(),revision:integer('revision').notNull().default(0),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull()},table=>[index('idx_market_accounts_updated').on(table.updatedAt)]);
 export const limits=sqliteTable('market_rate_limits',{key:text('key').primaryKey(),count:integer('count').notNull(),expiresAt:integer('expires_at').notNull()},table=>[index('idx_market_rate_limits_expires').on(table.expiresAt)]);
 export const settings=sqliteTable('market_settings',{key:text('key').primaryKey(),value:text('value').notNull(),updatedAt:integer('updated_at').notNull(),updatedBy:text('updated_by').notNull()});
@@ -74,7 +75,17 @@ export const orderFinance=sqliteTable('market_order_finance',{
  commission:integer('commission').notNull(),delivery:integer('delivery').notNull(),fxGain:integer('fx_gain').notNull(),services:integer('services').notNull(),revenue:integer('revenue').notNull(),updatedAt:integer('updated_at').notNull(),
  // Promo-code discount already taken off `commission` (migration 0017): shown in the books, never added back.
  promoDiscount:integer('promo_discount').notNull().default(0),
+ checkoutSnapshot:text('checkout_snapshot'),
 },table=>[index('idx_market_order_finance_month').on(table.month),index('idx_market_order_finance_customer').on(table.customerId),index('idx_market_order_finance_created').on(table.createdAt),index('idx_market_order_finance_status_created').on(table.status,table.createdAt)]);
+
+// VAT scenarios are saved per accounting month, independently from ledger entries and customer charges.
+export const vatScenarios=sqliteTable('market_vat_scenarios',{
+ month:text('month').notNull(),revision:integer('revision').notNull(),createdAt:integer('created_at').notNull(),createdBy:text('created_by').notNull(),calculation:text('calculation').notNull(),
+},table=>[
+ primaryKey({columns:[table.month,table.revision]}),
+ check('market_vat_scenarios_revision',sql`${table.revision} > 0`),
+ check('market_vat_scenarios_calculation',sql`json_valid(${table.calculation})`),
+]);
 
 export const backupExports=sqliteTable('market_backup_exports',{
  id:text('id').primaryKey(),requestedBy:text('requested_by').notNull(),recordCount:integer('record_count').notNull(),checksum:text('checksum').notNull(),createdAt:integer('created_at').notNull(),

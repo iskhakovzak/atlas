@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState,type ReactNode} from 'react';
-import {CalendarClock,CircleCheck,Info,ShieldCheck} from 'lucide-react';
-import {customsDutySoum,type CustomsEstimate,type DeliverySpeed,type Pricing} from '@/lib/market/domain';
+import {CircleCheck,Info,ShieldCheck} from 'lucide-react';
+import {customsDutySoum,orderBill,type CustomsEstimate,type DeliverySpeed,type Pricing} from '@/lib/market/domain';
 import {formatPercent,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {productDetailCopy} from '@/lib/market/product-detail-copy';
@@ -21,12 +21,13 @@ import {Money} from './money';
 type Sums=ReturnType<typeof sumQuotes>;
 const kgText=(kg:number|undefined,locale:Locale)=>kg?new Intl.NumberFormat(locale==='en'?'en-US':'ru-RU',{maximumFractionDigits:2}).format(kg):'';
 
-/** The hero number: one big sum in soum, "до Ташкента" under it; "от" before it while no option is chosen. */
-export function SumHero({total,from=false,approx=false,pending=false,locale,id}:{total:number|null;from?:boolean;/** A dated price: "≈" before the sum. */approx?:boolean;pending?:boolean;locale:Locale;id?:string}){
+/** Price and the estimated international transit window share one block. */
+export function SumHero({total,from=false,approx=false,pending=false,days,locale,id}:{total:number|null;days?:readonly [number,number]|null;from?:boolean;/** A dated price: "≈" before the sum. */approx?:boolean;pending?:boolean;locale:Locale;id?:string}){
  const t=productDetailCopy[locale];
  return <p className="pd-sum" id={id} aria-busy={pending||undefined}>
   {pending?<span className="lo-skel pd-sum-skel" aria-hidden="true"/>:total===null?<strong className="pd-sum-none">—</strong>:<strong>{from&&t.from&&<span className="pd-sum-from">{t.from} </span>}{approx&&<><span className="pd-sum-from" aria-hidden="true">≈ </span><span className="sr-only">{t.approx} </span></>}<Money value={total} locale={locale} animate/>{from&&t.fromAfter&&<span className="pd-sum-from"> {t.fromAfter}</span>}</strong>}
   <span className="pd-sum-note">{t.toTashkent}</span>
+  {!pending&&total!==null&&days&&<span className="pd-sum-note pd-sum-delivery">{t.deliveryWindow(days[0],days[1])}</span>}
  </p>;
 }
 
@@ -39,6 +40,7 @@ export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:
  const t=productDetailCopy[locale],k=calcCopy[locale];
  const service=sums.service+sums.buyout+sums.conversion+sums.customsHelp;
  const delivery=sums.shipping+sums.deliveryMargin+sums.reserve;
+ const bill=orderBill(sums.total-sums.customsDuty,sums.customsDuty);
  const borderDuty=sums.customsDuty>0?0:customs?customsDutySoum(customs,pricing.fx):0;
  const limit=formatUsd(customs?.allowanceUsd??pricing.customsAllowanceUsd??courierAllowanceUsd,locale);
  const row=(key:string,label:ReactNode,value:ReactNode,className?:string)=><div key={key} className={className}><dt>{label}</dt><dd>{value}</dd></div>;
@@ -56,13 +58,14 @@ export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:
     :borderDuty>0
      ?row('duty',<>{t.duty} ≈<small>{t.dutyApart}</small></>,<span className="pd-apart">{formatSum(borderDuty,locale)}</span>,'pd-duty-apart')
      :row('duty',t.noDuty(limit),<span className="pd-zero">{formatSum(0,locale)}</span>,'pd-no-duty')}
-   {row('total',t.total,<Money value={sums.total} locale={locale}/>,'pd-total')}
+   {row('vat',k.vat,<Money value={bill.vat} locale={locale}/>)}
+   {row('total',t.total,<Money value={bill.total} locale={locale}/>,'pd-total')}
   </dl>
  </details>;
 }
 
-/** Price checked · safe-arrival guarantee · delivery window: only what Atlas states, each in a few words. */
-export function TrustRow({checked,days,locale}:{checked:{at?:number}|null;days:readonly [number,number]|null;locale:Locale}){
+/** Price check and the link to Atlas’s terms. */
+export function TrustRow({checked,locale}:{checked:{at?:number}|null;locale:Locale}){
  const t=productDetailCopy[locale];
  // "Today at 14:05" only after hydration: the server's clock and the visitor's day may differ, so both renders first say the date.
  const [now,setNow]=useState<number|null>(null);
@@ -77,7 +80,6 @@ export function TrustRow({checked,days,locale}:{checked:{at?:number}|null;days:r
  return <ul className="pd-trust">
   <li>{checked?.at?<CircleCheck size={16} aria-hidden="true"/>:<Info size={16} aria-hidden="true"/>}<span>{checkedText}</span></li>
   <li><ShieldCheck size={16} aria-hidden="true"/><a href="/legal#offer-insurance">{t.guaranteeTrust}</a></li>
-  {days&&<li><CalendarClock size={16} aria-hidden="true"/><span>{t.days(days[0],days[1])}</span></li>}
  </ul>;
 }
 

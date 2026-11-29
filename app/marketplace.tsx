@@ -9,6 +9,7 @@ import {money,balanceOf} from '@/lib/market/domain';
 import {useMarket} from '@/lib/market/store';
 import {loadChunk} from '@/lib/market/stale-build';
 import {AccessView} from './access-view';
+import {telegramHelpUrl,validBotName} from '@/lib/market/telegram-commerce';
 import {navCopy,routeTitle,ui,type Locale,type NavCopy} from '@/lib/market/i18n';
 import {useTheme} from 'next-themes';
 import {HeaderLanguage} from './header-language';
@@ -111,8 +112,8 @@ function HeaderSearch({nav}:{nav:NavCopy}){
   }
   return <form role="search" className="shell-search" data-live={live?'':undefined} onSubmit={event=>{event.preventDefault();go(text)}}>
     {/* The magnifier is the field's submit button (Enter does the same); no word button, so long languages keep the field. */}
-    <label className="sr-only" htmlFor="shell-search-input">{nav.search}</label>
-    <input id="shell-search-input" type="search" enterKeyHint="search" autoComplete="off" spellCheck={false} maxLength={2048} value={text} placeholder={live?.placeholder??nav.searchPlaceholder}
+    <label className="sr-only" htmlFor="shell-search-input">{live?.placeholder??nav.searchPlaceholder}</label>
+    <input id="shell-search-input" type="search" enterKeyHint="search" autoComplete="off" spellCheck={false} maxLength={2048} value={text} placeholder={phone?nav.search:nav.searchPlaceholder}
       onChange={event=>change(event.target.value)}
       onPaste={event=>{const pasted=event.clipboardData.getData('text');if(!headerSearchLink(pasted))return;event.preventDefault();setText(pasted.trim());go(pasted)}}/>
     {live&&text&&<button type="button" className="shell-search-clear" aria-label={nav.clearSearch} onClick={()=>{change('');field()?.focus()}}><X size={18} aria-hidden="true"/></button>}
@@ -125,9 +126,9 @@ function HeaderSearch({nav}:{nav:NavCopy}){
  * with `crumbPath` (the page's own address) its BreadcrumbList names all three. */
 export default function Marketplace({view,children,crumb,crumbPath}:{view:string;children?:ReactNode;crumb?:string;crumbPath?:string}) {
  useKeyboardInset();
-  const {state,ready,status,error,user,refresh,setLocale,sessionHint,siteContent}=useMarket();
+  const {state,ready,status,error,user,refresh,setLocale,sessionHint,siteContent,telegramBot}=useMarket();
   const router=useRouter();
-  const supportBot=siteContent.contacts.telegramSupport;
+  const configuredSupport=validBotName(siteContent.contacts.telegramSupport);
   const {theme}=useTheme();
   const locale=state.communication.language as Locale,words=ui(locale),pageLang=usePageLang();
   const modalWords=marketplaceWords(locale);
@@ -135,6 +136,7 @@ export default function Marketplace({view,children,crumb,crumbPath}:{view:string
   const guestCart=useGuestCart().cart;
   const count=ready?state.cart.reduce((s,i)=>s+i.quantity,0):status==='guest'?guestUnits(guestCart):0,balance=balanceOf(state);
   const nav=navCopy[locale];
+  const supportUrl=telegramHelpUrl(telegramBot,locale)??(configuredSupport?'https://t.me/'+configuredSupport:null);
   // The notifications panel belongs to the page it was opened on: moving to another page closes it.
   const [noticesFor,setNoticesFor]=useState<string|null>(null);
   const noticesOpen=noticesFor===view,setNoticesOpen=(open:boolean)=>setNoticesFor(open?view:null);
@@ -215,8 +217,7 @@ export default function Marketplace({view,children,crumb,crumbPath}:{view:string
     {(user?.operator||!!user?.permissions?.length)&&<Link className="operator-entry shell-operator" href="/admin" aria-label={modalWords.manage}><Settings2 size={18} aria-hidden="true"/><span>{modalWords.manage}</span></Link>}
     <Link className="shell-icon shell-search-icon" href="/catalog" aria-label={nav.search} onClick={openSearch}><Search size={20} aria-hidden="true"/></Link>
     <HeaderLanguage locale={locale} label={nav.language} themeLabel={nav.theme} onChange={setLocale}/>
-    {/* Help in one tap, only once the owner has set the support bot (admin, «Контент сайта»). */}
-    {supportBot&&<a className="header-help shell-help" href={`https://t.me/${supportBot}`} target="_blank" rel="noopener noreferrer" aria-label={`${nav.help} — Telegram`}><MessageCircle size={18} aria-hidden="true"/><span>{nav.help}</span></a>}
+    {supportUrl&&<a className="header-help shell-help" href={supportUrl} target="_blank" rel="noopener noreferrer" aria-label={`${nav.help} — Telegram`}><MessageCircle size={18} aria-hidden="true"/><span>{nav.help}</span></a>}
     {member&&<NotificationsPanel open={noticesOpen} onOpenChange={setNoticesOpen} label={modalWords.notifications} active={view==='notifications'}/>}
     <Link aria-label={modalWords.favorites} href={favoritesHref} className={'shell-icon shell-wide'+(view==='favorites'?' active':'')}><Heart size={20} aria-hidden="true"/></Link>
     <Link href={cartHref} className={'shell-cart shell-wide'+(view==='cart'||view==='checkout'?' active':'')} aria-label={cartLabel}><ShoppingBag size={18} aria-hidden="true"/><span className="shell-cart-label">{words.cart}</span>{(known||status==='guest')&&shownCount>0&&<b>{shownCount}</b>}</Link>
@@ -229,7 +230,8 @@ export default function Marketplace({view,children,crumb,crumbPath}:{view:string
   <CartAnnouncer count={count} ready={ready} locale={locale}/>
   <GuestCartMerge/>
   {/* Phones hide the breadcrumb (app/shell.css); its JSON-LD stays for search engines. */}
-  <main className={view==='catalog'?'site-main home-main':'site-main'} id="main" data-view={view}>{publicViewPaths[view]&&<JsonLd data={crumb&&crumbPath?breadcrumbList([{name:words.home,path:'/'},{name:routeTitle(locale,view),path:publicViewPaths[view]},{name:crumb,path:crumbPath}],pageLang):breadcrumbs(locale,publicViewPaths[view],routeTitle(locale,view),pageLang,pageLanguageSet(publicViewPaths[view]))}/>}{view!=='catalog'&&<nav className="breadcrumb" aria-label={breadcrumbLabel[locale]}><Link href="/">{words.home}</Link><span aria-hidden="true">/</span>{crumb&&publicViewPaths[view]?<><Link href={publicViewPaths[view]}>{routeTitle(state.communication.language,view)}</Link><span aria-hidden="true">/</span><span className="breadcrumb-leaf" aria-current="page">{crumb}</span></>:<span aria-current="page">{routeTitle(state.communication.language,view)}</span>}</nav>}{error&&view==='catalog'&&<div className="notice error account-error" role="alert"><span>{error}</span><div><button type="button" className="text-button" onClick={()=>void refresh()}>{words.retry}</button>{!user&&<Link className="text-link" href="/account">{words.openSignIn}<ArrowRight size={16}/></Link>}</div></div>}
+  <main className={view==='catalog'?'site-main home-main':'site-main'} id="main" tabIndex={-1} data-view={view}>{publicViewPaths[view]&&<JsonLd data={crumb&&crumbPath?breadcrumbList([{name:words.home,path:'/'},{name:routeTitle(locale,view),path:publicViewPaths[view]},{name:crumb,path:crumbPath}],pageLang):breadcrumbs(locale,publicViewPaths[view],routeTitle(locale,view),pageLang,pageLanguageSet(publicViewPaths[view]))}/>}{view!=='catalog'&&<nav className="breadcrumb" aria-label={breadcrumbLabel[locale]}><Link href="/">{words.home}</Link><span aria-hidden="true">/</span>{crumb&&publicViewPaths[view]?<><Link href={publicViewPaths[view]}>{routeTitle(state.communication.language,view)}</Link><span aria-hidden="true">/</span><span className="breadcrumb-leaf" aria-current="page">{crumb}</span></>:<span aria-current="page">{routeTitle(state.communication.language,view)}</span>}</nav>}{error&&view==='catalog'&&<div className="notice error account-error" role="alert"><span>{error}</span><div><button type="button" className="text-button" onClick={()=>void refresh()}>{words.retry}</button>{!user&&<Link className="text-link" href="/account">{words.openSignIn}<ArrowRight size={16}/></Link>}</div></div>}
+  {(view==='account'||view==='cart'||view==='link'||(view==='products'&&crumbPath?.startsWith('/catalog/p/')))&&<div className="inline-consent-slot page-consent-slot"/>}
   <AccessView view={view}>{children}</AccessView>
    <SiteFooter/></main>
   {/* Phones: one bottom bar for everyone, in the server HTML too: Главная · Каталог · Ссылка · Корзина · Профиль.

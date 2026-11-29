@@ -15,6 +15,7 @@ export type AdminData={
  accounts:AdminAccount[];pricing:Pricing;policy:Policy;staff:StaffMember[];staffSignIns?:Record<string,number>;audit:AuditEvent[];
  health:{customers:number;orders:number;feeLines:number;events:number;checkedAt:number};customerStatuses:Record<string,CustomerStatus>;
  errors:Array<{id:string;area:string;message:string;createdAt:number;resolvedAt?:number;count?:number;lastSeen?:number;route?:string}>;
+ access?:{primaryOperator:boolean};
  vitals?:{since:number;routes:RouteVitals[]}|null;setupWarnings?:string[];dashboard?:AdminDashboard|null;adminSettings?:AdminSettings|null;
 };
 export type {AdminDashboard,AdminSettings,AuditEvent,CustomerNote,StaffMember,StaffRole,StaffStatus,SystemStatus};
@@ -55,8 +56,8 @@ export async function postOperations<T>(body:Record<string,unknown>):Promise<T>{
  if(!response.ok)throw Error(next.error??'Не удалось выполнить действие.');
  return next;
 }
-export async function getOperations<T>(query:string):Promise<T>{
- const response=await fetch(`/api/operations?${query}`,{cache:'no-store',credentials:'same-origin'});
+export async function getOperations<T>(query:string,signal?:AbortSignal):Promise<T>{
+ const response=await fetch(`/api/operations?${query}`,{cache:'no-store',credentials:'same-origin',signal});
  const next=await response.json().catch(()=>({})) as T&{error?:string};
  if(!response.ok)throw Error(next.error??'Не удалось загрузить данные.');
  return next;
