@@ -69,6 +69,7 @@ import { browserStorage as catalogStorage, catalogItemHref, rememberPendingFavor
 import { loginPath } from "@/lib/auth/return-to";
 import { dealCopy } from "@/lib/market/deal-copy";
 import { StoreBadge, StoreLogo } from "./store-logo";
+import { DeviceBookmarklet } from "./device-bookmarklet";
 import { deliveryRegions, formCountries, formCountryOption, hasCountryTariff } from "@/lib/market/site-content";
 import { officialBadgeLabel, officialListing, officialStoreText } from "@/lib/market/official-stores";
 import { adidasMenSize } from "@/lib/market/adidas-size-chart";
@@ -1720,6 +1721,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
           <a className="btn secondary" href={source} target="_blank" rel="noopener noreferrer">{tx('Открыть товар в магазине','Tovarni do‘konda ochish','Open the item in the store')}<ExternalLink size={14} aria-hidden="true" /></a>
           <button type="button" className="btn secondary" onClick={()=>void load(source)}>{tx('Повторить автозагрузку','Avtomatik yuklashni takrorlash','Retry automatic import')}</button>
         </span>
+        <DeviceBookmarklet tx={tx}/>
       </div>}
       {source && !checking && sourceCheckStatus==='manual' && !importProblem?.retry && <div className="notice lo-manual-store" role="status">
         <p>{tx('Atlas не получает данные этого товара автоматически. Откройте товар на сайте магазина и впишите название, цену, вариант и доставку сами — оператор Atlas сверит их перед выкупом.','Atlas bu tovar ma’lumotlarini avtomatik olmaydi. Tovarni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni o‘zingiz kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','Atlas does not get this item\'s details automatically. Open the item on the store\'s site and enter the name, price, option and shipping yourself — an Atlas operator checks them before buying.')}</p>

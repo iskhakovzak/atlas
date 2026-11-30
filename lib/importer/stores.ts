@@ -159,8 +159,11 @@ export const browserStoreRoots = [
   'next.co.uk','stradivarius.com','cos.com','farfetch.com','hoka.com','microcenter.com','mytheresa.com','oysho.com',
   'nordstrom.com','nordstromrack.com','jdsports.com','laredoute.fr','monoprice.com','luisaviaroma.com','neimanmarcus.com',
   'notino.de','notino.fr','notino.it','otto.de',
+  // 30.11.2026, from the import monitor: fetch and impersonate get 403 or Akamai's interstitial from the Tashkent
+  // address, the gateway's Chrome reads the product (Chanel US 3.6 s, Lululemon 1.6 s, Pull&Bear 2 s).
+  'chanel.com','lululemon.com','pullandbear.com',
 ] as const;
-const browserHosts = new Set<string>(['www2.hm.com','api.victoriassecret.com']);
+const browserHosts = new Set<string>(['www2.hm.com','api.victoriassecret.com','shop.lululemon.com']);
 for (const root of browserStoreRoots) {
   browserHosts.add(root);
   browserHosts.add('www.' + root);
@@ -174,6 +177,8 @@ for (const root of browserStoreRoots) {
 export const impersonateStoreRoots = [
   'bombas.com','coolblue.nl','douglas.de','drmartens.com','dyson.com','gamestop.com','jdsports.es','nakedcph.com',
   'sivasdescalzo.com','slamjam.com','underarmour.com',
+  // 30.11.2026: Mango US answers plain fetch 429, the Chrome fingerprint reads it.
+  'shop.mango.com',
 ] as const;
 
 /** Host → first engine for the importer proxy's planner; only hosts in the store allowlist. */

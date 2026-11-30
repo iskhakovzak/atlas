@@ -892,6 +892,42 @@ export async function fetchProduct(value: string, fetcher: MerchantFetch = fetch
   } finally { clearTimeout(timer); }
 }
 
+/** The largest page the customer's device may hand over (characters of HTML; Lululemon's page is ~2 MB). */
+export const maxDevicePageChars = 3_000_000;
+export const devicePageWarning = 'Страница прочитана на вашем устройстве, Atlas её не проверял: сверьте цену и вариант со страницей магазина. Оператор Atlas сверит их перед выкупом.';
+
+/**
+ * A product page the customer's own device read (the app's native HTTP from the phone, or the desktop bookmarklet
+ * on the store page), for stores whose bot walls refuse every server address (30.11.2026). The HTML is untrusted:
+ * only this extractor reads it, on the server, with the same allowlist and product-page rules as a live import.
+ * The answer is never a verified quote and is never cached: it always comes back as a manual-entry fallback whose
+ * partial prefills the form the customer confirms (the "сверил со страницей магазина" checkbox), and the operator
+ * compares the line with the store before buying, as for any hand-confirmed line.
+ */
+export type DevicePageResult = {
+  /** 'device' — read: a prefill to confirm, never a quote; 'manual' — a store Atlas never reads; 'blocked' — the device
+   *  got the wall too; 'response' — nothing usable was sent. */
+  kind: 'device' | 'manual' | 'blocked' | 'response';
+  partial: Extracted;
+  message: string;
+  vendor?: string;
+};
+export function extractDevicePage(value: string, html: string): DevicePageResult {
+  const url = allowedUrl(value);
+  const bare: Extracted = {sourceUrl: url.href, brand: url.hostname.replace(/^(?:www2?|shop|us)\./, ''), warnings: []};
+  if (isManualEntryStoreHost(url.hostname)) return {kind: 'manual', partial: bare, message: manualEntryStoreMessage};
+  if (isKnownNonProductImportUrl(url)) throw new ProductPageRequiredError();
+  const fallback = new ManualEntryFallbackError().message;
+  if (typeof html !== 'string' || !html.trim() || html.length > maxDevicePageChars) return {kind: 'response', partial: bare, message: fallback};
+  const wall = detectBotChallenge(html) ?? (isMerchantChallengePage(html) ? 'CAPTCHA' : undefined);
+  if (wall) return {kind: 'blocked', partial: bare, message: fallback, vendor: wall};
+  let extracted: Extracted = applyMerchantProfile(extractProduct(html, url.href), url.href);
+  try { extracted = finalizeExtraction(extracted, url.href); }
+  catch (error) { if (!(error instanceof ManualEntryFallbackError)) throw error; extracted = error.partial ?? extracted; }
+  const partial: Extracted = {...extracted, sourceUrl: url.href, warnings: [devicePageWarning, ...(extracted.warnings ?? []).filter(item => item !== devicePageWarning)]};
+  return {kind: 'device', partial, message: devicePageWarning};
+}
+
 export async function fetchCollectionLinks(value:string, fetcher:MerchantFetch = fetch){
   const start=allowedUrl(value),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
   try{

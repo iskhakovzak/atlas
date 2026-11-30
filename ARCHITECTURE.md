@@ -1,3 +1,19 @@
+## Импорт: стены ботов, страница с устройства покупателя · 30 ноября 2026
+
+**Sephora «HTTP 403, 2 неудачи подряд».** Sephora US читает только Chrome шлюза ПК (Akamai: fetch, impit и headless Chrome получают 403; обычный Chrome — страницу за 1–3 с). Сбой шлюза (Chrome закрылся, H&M в журнале шлюза: `browser:error`, затем `exit`) проваливался в старый US-прокси, затем `withDirectFallback` спрашивал магазин напрямую с VPS: Akamai 403 без строки движков — это и пришло в монитор. Память маршрутов затем 5 минут пропускала шлюз.
+- `worker-fetch.ts`: все `browserStoreRoots` (кроме листингов Macy's и Farfetch, как раньше) идут как H&M: только шлюз (и резидентный маршрут, если задан), без US-прокси, без прямого запроса с VPS, без памяти маршрутов. Шлюз — последний маршрут, поэтому получает свои 13 с вместо хода 9 с.
+- `deploy/upcloud/merchant-engines.mjs`: если магазин начинается с Chrome (подсказка/память) и Chrome упал, а fetch/impersonate встретили известную стену, шлюз отвечает ошибкой (502/504), а не стеной: `fetchProduct` повторяет один раз (Chrome поднимается заново) вместо «магазин заблокировал».
+- В `browserStoreRoots` добавлены `chanel.com`, `lululemon.com` (+`shop.`), `pullandbear.com`; `shop.mango.com` — подсказка `impersonate` (fetch получает 429).
+- `extract.ts`: `listingRelation` — Pull&Bear (единственный Product на странице с адресом без `?cS=`) и Lululemon (`?color=` выбирает размеры цвета; цена у цветов разная; без цвета цена не угадывается).
+
+**Страница с устройства покупателя.** Когда серверный импорт заканчивается ручной формой (`orderByHand`), `requestImport` (`lib/market/import-client.ts`) берёт страницу у устройства и отправляет её в `POST /api/import/device`:
+- приложения: `nativeStorePage` (`lib/native/bridge.ts`) — встроенный `CapacitorHttp`, нативный запрос с телефона, без CORS; проверка наличия плагина, вне приложений не вызывается;
+- ПК: закладка «Atlas ↗» (`app/device-bookmarklet.tsx`, код в `lib/market/device-page.ts` `bookmarkletHref`) — показывается под неудачным импортом на ПК; на странице товара упаковывает нарисованную браузером страницу (до 1,5 МБ, иначе только JSON-LD/скрипты состояния/meta) gzip+base64url во фрагмент `/order-by-link?url=…#atlas-page=…`. Фрагмент не уходит на сервер; `app/device-page-receiver.tsx` распаковывает его, убирает из адреса и отдаёт импорту той же ссылки.
+- `POST /api/import/device` (`extractDevicePage` в `lib/importer/fetch.ts`): same-origin, свой лимит (`:import-device:`), 3 млн символов, allowlist магазинов, правила карточки товара, разбор только на сервере. Ответ всегда 422 с `orderByHand: true, fromDevice: true` — заполненная форма с галочкой «сверил»; ничего не кэшируется, каталог не обновляется, цена не считается проверенной — оператор сверяет перед выкупом.
+- Проверено 30.11.2026 в обычном Chrome с ПК: закладка дала Sephora $17,50, Lululemon $49 (80 вариантов), Chanel $185; ссылка Atlas 5–310 тыс. символов.
+- Тесты: `tests/importer-device-page.test.mjs`, `tests/importer-walled-stores.test.mjs`, новые случаи в `tests/importer-browser-routing.test.mjs`, `tests/importer-proxy-engines.test.mjs`.
+
+**Выкатка.** Сайт — обычный деплой. Шлюз ПК: скопировать `deploy/upcloud/merchant-engines.mjs` и новые `supported-store-hosts.json` и `importer-engine-hints.json` (`node --experimental-strip-types scripts/export-importer-hosts.mjs supported-store-hosts.json importer-engine-hints.json`) в `C:/Users/WS/.codex/runtime/atlas-tashkent-proxy`, перезапустить супервизор. Пересборка приложений не нужна, если `CapacitorHttp` есть в текущих сборках (Capacitor 8 — да).
 ## Импорт: тайм-ауты, мёртвые маршруты, H&M без шлюза, ссылки «поделиться» · 30 ноября 2026
 
 Ветка `fix/import-timeouts`. Платные сервисы не добавлялись (решение владельца 30.11): только публичные API магазинов, собственные маршруты и нормализация ссылок.

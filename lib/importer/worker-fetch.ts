@@ -8,7 +8,7 @@ import {targetApiHost} from './target.ts';
 import {hmApiHost} from './hm.ts';
 import {createEbayAwareMerchantFetch} from './ebay-transport.ts';
 import {createRouteMemory, withMerchantRoutes, type MerchantRoute} from './route-ladder.ts';
-import {needsLongGatewayTurn} from './stores.ts';
+import {isBrowserStoreHost, needsLongGatewayTurn} from './stores.ts';
 import {macysProductId} from './source-identity.ts';
 import type {BrightDataPurpose, BrightDataRuntime} from './brightdata.ts';
 import {d1BrightDataJobs, readBrightDataSettings, type D1Like} from './brightdata-d1.ts';
@@ -21,7 +21,12 @@ function prefersTashkentGateway(target: URL) {
   const host = target.hostname.replace(/^www2?\./, '');
   if (host === 'hm.com') return true;
   if (host === 'farfetch.com') return /^\/(?:us\/)?shopping\/[^/]+\/[^/]+-item-\d+\.aspx$/i.test(target.pathname);
-  return macysProductId(target) !== undefined;
+  if (host === 'macys.com') return macysProductId(target) !== undefined;
+  // The other stores only the gateway's own Chrome reads (browserStoreRoots: Sephora US, Nordstrom, Levi's…; 30.11.2026).
+  // Akamai and the like answer 403 to every server address, so the old US proxy and a direct request from the VPS could
+  // only return that wall: a gateway hiccup fell through to a direct VPS fetch, the customer got the manual form with
+  // "HTTP 403", and route memory then skipped the gateway for five minutes (Sephora: "2 неудачи подряд").
+  return isBrowserStoreHost(target.hostname);
 }
 
 /** Use NYC egress only when the complete proxy configuration is present. */

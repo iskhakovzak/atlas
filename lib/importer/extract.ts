@@ -1562,20 +1562,34 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
     if (parsed !== undefined) walk(parsed);
   }
 
-  const sameListing = (value: unknown) => {
-    if (sameNorthFaceArticle(value, sourceUrl)) return true;
-    if (typeof value !== 'string') return false;
+  // Set once the page's products are known: a page with exactly one Product may give it the bare article address
+  // (Pull&Bear: offers.url without the ?cS= colour the link carries, 30.11.2026).
+  let soleProductPage = false;
+  /** 'same' — the listing itself; 'refines' — the same article with more of its options chosen (a size of the linked
+   *  colour); 'broader' — the same article with fewer options than the link. */
+  const listingRelation = (value: unknown): 'same' | 'refines' | 'broader' | undefined => {
+    if (sameNorthFaceArticle(value, sourceUrl)) return 'same';
+    if (typeof value !== 'string') return undefined;
     try {
       const candidate = new URL(value, sourceUrl), source = new URL(sourceUrl);
-      if (candidate.protocol !== 'https:' || candidate.username || candidate.password || candidate.port) return false;
+      if (candidate.protocol !== 'https:' || candidate.username || candidate.password || candidate.port) return undefined;
       for (const u of [candidate, source]) {
         u.hostname = u.hostname.replace(/^www\./, '');
         u.pathname = u.pathname.replace(/\/$/, '') || '/';
         for (const key of [...u.searchParams.keys()]) if (/^(utm_.+|gclid|fbclid|variant)$/i.test(key)) u.searchParams.delete(key);
         u.searchParams.sort();
       }
-      return candidate.origin === source.origin && candidate.pathname === source.pathname && candidate.search === source.search;
-    } catch { return false; }
+      if (candidate.origin !== source.origin || candidate.pathname !== source.pathname) return undefined;
+      if (candidate.search === source.search) return 'same';
+      const within = (a: URL, b: URL) => [...a.searchParams].every(([key, item]) => b.searchParams.getAll(key).includes(item));
+      if (source.search && within(source, candidate)) return 'refines';
+      if (within(candidate, source)) return 'broader';
+      return undefined;
+    } catch { return undefined; }
+  };
+  const sameListing = (value: unknown) => {
+    const relation = listingRelation(value);
+    return relation === 'same' || relation === 'broader' && soleProductPage;
   };
   // Sephora US and Spain put product JSON-LD in a script without the usual
   // type attribute. Accept only these exact storefront hosts and the exact
@@ -1597,11 +1611,16 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
     }
   }
   const productNodes = nodes.filter(n => [n['@type']].flat().some(t => t === 'Product' || t === 'ProductGroup'));
+  soleProductPage = productNodes.length === 1;
   const offerUrls = (node: Record<string, unknown>) => [node.offers].flat().map(offer =>
     offer && typeof offer === 'object' ? (offer as Record<string, unknown>).url : undefined);
   const matchesNode = (node: Record<string, unknown>) =>
     sameListing(node.url) || sameListing(node['@id']) || offerUrls(node).some(sameListing);
   const hasListingUrl = (node: Record<string, unknown>) => Boolean(node.url || node['@id'] || offerUrls(node).some(Boolean));
+  // A group at the article's bare address whose children carry the link's options and more (Lululemon ?color=).
+  const refinedByChildren = (node: Record<string, unknown>) => Array.isArray(node.hasVariant)
+    && [node.url, node['@id']].some(value => listingRelation(value) === 'broader')
+    && node.hasVariant.some((child: Record<string, unknown>) => child && [child.url, ...offerUrls(child)].some(value => listingRelation(value) === 'refines'));
   // An ItemList can give its recommendations fragment IDs on the current page. Only a product or offer URL
   // that identifies this page can override its explicit SearchResultsPage or CollectionPage declaration.
   const declaresCollection = nodes.some(node => [node['@type']].flat().some(type =>
@@ -1614,7 +1633,7 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   // Recommendation products can precede the actual product in JSON-LD. Keep a
   // matched parent group so its full option matrix survives the selection.
   // Casio watch links select a specific model; a product without a URL cannot identify it.
-  const groupNode = productNodes.find(n => Array.isArray(n.hasVariant) && n.hasVariant.length > 0 && (matchesNode(n) || n.hasVariant.some((child: Record<string, unknown>) => child && matchesNode(child))))
+  const groupNode = productNodes.find(n => Array.isArray(n.hasVariant) && n.hasVariant.length > 0 && (matchesNode(n) || refinedByChildren(n) || n.hasVariant.some((child: Record<string, unknown>) => child && matchesNode(child))))
     ?? productNodes.find(n => [n['@type']].flat().includes('Product') && matchesNode(n))
     ?? productNodes.find(matchesNode)
     ?? (!casioWatch ? productNodes.find(n => !hasListingUrl(n) && (!Array.isArray(n.hasVariant) || !n.hasVariant.some((child: Record<string, unknown>) => child && hasListingUrl(child)))) : undefined);
@@ -1631,14 +1650,16 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   // Only use children for the exact linked listing, never a different recommended color.
   // Levi's nests a stray array among the children; only product records count.
   const allChildren = Array.isArray(group?.hasVariant) ? group.hasVariant.filter((child: Record<string, unknown>) => child && typeof child === 'object' && !Array.isArray(child)) : [];
-  const groupIdentifiesListing = Boolean(group && (matchesNode(group) || allChildren.some((child: Record<string, unknown>) => matchesNode(child))));
+  const groupIdentifiesListing = Boolean(group && (matchesNode(group) || refinedByChildren(group) || allChildren.some((child: Record<string, unknown>) => matchesNode(child))));
   const children = allChildren.filter((child: Record<string, unknown>) => {
     if (!child || typeof child !== 'object') return false;
     const childOffers = [child.offers].flat() as Record<string, unknown>[];
     const childHasExactUrl = sameListing(child.url) || sameListing(child['@id']) || childOffers.some(item => sameListing(item?.url));
     // ProductGroup children without individual URLs still belong to the
     // exact matched parent. Do not add siblings from an unrelated recommendation.
-    return childHasExactUrl || groupIdentifiesListing && !hasListingUrl(child);
+    // Lululemon prices each colour: a link that names the colour (?color=) keeps that colour's sizes (30.11.2026).
+    const childRefinesLink = groupIdentifiesListing && [child.url, ...childOffers.map(item => item?.url)].some(value => listingRelation(value) === 'refines');
+    return childHasExactUrl || childRefinesLink || groupIdentifiesListing && !hasListingUrl(child);
   });
   const requestedVariants = new URL(sourceUrl).searchParams.getAll('variant');
   const selectedVariantId = requestedVariants.length === 1 ? requestedVariants[0] : undefined;
