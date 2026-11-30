@@ -566,7 +566,8 @@ test('a Chanel US product uses the configured browser gateway on its first attem
     const request = JSON.parse(init.body);
     assert.equal(request.url, url);
     assert.equal(request.engine, 'browser');
-    assert.equal(request.deadlineMs, 8_700);
+    // The gateway is the only route for a browser store (30.11.2026): it keeps its own 13 s, no shorter turn.
+    assert.equal(request.deadlineMs, undefined);
     const html = '<script type="application/ld+json">' + JSON.stringify(data) + '</script>';
     return Response.json({
       version: 1, status: 200, headers: {contentType: 'text/html'}, engine: 'browser',
