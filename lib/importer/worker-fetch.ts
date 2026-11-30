@@ -5,6 +5,7 @@ import {withDirectFallback} from './egress.ts';
 import {isAmazonUsUrl,type MerchantFetch} from './fetch.ts';
 import type {EbayBrowseConfig} from './ebay.ts';
 import {targetApiHost} from './target.ts';
+import {hmApiHost} from './hm.ts';
 import {createEbayAwareMerchantFetch} from './ebay-transport.ts';
 import {createRouteMemory, withMerchantRoutes, type MerchantRoute} from './route-ladder.ts';
 import {isBrowserStoreHost, needsLongGatewayTurn} from './stores.ts';
@@ -45,6 +46,9 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
   const localOhPolly=routing.ATLAS_OH_POLLY_US_VPS_DIRECT==='1'&&target.hostname==='us.ohpolly.com';
   // Target's page and public product endpoint answer from the US VPS.
   const localTarget=routing.ATLAS_TARGET_US_VPS_DIRECT==='1'&&['target.com','www.target.com',targetApiHost].includes(target.hostname);
+  // H&M's search service (lib/importer/hm.ts) prices by the locale in its path, not by the caller's address, and has
+  // no Akamai wall: the server asks it itself first, so H&M imports without the gateway computer; the gateway is second.
+  const hmApi=target.hostname===hmApiHost;
   // Chanel US product pages deny server HTTP requests and answer the configured browser gateway.
   const chanelUsProduct=['chanel.com','www.chanel.com'].includes(target.hostname)
     && /^\/us\/(?:makeup|fragrance|skincare)\/p\/\d{6}(?:\/|$)/i.test(target.pathname);
@@ -52,10 +56,10 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
   // or leave the request waiting for the older US proxy, which did not return the requested product pages.
   const casioUkProduct=Boolean(casioUkWatchModel(target));
   const preferTashkent=Boolean(tashkent)&&(prefersTashkentGateway(target)||casioUkProduct);
-  if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon||localOhPolly||localTarget){
+  if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon||localOhPolly||localTarget||hmApi){
     if(Boolean(tashkent)!==Boolean(tashkentSecret)||Boolean(residential)!==Boolean(residentialSecret)||Boolean(endpoint)!==Boolean(secret))throw new Error('Importer route is not fully configured.');
     const routes:MerchantRoute[]=[];
-    if(localOhPolly||localTarget)routes.push({name:'us-vps',fetch});
+    if(localOhPolly||localTarget||hmApi)routes.push({name:'us-vps',fetch});
     // Stores only the gateway's own Chrome reads, and slow pages like Amazon, get time for it (1-10 s); the rest keep 3 s.
     if(tashkent)routes.push({
       name:'tashkent',
@@ -63,7 +67,7 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
       attemptMs:target=>chanelUsProduct||casioUkProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
     });
     if(localAmazon)routes.push({name:'us-vps',fetch});
-    else if(endpoint&&!localOhPolly&&!localTarget&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
+    else if(endpoint&&!localOhPolly&&!localTarget&&!hmApi&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
     if(residential)routes.push({name:'residential',fetch:createMerchantProxyFetch({endpoint:residential,secret:residentialSecret})});
     const routed=withMerchantRoutes(routes,undefined,preferTashkent||chanelUsProduct?undefined:routeMemory);
     return (preferTashkent?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);

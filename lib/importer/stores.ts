@@ -110,7 +110,7 @@ const shopSubdomains = new Set(['mango.com','hm.com','uniqlo.com','nike.com','ad
 const localizedHosts = new Set(['en.zalando.de', 'usa.tommy.com', 'us.puma.com', 'www2.hm.com',
   'en.aboutyou.de', 'us.burberry.com', 'store.google.com', 'shop.lululemon.com', 'us.louisvuitton.com', 'us.nothing.tech', 'us.ohpolly.com', 'us.pandora.net', 'www.usa.philips.com', 'electronics.sony.com']);
 // Public product documents some storefronts load from a separate API host (no credentials, exact product id).
-const storeApiHosts = new Set(['api.victoriassecret.com', 'redsky.target.com']);
+const storeApiHosts = new Set(['api.victoriassecret.com', 'redsky.target.com', 'api.hm.com']);
 
 // Precompute the explicit allowlist for constant-time URL validation.
 const allowedHostsCache = new Set<string>([...localizedHosts, ...storeApiHosts]);

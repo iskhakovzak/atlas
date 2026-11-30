@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { describeImportDiagnostic, fetchProduct, isAmazonUsUrl, ManualEntryFallbackError, UnsupportedStoreError, validateManualSourceUrl } from '@/lib/importer/fetch';
+import { describeImportDiagnostic, fetchProduct, isAmazonUsUrl, ManualEntryFallbackError, UnsupportedStoreError } from '@/lib/importer/fetch';
 import { isBrowserStoreHost, isManualEntryStoreHost, isSupportedStoreHost } from '@/lib/importer/stores';
 import { merchantRequest } from '@/lib/importer/worker-fetch';
 import { canonicalProductUrl, isKnownNonProductImportUrl, ProductPageRequiredError } from '@/lib/importer/source-identity';
 import { isConfirmedEbaySoldOut } from '@/lib/importer/ebay';
-import { desktopStoreUrl, expandShortLink, isShortLink } from '@/lib/importer/short-links';
+import { expandShortLink, isShortLink, normalizeImportLink } from '@/lib/importer/short-links';
 import { createImportFlights, freshRetryGapMs } from '@/lib/importer/import-flight';
 import { parseImportSnapshot } from '@/lib/importer/import-snapshot';
 import { dedupeSafeImages } from '@/lib/importer/extract';
@@ -45,7 +45,8 @@ export async function POST(request: Request) {
     // One spelling per page (lib/importer/source-identity.ts): the cache key, the in-flight key and the URL fetched.
     let sourceUrl: string;
     try {
-      sourceUrl = canonicalProductUrl(desktopStoreUrl(validateManualSourceUrl(payload.data.url)).href);
+      // Pasted text around the link, click-tracking wrappers, eBay app/order links and phone pages read as the store page.
+      sourceUrl = canonicalProductUrl(normalizeImportLink(payload.data.url).href);
     } catch (error) {
       // new URL() refuses text that is not a link with an English TypeError ("Invalid URL"): answer with the Atlas text,
       // which failure() also gives in Uzbek and English (lib/market/domain-errors.ts).
@@ -187,7 +188,8 @@ export async function POST(request: Request) {
     if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host)) {
       // A store Atlas does not read at all is demand the owner wants to see, with who asked (a known manual store,
       // such as Macy's, is the usual path and is not told).
-      if (!isSupportedStoreHost(host) && !warm) monitorImport(request, user, { host, url: sourceUrl, kind: 'unsupported' });
+      // The reason says which: a share link that did not open into a store page, or a store outside the list.
+      if (!isSupportedStoreHost(host) && !warm) monitorImport(request, user, { host, url: sourceUrl, kind: 'unsupported', reason: isShortLink(page) ? 'share-link' : 'not-supported' });
       return json({
         sourceUrl,
         brand: host.replace(/^(?:www2?|shop)\./, ''),
