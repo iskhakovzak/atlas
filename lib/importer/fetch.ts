@@ -3,6 +3,7 @@ import {normalizeMerchantVariants} from './variant-normalization.ts';
 import {adidasListingFamily,declarationFor,dedupeSafeImages,extractAdidasProduct,extractProduct,inferProductCategory,safeImage,type Extracted} from './extract.ts';
 import {extractTarget, targetRequest} from './target.ts';
 import {extractHm, hmRequest} from './hm.ts';
+import {extractUniqlo, uniqloRequest} from './uniqlo.ts';
 import {extractShopify, isShopifyStorefrontPage, shopifyEndpoints, shopifyPageCurrency, shopifyProductEndpoints} from './shopify.ts';
 import {completeNewBalanceProduct, isNewBalanceHost, newBalanceModelUrl} from './newbalance.ts';
 import {shopifyShopHandle} from './brand-name.ts';
@@ -668,6 +669,27 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
       } catch {
         if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
         // The product page (through the gateway) remains the second path.
+      }
+    }
+    const uniqlo = uniqloRequest(url);
+    if (uniqlo) {
+      // UNIQLO Japan: the 1.2 MB page is a shell (fetch answered, then the gateway timed out, 30.11.2026); the store's own
+      // public commerce API gives every colour/size with its yen price, and their stock, in two small requests.
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]);
+        const [product, stock] = await Promise.allSettled([
+          readPublic(uniqlo.product, signal, 'json', {referer: url.href, minimalApi: true}, fetcher),
+          readPublic(uniqlo.stock, signal, 'json', {referer: url.href, minimalApi: true}, fetcher),
+        ]);
+        if (product.status === 'fulfilled') {
+          let stockData: unknown;
+          try { stockData = stock.status === 'fulfilled' ? JSON.parse(stock.value.text) : undefined; } catch { /* sizes stay without stock */ }
+          const extracted = extractUniqlo(JSON.parse(product.value.text), stockData, url.href, uniqlo, {safeImage, inferCategory: inferProductCategory, declarationFor});
+          if (extracted) return finalizeExtraction(withEgressWarning(extracted, product.value.direct), url.href);
+        }
+      } catch {
+        if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
+        // The product page remains the second path.
       }
     }
     const zara = zaraPayloadUrl(url);
