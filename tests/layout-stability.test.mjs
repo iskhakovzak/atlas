@@ -23,6 +23,8 @@ test('checkout: the price check keeps one fixed row from the first paint to the 
 });
 
 test('admin: the loading box is a screen tall, so the footer does not jump when the tables arrive', () => {
-  assert.match(source('app/admin-view.tsx'), /if\(!data\)return <section className="surface admin-loading" role="status">/);
+  const view = source('app/admin-view.tsx');
+  assert.match(view, /!data\s*\?\s*<section className="surface admin-loading" role="status">/);
+  assert.match(view, /if\(!needsOperations\|\|!staffAccess\)return/);
   assert.match(source('app/styles/operator.css'), /\.admin-loading \{ min-height: 100vh; min-height: 100dvh; \}/);
 });

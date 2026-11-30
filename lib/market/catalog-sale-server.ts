@@ -16,7 +16,7 @@ const store:SaleJobStore={
  },
 };
 export function catalogSaleRunner(user:{userId:string;email:string}){
- return createCatalogSaleRunner({store,
+ return createCatalogSaleRunner({store,conflict:message=>new HttpError(409,message),
   async discover(source,cursor){try{return await fetchEbayStorefrontSalePage(source,catalogMerchantRequest.ebayBrowseConfig?.()??{},catalogMerchantRequest,cursor);}catch(error){if(error instanceof EbayBrowseApiError)throw new Error(error.describe());throw error;}},
   async importItem(item,job){
    let draft:CatalogDraft|undefined;

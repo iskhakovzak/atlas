@@ -4,10 +4,11 @@ import type {Extracted} from '../importer/extract.ts';
 import {importDraft,type CatalogDraft} from './catalog-editor.ts';
 
 const evidence=z.object({url:z.string().url().max(3000),listingId:z.string().regex(/^\d{8,15}$/),seller:z.string().max(80),price:z.number().positive().max(10000),currency:z.string().regex(/^[A-Z]{3}$/),referencePrice:z.number().positive().optional(),discountPercentage:z.number().positive().max(100).optional()});
+const maxSaleListings=10_000;
 export const catalogSaleJobSchema=z.object({
  id:z.string().max(100),sourceUrl:z.string().url().max(3000),country:z.string().max(80),collectionIds:z.array(z.string().max(80)).max(20),
  status:z.enum(['running','paused','completed']),cursor:z.string().max(1000).optional(),discoveryDone:z.boolean(),limited:z.boolean(),
- pending:z.array(evidence).max(100),seen:z.array(z.string().max(20)).max(10000),scanned:z.number().int().nonnegative(),matched:z.number().int().nonnegative(),
+ pending:z.array(evidence).max(100),seen:z.array(z.string().max(20)).max(maxSaleListings),scanned:z.number().int().nonnegative(),matched:z.number().int().nonnegative(),
  processed:z.number().int().nonnegative(),published:z.number().int().nonnegative(),review:z.number().int().nonnegative(),skipped:z.number().int().nonnegative(),failed:z.number().int().nonnegative(),
  total:z.number().int().nonnegative().optional(),updatedAt:z.number(),leaseUntil:z.number(),leaseId:z.string().optional(),pauseRequested:z.boolean().optional(),message:z.string().max(500).optional(),
  retryAt:z.number().optional(),consecutiveErrors:z.number().int().nonnegative().optional(),recent:z.array(z.object({url:z.string().max(3000),message:z.string().max(500)})).max(5),
@@ -30,26 +31,32 @@ export function saleDraftFromEvidence(item:EbaySaleEvidence,data:Extracted,job:P
  if(reference&&Math.round(minimum*100)===Math.round(item.price*100))draft.referencePrice=reference;
  return draft;
 }
-type Dependencies={store:SaleJobStore;discover:(source:string,cursor?:string)=>Promise<EbayStorefrontSalePage>;importItem:(item:EbaySaleEvidence,job:CatalogSaleJob)=>Promise<{published?:boolean;review?:boolean;skipped?:boolean;message?:string}>;now?:()=>number;uuid?:()=>string};
+type Dependencies={store:SaleJobStore;discover:(source:string,cursor?:string)=>Promise<EbayStorefrontSalePage>;importItem:(item:EbaySaleEvidence,job:CatalogSaleJob)=>Promise<{published?:boolean;review?:boolean;skipped?:boolean;message?:string}>;conflict?:(message:string)=>Error;now?:()=>number;uuid?:()=>string};
 
 /** Resumable operator-owned work. Network work runs only under a single leased claim. */
 export function createCatalogSaleRunner(deps:Dependencies){
- const now=deps.now??Date.now,uuid=deps.uuid??(()=>crypto.randomUUID()),store=deps.store;
+ const now=deps.now??Date.now,uuid=deps.uuid??(()=>crypto.randomUUID()),store=deps.store,conflict=deps.conflict??(message=>new Error(message));
  const read=async(owner:string)=> (await store.read(owner))?.job;
  async function start(owner:string,input:Pick<CatalogSaleJob,'sourceUrl'|'country'|'collectionIds'>,principal?:{email:string;method:string}){
-  const previous=await store.read(owner);if(previous?.job.status==='running'){
-   if(principal&&!previous.job.principal){const updated={...previous.job,principal,updatedAt:now()};if(!await store.write(owner,updated,previous.raw))throw Error('Задание изменилось в другой вкладке. Обновите страницу.');return updated;}
+  const previous=await store.read(owner);
+  const sameInput=previous?.job.sourceUrl===input.sourceUrl&&previous.job.country===input.country&&JSON.stringify(previous.job.collectionIds)===JSON.stringify(input.collectionIds);
+  if(previous?.job.status==='running'){
+   if(!sameInput)throw conflict('Сначала завершите или приостановите текущий импорт витрины eBay.');
+   if(principal&&!previous.job.principal){const updated={...previous.job,principal,updatedAt:now()};if(!await store.write(owner,updated,previous.raw))throw conflict('Задание изменилось в другой вкладке. Обновите страницу.');return updated;}
    return previous.job;
   }
-  if(previous?.job.status==='paused'&&previous.job.sourceUrl===input.sourceUrl&&previous.job.country===input.country&&JSON.stringify(previous.job.collectionIds)===JSON.stringify(input.collectionIds))return control(owner,previous.job.id,true,principal);
+  if(previous?.job.status==='paused'){
+   if(sameInput)return control(owner,previous.job.id,true,principal);
+   if(previous.job.leaseUntil>now())throw conflict('Текущая часть импорта ещё завершается. Повторите после её окончания.');
+  }
   const job:CatalogSaleJob={...input,...(principal?{principal}:{}),id:uuid(),status:'running',discoveryDone:false,limited:false,pending:[],seen:[],scanned:0,matched:0,processed:0,published:0,review:0,skipped:0,failed:0,updatedAt:now(),leaseUntil:0,recent:[]};
-  if(!await store.write(owner,job,previous?.raw??null))throw Error('Задание изменилось в другой вкладке. Обновите страницу.');return job;
+  if(!await store.write(owner,job,previous?.raw??null))throw conflict('Задание изменилось в другой вкладке. Обновите страницу.');return job;
  }
  async function control(owner:string,id:string,resume:boolean,principal?:{email:string;method:string}){
   const row=await store.read(owner);if(!row||row.job.id!==id)throw Error('Задание импорта не найдено.');
   if(row.job.status==='completed')return row.job;
   const job={...row.job,...(resume&&principal?{principal}:{}),status:resume?'running' as const:'paused' as const,pauseRequested:!resume,updatedAt:now(),message:undefined,retryAt:0,consecutiveErrors:0};
-  if(!await store.write(owner,job,row.raw))throw Error('Задание изменилось. Повторите действие.');return job;
+  if(!await store.write(owner,job,row.raw))throw conflict('Задание изменилось. Повторите действие.');return job;
  }
  async function step(owner:string,id:string){
   const row=await store.read(owner);if(!row||row.job.id!==id)throw Error('Задание импорта не найдено.');
@@ -60,8 +67,17 @@ export function createCatalogSaleRunner(deps:Dependencies){
   try{
    if(!job.pending.length&&!job.discoveryDone){
     const page=await deps.discover(job.sourceUrl,job.cursor),seen=new Set(job.seen);
-    for(const item of page.items){const checked=evidence.safeParse(item);if(!checked.success||seen.has(item.listingId))continue;seen.add(item.listingId);job.pending.push(checked.data);}
-    job.seen=[...seen];job.scanned+=page.scanned;job.matched=job.seen.length;job.total=page.total;job.cursor=page.nextCursor;job.discoveryDone=!page.nextCursor;job.limited=job.limited||page.limited;
+    let truncated=false;
+    for(const item of page.items){
+     const checked=evidence.safeParse(item);
+     if(!checked.success||seen.has(item.listingId))continue;
+     if(seen.size>=maxSaleListings){truncated=true;break;}
+     seen.add(item.listingId);job.pending.push(checked.data);
+    }
+    const limitReached=truncated||(seen.size>=maxSaleListings&&Boolean(page.nextCursor));
+    job.seen=[...seen];job.scanned+=page.scanned;job.matched=job.seen.length;job.total=page.total;
+    job.cursor=limitReached?undefined:page.nextCursor;
+    job.discoveryDone=!job.cursor;job.limited=job.limited||page.limited||limitReached;
    }
    // Three full listings fit one bounded request. The next call continues automatically.
    for(let i=0;i<3&&job.pending.length;i++){

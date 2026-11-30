@@ -156,7 +156,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   if (pricing && pricing.fxSource === "cbu" && now - (pricing.fxUpdatedAt ?? 0) >= t.fxStaleHours * 3_600_000)
     add("fx", { kind: "fx-stale", title: "Курс не обновлялся", detail: pricing.fxUpdatedAt ? `Последнее обновление ${new Date(pricing.fxUpdatedAt).toLocaleString("ru-RU")}${pricing.fxCbuDate ? ` (дата курса ${pricing.fxCbuDate})` : ""}` : "Курс ещё ни разу не читался с сайта ЦБ", href: "/admin?tab=system", at: pricing.fxUpdatedAt ?? 0 });
   for (const entry of input.catalogErrors ?? [])
-    add(entry.id, { kind: "catalog-error", title: entry.name || entry.id, detail: entry.error.slice(0, 200), href: "/admin?tab=catalog", at: entry.at ?? 0 });
+    add(entry.id, { kind: "catalog-error", title: entry.name || entry.id, detail: entry.error.slice(0, 200), href: `/admin?tab=catalog&catalogItem=${encodeURIComponent(entry.id)}`, at: entry.at ?? 0 });
   for (const member of input.staff ?? []) if (member.status === "invited")
     add(member.email, { kind: "staff-invited", title: member.displayName, detail: `${member.email} приглашён ${daysText(daysAgo(member.updatedAt, now))} назад, статус не «Активен»`, href: "/admin?tab=staff", at: member.updatedAt });
   return items.sort((a, b) => a.at - b.at);
@@ -294,4 +294,12 @@ export type AdminTabId = typeof adminTabIds[number];
 export function isAdminTab(value: unknown): value is AdminTabId { return typeof value === "string" && (adminTabIds as readonly string[]).includes(value); }
 /** The tab from `?tab=`; unknown or missing → "overview". */
 export function tabFromSearch(search: string): AdminTabId { const value = new URLSearchParams(search).get("tab"); return isAdminTab(value) ? value : "overview"; }
-export function searchWithTab(search: string, tab: AdminTabId) { const params = new URLSearchParams(search); if (tab === "overview") params.delete("tab"); else params.set("tab", tab); params.delete("customer"); const text = params.toString(); return text ? `?${text}` : ""; }
+export function searchWithTab(search: string, tab: AdminTabId) {
+  const params = new URLSearchParams(search);
+  if (tab === "overview") params.delete("tab");
+  else params.set("tab", tab);
+  params.delete("customer");
+  params.delete("catalogItem");
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}

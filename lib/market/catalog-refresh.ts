@@ -31,7 +31,7 @@ export async function acquireCatalogRefreshLease(){
   const now=Date.now(),expiresAt=now+120000,db=database(),key='atlas:catalog-refresh:lease';
   await db.prepare('DELETE FROM market_rate_limits WHERE expires_at < ?').bind(now).run();
   const lease=await db.prepare('INSERT INTO market_rate_limits (key,count,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO NOTHING RETURNING key').bind(key,expiresAt).first<{key:string}>();
-  if(!lease)throw new HttpError(409,'Проверка каталога уже выполняется.');
+  if(!lease)throw new HttpError(409,'err_102');
   return async()=>{await db.prepare('DELETE FROM market_rate_limits WHERE key=? AND expires_at=?').bind(key,expiresAt).run()};
 }
 
