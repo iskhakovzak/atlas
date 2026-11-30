@@ -1577,6 +1577,8 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
         u.hostname = u.hostname.replace(/^www\./, '');
         u.pathname = u.pathname.replace(/\/$/, '') || '/';
         for (const key of [...u.searchParams.keys()]) if (/^(utm_.+|gclid|fbclid|variant)$/i.test(key)) u.searchParams.delete(key);
+        // Lululemon's "fp=1" only marks a page opened from a listing; JSON-LD sizes never carry it (30.11.2026).
+        if (u.hostname === 'shop.lululemon.com') u.searchParams.delete('fp');
         u.searchParams.sort();
       }
       if (candidate.origin !== source.origin || candidate.pathname !== source.pathname) return undefined;

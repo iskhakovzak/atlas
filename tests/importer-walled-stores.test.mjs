@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {extractProduct} from '../lib/importer/extract.ts';
 import {importerEngineHints, isBrowserStoreHost} from '../lib/importer/stores.ts';
 
@@ -28,6 +29,17 @@ test('Lululemon: a link with ?color= is priced from that colour’s sizes; witho
   assert.equal(extractProduct(html, base + '?color=0001&sz=6').price, 98);
   assert.equal(extractProduct(html, base).price, undefined, 'colours differ in price: the customer picks one');
   assert.equal(extractProduct(html, base + '?color=9999').price, undefined, 'an unknown colour never borrows another one’s price');
+});
+
+test('Lululemon: a link opened from a listing (&fp=1) still finds its colour and size in the real page', () => {
+  const html = readFileSync(new URL('./fixtures/importer/lululemon-ear-warmer.html', import.meta.url), 'utf8');
+  const base = 'https://shop.lululemon.com/p/fleece-lined-running-ear-warmer/azu1b9oqsh';
+  for (const link of [base + '?color=0001&fp=1&sz=S', base + '?color=0001&fp=1', base + '?color=0001&sz=S']) {
+    const result = extractProduct(html, link);
+    assert.equal(result.price, 38, link);
+    assert.equal(result.currency, 'USD', link);
+  }
+  assert.equal(extractProduct(html, base + '?color=0001&fp=1&sz=S').sku, '159401263', 'the size from the link');
 });
 
 test('stores the monitor showed walled from the server now start on the gateway’s Chrome', () => {
