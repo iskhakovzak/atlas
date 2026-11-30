@@ -129,6 +129,24 @@ export function isAmazonUsUrl(url: URL) {
   return url.hostname.toLowerCase().replace(/^www\./, '') === AMAZON_US_HOST;
 }
 
+/**
+ * The delivery location an Amazon storefront prices for. amazon.com: the US ZIP through its "Deliver to" endpoint.
+ * amazon.de: a Berlin postcode through the newer glow endpoint (the /gp/ one answers 301 there) — an address in
+ * Uzbekistan hides the buy box ("cannot be dispatched to your selected delivery location", 30.11.2026).
+ */
+type AmazonLocation = {host: string; countryCode: string; zipCode: string; endpoint: string; cookies: [string, string][]; body: Record<string, string>};
+const amazonLocations: Record<string, AmazonLocation> = {
+  [AMAZON_US_HOST]: {host: AMAZON_US_HOST, countryCode: 'US', zipCode: AMAZON_US_POSTAL_CODE, endpoint: 'https://www.amazon.com/gp/delivery/ajax/address-change.html',
+    cookies: [['i18n-prefs', 'USD'], ['lc-main', 'en_US']],
+    body: {locationType: 'LOCATION_INPUT', countryCode: 'US', zipCode: AMAZON_US_POSTAL_CODE, storeContext: 'generic', deviceType: 'web', pageType: 'Gateway', actionSource: 'glow', almBrandId: 'undefined'}},
+  'amazon.de': {host: 'amazon.de', countryCode: 'DE', zipCode: '10115', endpoint: 'https://www.amazon.de/portal-migration/hz/glow/address-change?actionSource=glow',
+    cookies: [],
+    body: {locationType: 'LOCATION_INPUT', zipCode: '10115', storeContext: 'generic', deviceType: 'web', pageType: 'Detail', actionSource: 'glow'}},
+};
+export function amazonLocationFor(url: URL): AmazonLocation | undefined {
+  return amazonLocations[url.hostname.toLowerCase().replace(/^www\./, '')];
+}
+
 function adidasProductApiUrls(start: URL) {
   if (start.hostname.toLowerCase().replace(/^www\./, '') !== 'adidas.com') return;
   const segments = start.pathname.split('/').filter(Boolean);
@@ -312,12 +330,13 @@ function amazonLocationToken(html: string) {
 // isolate for 15 minutes: the next Amazon item needs one page instead of page → address → page (~2 s less through
 // the gateway). It is used only while the page it returns still names the ZIP; otherwise the full path runs again.
 const amazonSessionMs = 15 * 60_000;
-let amazonSession: {cookies: Map<string, string>; until: number; route: string | null} | undefined;
-export function resetAmazonSession() { amazonSession = undefined; }
+const amazonSessions = new Map<string, {cookies: Map<string, string>; until: number; route: string | null}>();
+export function resetAmazonSession() { amazonSessions.clear(); }
 
 async function readAmazonHtml(response: Response) {
   const html = await readBody(response, 'html');
-  if (isMerchantChallengePage(html)) {
+  // Also Amazon's own "continue shopping" page (a button to /errors/validateCaptcha): never pressed, a wall.
+  if (isMerchantChallengePage(html) || html.length < 20_000 && /action=["']\/errors(?:_page)?\/validateCaptcha["']/i.test(html)) {
     throw withDiagnostic(new ManualEntryFallbackError('Amazon показал экран проверки вместо карточки товара.', undefined, 'blocked'), responseDiagnostic(response, {vendor: 'Amazon'}));
   }
   return html;
@@ -329,42 +348,42 @@ async function requireAmazonRoute(response: Response, route: string | null) {
   throw withDiagnostic(new ManualEntryFallbackError('Маршрут Amazon изменился во время проверки адреса доставки.', undefined, 'network'), responseDiagnostic(response));
 }
 
-async function readAmazonWithSession(url: URL, signal: AbortSignal, fetcher: MerchantFetch) {
-  const session = amazonSession;
+async function readAmazonWithSession(url: URL, location: AmazonLocation, signal: AbortSignal, fetcher: MerchantFetch) {
+  const session = amazonSessions.get(location.host);
   if (!session || session.until < Date.now()) return undefined;
   const jar = new Map(session.cookies);
   const response = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
   if (response.status !== 200 || response.headers.get('x-atlas-route') !== session.route) {
     await response.body?.cancel();
-    amazonSession = undefined;
+    amazonSessions.delete(location.host);
     return undefined;
   }
   mergeCookies(jar, response);
   const html = await readAmazonHtml(response);
-  if (!html.includes(AMAZON_US_POSTAL_CODE)) { amazonSession = undefined; return undefined; }
-  amazonSession = {cookies: jar, until: session.until, route: session.route};
+  if (!html.includes(location.zipCode)) { amazonSessions.delete(location.host); return undefined; }
+  amazonSessions.set(location.host, {cookies: jar, until: session.until, route: session.route});
   return {text: html, url};
 }
 
-async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFetch = fetch, {productPage = false} = {}) {
-  const reused = await readAmazonWithSession(start, signal, fetcher).catch(error => {
-    amazonSession = undefined;
+async function readAmazon(start: URL, location: AmazonLocation, signal: AbortSignal, fetcher: MerchantFetch = fetch, {productPage = false} = {}) {
+  const reused = await readAmazonWithSession(start, location, signal, fetcher).catch(error => {
+    amazonSessions.delete(location.host);
     if (error instanceof ManualEntryFallbackError && error.reason === 'blocked') throw error;
     return undefined;
   });
   if (reused) return reused;
-  const jar = new Map<string, string>([['i18n-prefs', 'USD'], ['lc-main', 'en_US']]);
+  const jar = new Map<string, string>(location.cookies);
   let url = start;
   for (let i = 0; i < 4; i++) {
     const response = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
     mergeCookies(jar, response);
     if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location');
+      const next = response.headers.get('location');
       await response.body?.cancel();
-      if (!location || i === 3) throw new ManualEntryFallbackError('Amazon перенаправил запрос. Заполните данные вручную; адрес перенаправления не открывался.',undefined,'redirect');
-      try { url = allowedUrl(new URL(location, url).href); }
+      if (!next || i === 3) throw new ManualEntryFallbackError('Amazon перенаправил запрос. Заполните данные вручную; адрес перенаправления не открывался.',undefined,'redirect');
+      try { url = allowedUrl(new URL(next, url).href); }
       catch { throw new ManualEntryFallbackError('Amazon изменил адрес страницы. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect'); }
-      if (!isAmazonUsUrl(url)) throw new ManualEntryFallbackError('Amazon изменил регион. Заполните данные вручную; другой региональный адрес не открывался.',undefined,'redirect');
+      if (amazonLocationFor(url) !== location) throw new ManualEntryFallbackError('Amazon изменил регион. Заполните данные вручную; другой региональный адрес не открывался.',undefined,'redirect');
       if (productPage && isKnownNonProductImportUrl(url)) throw new ProductPageRequiredError();
       continue;
     }
@@ -380,20 +399,20 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
     // Amazon's public location endpoint is the same action triggered by the
     // "Deliver to" dialog. It accepts an anonymous session; no account login
     // or customer cookies are involved.
-    jar.set('i18n-prefs', 'USD');
-    jar.set('lc-main', 'en_US');
-    const locationResponse = await merchantFetch('https://www.amazon.com/gp/delivery/ajax/address-change.html', {
+    for (const [name, value] of location.cookies) jar.set(name, value);
+    const origin = new URL(location.endpoint).origin;
+    const locationResponse = await merchantFetch(location.endpoint, {
       method: 'POST', redirect: 'manual', signal,
       headers: {
         ...requestHeaders('json', cookieHeader(jar), amazonUserAgent),
         Accept: 'application/json, text/javascript, */*; q=0.01',
         'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         'X-Requested-With': 'XMLHttpRequest',
-        Origin: 'https://www.amazon.com',
+        Origin: origin,
         Referer: url.href,
         'anti-csrftoken-a2z': token,
       },
-      body: new URLSearchParams({locationType: 'LOCATION_INPUT', countryCode: 'US', zipCode: AMAZON_US_POSTAL_CODE, storeContext: 'generic', deviceType: 'web', pageType: 'Gateway', actionSource: 'glow', almBrandId: 'undefined'}),
+      body: new URLSearchParams(location.body),
     }, fetcher);
     await requireAmazonRoute(locationResponse, route);
     mergeCookies(jar, locationResponse);
@@ -401,17 +420,16 @@ async function readAmazonUs(start: URL, signal: AbortSignal, fetcher: MerchantFe
     let locationData: {isValidAddress?: number; address?: {countryCode?: string; zipCode?: string}};
     try { locationData = JSON.parse(locationText) as typeof locationData; }
     catch { throw new ManualEntryFallbackError(undefined, undefined, 'response'); }
-    if (locationData.isValidAddress !== 1 || locationData.address?.countryCode !== 'US' || locationData.address.zipCode !== AMAZON_US_POSTAL_CODE)
+    if (locationData.isValidAddress !== 1 || locationData.address?.countryCode !== location.countryCode || locationData.address.zipCode !== location.zipCode)
       throw new ManualEntryFallbackError(undefined, undefined, 'response');
 
-    jar.set('i18n-prefs', 'USD');
-    jar.set('lc-main', 'en_US');
+    for (const [name, value] of location.cookies) jar.set(name, value);
     const refreshed = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
     await requireAmazonRoute(refreshed, route);
     mergeCookies(jar, refreshed);
     if (refreshed.status >= 300 && refreshed.status < 400) throw new ManualEntryFallbackError('Amazon изменил адрес карточки после выбора региона. Заполните данные вручную; новый адрес не открывался.',undefined,'redirect');
     const refreshedHtml = await readAmazonHtml(refreshed);
-    if (refreshedHtml.includes(AMAZON_US_POSTAL_CODE)) amazonSession = {cookies: new Map(jar), until: Date.now() + amazonSessionMs, route};
+    if (refreshedHtml.includes(location.zipCode)) amazonSessions.set(location.host, {cookies: new Map(jar), until: Date.now() + amazonSessionMs, route});
     // Location validation is already done by verifying the locationData response
     // from the address-change endpoint above. The HTML representation of the ZIP
     // may change or be hidden behind JS.
@@ -720,8 +738,9 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
         if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
       }
     }
-    const page: {text: string; url: URL; direct?: boolean; diagnostic?: ImportDiagnostic} = isAmazonUsUrl(url)
-      ? await readAmazonUs(url, controller.signal, fetcher, {productPage: true})
+    const amazonLocation = amazonLocationFor(url);
+    const page: {text: string; url: URL; direct?: boolean; diagnostic?: ImportDiagnostic} = amazonLocation
+      ? await readAmazon(url, amazonLocation, controller.signal, fetcher, {productPage: true})
       : await readPublic(url, controller.signal, 'html', {productPage: true}, fetcher);
     if (/\/products\//.test(url.pathname) && !/\/products\//.test(page.url.pathname)) throw Error('Магазин убрал карточку товара. Укажите другую ссылку.');
     const challenge = detectBotChallenge(page.text);
@@ -857,7 +876,9 @@ export function linkPartial(value: string): Extracted {
   let url: URL;
   try { url = new URL(value); } catch { return {sourceUrl: value, warnings: []}; }
   const profile = merchantProfileForUrl(url);
-  const brand = profile?.defaultBrand ?? profile?.name ?? url.hostname.replace(/^(?:www2?|shop|us|m)\./, '');
+  // Every Amazon storefront shares the amazon.com profile; amazon.de is not "Amazon US".
+  const otherAmazon = /^(?:www\.)?amazon\./i.test(url.hostname) && !isAmazonUsUrl(url);
+  const brand = otherAmazon ? 'Amazon' : profile?.defaultBrand ?? profile?.name ?? url.hostname.replace(/^(?:www2?|shop|us|m)\./, '');
   let best = '';
   for (const raw of url.pathname.split('/')) {
     let segment = raw;
@@ -953,7 +974,8 @@ export function extractDevicePage(value: string, html: string): DevicePageResult
 export async function fetchCollectionLinks(value:string, fetcher:MerchantFetch = fetch){
   const start=allowedUrl(value),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
   try{
-    const page=isAmazonUsUrl(start) ? await readAmazonUs(start,controller.signal,fetcher) : await readPublic(start,controller.signal,'html',{},fetcher);
+    const amazonLocation=amazonLocationFor(start);
+    const page=amazonLocation ? await readAmazon(start,amazonLocation,controller.signal,fetcher) : await readPublic(start,controller.signal,'html',{},fetcher);
     if(isMerchantChallengePage(page.text))throw new ManualEntryFallbackError('Магазин ограничил доступ к подборке. Вставьте ссылки на товары.',undefined,'blocked');
     const links=new Set<string>();
     for(const match of page.text.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["']/gi)){

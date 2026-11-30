@@ -1022,7 +1022,7 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
     const gallery = key ? galleries.get(key) ?? (color ? galleries.get(color) : undefined) : undefined;
     return {
       id: asin,
-      sourceUrl: `https://www.amazon.com/dp/${asin}?th=1&psc=1`,
+      sourceUrl: `${new URL(sourceUrl).origin}/dp/${asin}?th=1&psc=1`,
       color,
       size,
       sizeLabel: !graphics && sizeAt >= 0 ? 'Размер' : undefined,
@@ -1048,15 +1048,24 @@ function amazonTwister(html: string, sourceUrl: string, landing: {price?: number
   return {variants, colorwayImages, selectedId, selectedColor, graphics, complete: bounded.length === rows.length ? undefined : false};
 }
 
+/** Amazon storefronts read by extractAmazon: the currency and country are the storefront's own (amazon.de, 30.11.2026). */
+const amazonStorefronts: Record<string, {currency: string; country: string}> = {'amazon.com': {currency: 'USD', country: 'США'}, 'amazon.de': {currency: 'EUR', country: 'Германия'}};
+
 function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
   const source = new URL(sourceUrl);
-  if (!/(^|\.)amazon\.com$/i.test(source.hostname)) return;
+  const storefront = amazonStorefronts[source.hostname.toLowerCase().replace(/^www\./, '')];
+  if (!storefront) return;
   const title = clean(html.match(/id=["']productTitle["'][^>]*>([\s\S]*?)<\//i)?.[1] ?? html.match(/<meta\s+name=["']title["'][^>]*content=["']([^"']+)/i)?.[1]).slice(0, 140) || undefined;
-  const coreStart = html.search(/id=["']corePrice_feature_div["']/i);
-  const core = coreStart >= 0 ? html.slice(coreStart, coreStart + 20_000) : html;
-  const priceMatch = core.match(/<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([$€£])?\s*([\d][\d,\.\s]*)/i);
-  const price = priceMatch ? number(priceMatch[2]) : undefined;
-  const currency = priceMatch?.[1] === '€' ? 'EUR' : priceMatch?.[1] === '£' ? 'GBP' : price !== undefined ? 'USD' : undefined;
+  // amazon.de names its block corePrice_desktop / corePriceDisplay_desktop_feature_div and writes "€569.00" (/-/en/)
+  // or "569,00 €" (German): the storefront fixes the currency, the number keeps its own separators.
+  const coreStart = html.search(/id=["']corePrice(?:_feature_div|_desktop|Display_desktop_feature_div)["']/i);
+  const core = coreStart >= 0 ? html.slice(coreStart, coreStart + 20_000) : storefront.currency === 'USD' ? html : '';
+  const priceMatch = core.match(/<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([$€£])?\s*(\d[\d,.\s ]*)/i);
+  const price = priceMatch ? number(priceMatch[2].trim()) : undefined;
+  const currency = storefront.currency !== 'USD' ? (price !== undefined ? storefront.currency : undefined)
+    : priceMatch?.[1] === '€' ? 'EUR' : priceMatch?.[1] === '£' ? 'GBP' : price !== undefined ? 'USD' : undefined;
+  // Amazon hides the buy box when the session's delivery address is one it does not ship to.
+  const notDispatched = /cannot be (?:dispatched|shipped) to your selected delivery location|kann nicht an den von dir ausgewählten Lieferort versendet werden/i.test(html);
   const imageTag = html.match(/<img[^>]+id=["']landingImage["'][^>]*>/i)?.[0] ?? '';
   const imageAttr = (name: string) => imageTag.match(new RegExp(`${name}=["']([^"']+)`, 'i'))?.[1]
     ?.replace(/&quot;/g, '"').replace(/&#x3D;|&#61;/g, '=').replace(/&amp;/g, '&');
@@ -1081,7 +1090,8 @@ function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
   const configurationWords = new Set(active?.options?.map(option => nameKey(option.value)));
   const productName = active ? title?.split(/,\s*/).filter(part => !configurationWords.has(nameKey(part))).join(', ') || title : title;
   const warnings: string[] = ['Доставка магазина не опубликована — указан изменяемый резерв $10; для заказа из магазина от $50 его не берём.'];
-  if (price === undefined) warnings.unshift('Цена не найдена в американском блоке Amazon: укажите её со страницы выбранного варианта.');
+  if (price === undefined) warnings.unshift(notDispatched ? 'Amazon не показал цену: на выбранный адрес доставки товар не продаётся. Укажите цену со страницы товара.'
+    : storefront.currency === 'USD' ? 'Цена не найдена в американском блоке Amazon: укажите её со страницы выбранного варианта.' : 'Цена не найдена в блоке цены Amazon: укажите её со страницы выбранного варианта.');
   if (unavailable) warnings.push('Amazon сообщает, что выбранный товар недоступен.');
   return {
     ...(twister ? {colorwayImages: twister.colorwayImages, selectedVariantId: twister.selectedId, selectedVariantColor: twister.selectedColor, variantScope: 'group' as const, variantsComplete: twister.complete} : {}),
@@ -1097,7 +1107,7 @@ function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
     warnings,
     sourceUrl,
     method: 'Amazon product data',
-    country: 'США',
+    country: storefront.country,
   };
 }
 
