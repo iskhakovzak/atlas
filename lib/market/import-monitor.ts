@@ -60,6 +60,9 @@ const reasonWords: Record<string, string> = {
   redirect: 'магазин перенаправил на другую страницу',
   timeout: 'магазин или шлюз не ответил вовремя',
   incomplete: 'загрузилось не всё: нет цены, фото или вариантов',
+  parse: 'Atlas не смог разобрать страницу товара (ошибка разбора)',
+  'not-supported': 'магазина нет в списке Atlas',
+  'share-link': 'ссылка «поделиться» не раскрылась в страницу товара',
   unknown: 'неизвестная ошибка загрузки',
 };
 
@@ -80,9 +83,10 @@ export function classifyImportError(error: unknown, diagnostic = ''): Pick<Impor
     const words = reasonWords[reason] ?? reasonWords.unknown;
     return {kind: 'failed', reason, detail: capitalize(words) + (diagnostic ? ` (${diagnostic})` : '') + '.'};
   }
-  if (value?.name === 'AbortError') return {kind: 'failed', reason: 'timeout', detail: capitalize(reasonWords.timeout) + '.'};
+  if (value?.name === 'AbortError' || value?.name === 'TimeoutError') return {kind: 'failed', reason: 'timeout', detail: capitalize(reasonWords.timeout) + '.'};
   if (linkProblem.test(message)) return {kind: 'link', reason: 'link', detail: message};
-  return {kind: 'failed', reason: 'error', detail: message || capitalize(reasonWords.unknown) + '.'};
+  // Any other error still names itself, so the monitor never shows an empty reason.
+  return {kind: 'failed', reason: 'error', detail: message || `${capitalize(reasonWords.unknown)} (${String(value?.name ?? typeof error)}).`};
 }
 
 function capitalize(text: string) {

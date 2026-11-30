@@ -18,7 +18,14 @@ export function directRetryAllowed(input: string | URL, response: Response | und
   if (!host || locationBound.test(host)) return false;
   if (response) return response.status === 429;
   // The proxy itself refused or is saturated (its own 429/503) — the store was never asked.
-  return failure instanceof TypeError || failure instanceof Error && /\((429|503)\)/.test(failure.message);
+  if (failure instanceof TypeError || failure instanceof Error && /\((429|503)\)/.test(failure.message)) return true;
+  // The ladder's last route failed that way (as before route-ladder.ts named every outcome): the same retry.
+  const cause = failure instanceof Error ? failure.cause : undefined;
+  if (failure instanceof Error && failure.name === 'MerchantRoutesError' && (cause instanceof TypeError || cause instanceof Error && /\((429|503)\)/.test(cause.message))) return true;
+  // Every configured route failed before reaching the store (lib/importer/route-ladder.ts MerchantRoutesError): a dead
+  // proxy address, the gateway computer off behind its tunnel, a proxy whose host list predates the store.
+  const routes = failure instanceof Error && failure.name === 'MerchantRoutesError' ? (failure as Error & {routes?: string}).routes : undefined;
+  return Boolean(routes) && routes!.split(' ').every(outcome => /:(?:unreachable|down|proxy-(?:400|429|5\d\d))$/.test(outcome));
 }
 
 export function markDirectEgress(response: Response) {

@@ -2,13 +2,14 @@ import {PUMA_GRAPHQL, applyPumaSizes, pumaGuestLogonBody, pumaGuestToken, pumaHe
 import {normalizeMerchantVariants} from './variant-normalization.ts';
 import {adidasListingFamily,declarationFor,dedupeSafeImages,extractAdidasProduct,extractProduct,inferProductCategory,safeImage,type Extracted} from './extract.ts';
 import {extractTarget, targetRequest} from './target.ts';
+import {extractHm, hmRequest} from './hm.ts';
 import {extractShopify, isShopifyStorefrontPage, shopifyEndpoints, shopifyPageCurrency, shopifyProductEndpoints} from './shopify.ts';
 import {completeNewBalanceProduct, isNewBalanceHost, newBalanceModelUrl} from './newbalance.ts';
 import {shopifyShopHandle} from './brand-name.ts';
 import {extractVictoriasSecret, victoriasSecretRequest} from './victoriassecret.ts';
 import {fillUltaVariantPrices, isUltaExtraction} from './ulta.ts';
 import {isEbayStoreHost,isManualEntryStoreHost,isSupportedStoreHost,supportedStoreCount} from './stores.ts';
-import {applyMerchantProfile} from './merchant-profiles.ts';
+import {applyMerchantProfile, merchantProfileForUrl} from './merchant-profiles.ts';
 import {casioUkWatchModel, isKnownNonProductImportUrl, isMerchantProductUrl, ProductPageRequiredError, sameMerchantRedirect} from './source-identity.ts';
 import {isMerchantChallengePage} from './challenge.ts';
 import {EbayBrowseApiError, EbayListingUnavailableError, EbayManualReviewError, fetchEbayProduct, type EbayBrowseConfig} from './ebay.ts';
@@ -16,18 +17,20 @@ import {BrightDataApiError, BrightDataPendingError, brightDataCollectionRunning,
 export {supportedStoreCount};
 
 /** HTTP status, bot-wall vendor and egress engine attempts behind a fallback. */
-export type ImportDiagnostic = {status?: number; vendor?: string; engine?: string; attempts?: string};
+export type ImportDiagnostic = {status?: number; vendor?: string; engine?: string; attempts?: string; note?: string};
 
 /** The egress proxy reports the engine that answered and every attempt it made. */
 function responseDiagnostic(response: Response, extra: ImportDiagnostic = {}): ImportDiagnostic {
-  const engine = response.headers.get('x-atlas-engine') ?? undefined, attempts = response.headers.get('x-atlas-attempts') ?? undefined;
+  const engine = response.headers.get('x-atlas-engine') ?? undefined;
+  // The routes tried before this answer (route-ladder.ts), then the engines the answering proxy tried.
+  const attempts = [response.headers.get('x-atlas-routes'), response.headers.get('x-atlas-attempts')].filter(Boolean).join(' | ') || undefined;
   return {status: response.status, ...(engine ? {engine} : {}), ...(attempts ? {attempts} : {}), ...extra};
 }
 
 /** Operator-facing summary, e.g. "HTTP 403 · защита akamai · fetch:403 impersonate:200". */
 export function describeImportDiagnostic(diagnostic?: ImportDiagnostic) {
   if (!diagnostic) return '';
-  return [diagnostic.status ? `HTTP ${diagnostic.status}` : '', diagnostic.vendor === 'oversize' ? 'страница больше 6 МБ' : diagnostic.vendor ? `защита ${diagnostic.vendor}` : '', diagnostic.attempts ?? diagnostic.engine ?? ''].filter(Boolean).join(' · ');
+  return [diagnostic.status ? `HTTP ${diagnostic.status}` : '', diagnostic.vendor === 'oversize' ? 'страница больше 6 МБ' : diagnostic.vendor ? `защита ${diagnostic.vendor}` : '', diagnostic.attempts ?? diagnostic.engine ?? '', diagnostic.note ?? ''].filter(Boolean).join(' · ');
 }
 
 /** Logs carry the store, never the customer's product URL. */
@@ -45,8 +48,9 @@ function withDiagnostic<T extends ManualEntryFallbackError>(error: T, diagnostic
 export class ManualEntryFallbackError extends Error {
   readonly partial?: Extracted;
   /** 'pending': a Bright Data collection is still running; ask again after retryAfterMs (app/api/import answers 202).
-   * 'manual': a store Atlas does not read at all (manualEntryStoreRoots); the customer fills in the details. */
-  readonly reason: 'blocked' | 'network' | 'upstream' | 'response' | 'redirect' | 'timeout' | 'incomplete' | 'pending' | 'manual' | 'unknown';
+   * 'manual': a store Atlas does not read at all (manualEntryStoreRoots); the customer fills in the details.
+   * 'parse': the store answered a page but Atlas's own reader failed on it (diagnostic.note names the error). */
+  readonly reason: 'blocked' | 'network' | 'upstream' | 'response' | 'redirect' | 'timeout' | 'incomplete' | 'pending' | 'manual' | 'parse' | 'unknown';
   /** What the merchant answered, for logs and the operator; never shown to customers. */
   diagnostic?: ImportDiagnostic;
   retryAfterMs?: number;
@@ -254,7 +258,11 @@ async function merchantFetch(input: string | URL, init: RequestInit, fetcher: Me
     return await fetcher(input, init);
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
-    throw new ManualEntryFallbackError(undefined, undefined, 'network');
+    // A step's own time limit (AbortSignal.timeout) or every route running out of time is a timeout, not a refusal.
+    const failure = error as {name?: string; routes?: string; timedOut?: boolean; message?: string} | undefined;
+    const timedOut = failure?.name === 'TimeoutError' || failure?.timedOut === true;
+    throw withDiagnostic(new ManualEntryFallbackError(undefined, undefined, timedOut ? 'timeout' : 'network'),
+      failure?.routes ? {attempts: failure.routes} : {note: String(failure?.name ?? 'Error') + (timedOut ? '' : ': ' + String(failure?.message ?? '').slice(0, 80))});
   }
 }
 
@@ -601,9 +609,10 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
         // failures, not proof that the link points to a different product.
         // Preserve the manual form while the cart flow continues to require a
         // fresh, verified price, currency and selected option.
-        throw new ManualEntryFallbackError(productError instanceof Error && productError.name === 'AbortError'
+        const adidasTimeout = productError instanceof Error && (productError.name === 'AbortError' || productError.name === 'TimeoutError');
+        throw new ManualEntryFallbackError(adidasTimeout
           ? 'Adidas не ответил вовремя. Данные можно заполнить вручную; Atlas должен подтвердить цену, валюту и выбранный вариант перед добавлением.'
-          : undefined);
+          : undefined, undefined, adidasTimeout ? 'timeout' : productError instanceof ManualEntryFallbackError ? productError.reason : 'response');
       }
       // The model's other colours, each from its own public product record (the listing names them; at most 11, in
       // parallel, 4 s each). A colour that does not answer is simply left out.
@@ -645,6 +654,20 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
         if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
         if (error instanceof ManualEntryFallbackError && error.reason === 'blocked') throw error;
         if (error instanceof Error && /не найдена/.test(error.message)) throw error;
+      }
+    }
+    const hm = hmRequest(url);
+    if (hm) {
+      // The page is behind Akamai (only the gateway's Chrome reads it, slowly); H&M's own search service answers the
+      // same public data — colours, sizes, stock, prices — in one request, with or without the gateway computer.
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(6_000)]);
+        const payload = await readPublic(hm.api, signal, 'json', {referer: url.href, minimalApi: true}, fetcher);
+        const extracted = extractHm(JSON.parse(payload.text), url.href, hm, {safeImage, inferCategory: inferProductCategory, declarationFor});
+        if (extracted) return finalizeExtraction(extracted, url.href);
+      } catch {
+        if (controller.signal.aborted) throw new DOMException('Timed out', 'AbortError');
+        // The product page (through the gateway) remains the second path.
       }
     }
     const zara = zaraPayloadUrl(url);
@@ -689,9 +712,11 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
     } catch (error) {
       if (error instanceof ProductPageRequiredError || error instanceof ManualEntryFallbackError || error instanceof Error && error.name === 'AbortError') throw error;
       const isEbay=/^ebay\./i.test(page.url.hostname);
-      throw new ManualEntryFallbackError(isEbay
+      console.warn('[import-parse] ' + JSON.stringify({host: page.url.hostname, error: error instanceof Error ? error.name + ': ' + error.message.slice(0, 120) : String(error).slice(0, 120)}));
+      throw withDiagnostic(new ManualEntryFallbackError(isEbay
         ? 'eBay не предоставил данные объявления в доступном формате. Проверьте и подтвердите цену и вариант вручную.'
-        : 'Страница магазина не предоставила данные товара в доступном формате. Проверьте и подтвердите цену и вариант вручную.');
+        : 'Страница магазина не предоставила данные товара в доступном формате. Проверьте и подтвердите цену и вариант вручную.', pagePartial(page.text, page.url.href), 'parse'),
+        {...page.diagnostic, note: 'ошибка разбора: ' + (error instanceof Error ? `${error.name}: ${error.message.slice(0, 80)}` : 'неизвестно')});
     }
     if (isNewBalanceHost(page.url.hostname)) {
       const modelUrl = extracted.variantScope === 'group' ? undefined : newBalanceModelUrl(page.text, page.url);
@@ -791,6 +816,54 @@ async function fetchProductOnce(value: string, fetcher: MerchantFetch = fetch) {
   } finally {clearTimeout(timer);}
 }
 
+/** What a store page shows even when its product data cannot be read: its title and main photo, for the manual form. */
+export function pagePartial(html: string, sourceUrl: string): Extracted {
+  const meta = (name: string) => html.match(new RegExp(`<meta[^>]+(?:property|name)\\s*=\\s*["']${name}["'][^>]*content\\s*=\\s*["']([^"']{1,300})["']`, 'i'))?.[1]
+    ?? html.match(new RegExp(`<meta[^>]+content\\s*=\\s*["']([^"']{1,300})["'][^>]*(?:property|name)\\s*=\\s*["']${name}["']`, 'i'))?.[1];
+  const decode = (value?: string) => value?.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+  const title = decode(meta('og:title') ?? html.match(/<title[^>]*>([^<]{1,300})<\/title>/i)?.[1])?.slice(0, 200);
+  const image = safeImage(decode(meta('og:image')), sourceUrl);
+  return {...linkPartial(sourceUrl), ...(title && !/^(?:access denied|just a moment|robot check|amazon\.com)$/i.test(title) ? {title} : {}), ...(image ? {image, images: [image]} : {})};
+}
+
+/**
+ * What the product link itself says, for a manual form that is not blank: the store's brand and, when the link carries
+ * the product's name as words (most stores' slugs: /products/wide-leg-trousers, /Sony-WH-1000XM5/dp/…), that name.
+ * The customer sees and corrects it; nothing here is a price or an option.
+ */
+export function linkPartial(value: string): Extracted {
+  let url: URL;
+  try { url = new URL(value); } catch { return {sourceUrl: value, warnings: []}; }
+  const profile = merchantProfileForUrl(url);
+  const brand = profile?.defaultBrand ?? profile?.name ?? url.hostname.replace(/^(?:www2?|shop|us|m)\./, '');
+  let best = '';
+  for (const raw of url.pathname.split('/')) {
+    let segment = raw;
+    try { segment = decodeURIComponent(raw); } catch { /* keep the raw segment */ }
+    segment = segment.replace(/\.(?:html?|aspx|php|p)$/i, '');
+    const words = segment.split(/[-_+\s]+/).filter(Boolean);
+    // Two real words at least (a locale such as en_us is not a name), and mostly words rather than codes.
+    const lettered = words.filter(word => /\p{L}{2,}/u.test(word));
+    if (words.filter(word => /\p{L}{3,}/u.test(word)).length >= 2 && lettered.length * 2 >= words.length && segment.length > best.length) best = words.join(' ');
+  }
+  const title = best ? (best.charAt(0).toUpperCase() + best.slice(1)).slice(0, 160) : undefined;
+  return {sourceUrl: url.href, brand, ...(title ? {title} : {}), warnings: title ? ['Название взято из ссылки — проверьте его по странице магазина.'] : []};
+}
+
+/** The failure with a prefilled partial; a timeout of the whole import becomes a manual-form fallback too. */
+function withLinkPartial(error: unknown, value: string): unknown {
+  const timedOut = error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+  if (!(error instanceof ManualEntryFallbackError) && !timedOut) return error;
+  const current = error instanceof ManualEntryFallbackError ? error : undefined;
+  if (current?.partial?.title) return error;
+  const fromLink = linkPartial(value);
+  const partial: Extracted = {...fromLink, ...current?.partial, title: current?.partial?.title ?? fromLink.title, brand: current?.partial?.brand ?? fromLink.brand, warnings: [...(current?.partial?.warnings ?? []), ...fromLink.warnings]};
+  const next = new ManualEntryFallbackError(current?.message ?? 'Магазин не ответил вовремя. Заполните и подтвердите цену, валюту и вариант вручную; Atlas сверит их, когда магазин ответит.', partial, current?.reason ?? 'timeout');
+  next.diagnostic = current?.diagnostic;
+  next.retryAfterMs = current?.retryAfterMs;
+  return next;
+}
+
 /** One automatic retry for transient transport failures, within a shared budget.
  * A challenge, unsafe redirect, incomplete quote or definite missing listing is
  * not retried. Every attempt retains the ordinary allowlist/body/timeout gates. */
@@ -809,8 +882,9 @@ export async function fetchProduct(value: string, fetcher: MerchantFetch = fetch
           || error instanceof Error && error.name === 'AbortError';
         if (attempt === 1 || !transient || controller.signal.aborted) {
           // One line per failed import: which store, why, and what the egress engines saw.
-          if (error instanceof ManualEntryFallbackError) console.warn('[import-fallback] ' + JSON.stringify({host: hostOf(value), reason: error.reason, ...error.diagnostic}));
-          throw error;
+          const prefilled = withLinkPartial(error, value);
+          if (prefilled instanceof ManualEntryFallbackError) console.warn('[import-fallback] ' + JSON.stringify({host: hostOf(value), reason: prefilled.reason, ...prefilled.diagnostic}));
+          throw prefilled;
         }
         await new Promise(resolve => setTimeout(resolve, 250));
       }

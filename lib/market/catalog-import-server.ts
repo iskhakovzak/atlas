@@ -1,12 +1,12 @@
 import {storeCountryLabelForUrl} from '@/lib/market/store-brands';
-import {desktopStoreUrl,expandShortLink} from '@/lib/importer/short-links';
+import {desktopStoreUrl,expandShortLink,normalizeImportLink} from '@/lib/importer/short-links';
 import {mergeStoreHealth,storeHealthKey,type StoreHealth,type StoreReadOutcome} from '@/lib/market/store-health';
 import {database,HttpError,pricing} from '@/lib/market/server';
 import {readCatalog,persistCatalog} from '@/lib/market/catalog-server';
 import {canonicalCatalogUrl,importDraft,manualFallbackCatalogDraft,isManualCatalogSource,applyAutomaticCatalogImport,sameCatalogGroup} from '@/lib/market/catalog-editor';
 import type {CatalogDraft,CatalogDocument} from '@/lib/market/catalog-editor';
 import type {Pricing} from '@/lib/market/domain';
-import {fetchProduct,ManualEntryFallbackError,describeImportDiagnostic,validateManualSourceUrl} from '@/lib/importer/fetch';
+import {fetchProduct,ManualEntryFallbackError,describeImportDiagnostic} from '@/lib/importer/fetch';
 import {canonicalProductUrl} from '@/lib/importer/source-identity';
 import type {Extracted} from '@/lib/importer/extract';
 import {catalogMerchantRequest as merchantRequest} from '@/lib/importer/worker-fetch';
@@ -53,7 +53,7 @@ function handOverManual(document:{entries:{id:string;autoManaged?:boolean}[]},id
 const manualNote='Ручной ввод: откройте карточку и заполните её со страницы магазина.';
 /** A phone's share link (m.zara.com) or a store short link (a.co, amzn.to, ebay.us) reads as the store page, as for customers. */
 export async function storePageUrl(value:string){
-  const url=desktopStoreUrl(await expandShortLink(validateManualSourceUrl(value.trim())));
+  const url=desktopStoreUrl(await expandShortLink(normalizeImportLink(value)));
   return canonicalProductUrl(url.href);
 }
 export async function readStoreHealth():Promise<StoreHealth>{
