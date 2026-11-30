@@ -148,3 +148,31 @@ export async function readClipboardAfterTap():Promise<string>{
   return (await navigator.clipboard.readText()).slice(0,2048);
  }catch{return ''}
 }
+
+const desktopUserAgent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+/**
+ * The store page, loaded by the phone itself (Capacitor's built-in CapacitorHttp: native HTTP, not bound by CORS, from the
+ * customer's own connection), for stores whose bot walls refuse Atlas's servers (30.11.2026). Only in the apps; a page
+ * that left the store's host, is not HTML or is larger than maxChars gives null. The server reads it as untrusted input
+ * and only prefills the form the customer confirms (POST /api/import/device).
+ */
+export async function nativeStorePage(url:string,{maxChars=3_000_000,timeoutMs=12_000}:{maxChars?:number;timeoutMs?:number}={}):Promise<{html:string;url:string}|null>{
+ const http=plugin('CapacitorHttp');
+ if(!http)return null;
+ let target:URL;
+ try{target=new URL(url)}catch{return null}
+ if(target.protocol!=='https:')return null;
+ try{
+  const result=await Promise.race([
+   http.request({url:target.href,method:'GET',responseType:'text',connectTimeout:timeoutMs,readTimeout:timeoutMs,headers:{'User-Agent':desktopUserAgent,Accept:'text/html,application/xhtml+xml',
+    'Accept-Language':'en-US,en;q=0.9'}}),
+   new Promise<null>(resolve=>setTimeout(()=>resolve(null),timeoutMs+1000)),
+  ]) as {status?:number;data?:unknown;url?:string;headers?:Record<string,string>}|null;
+  if(!result||result.status!==200||typeof result.data!=='string'||!result.data||result.data.length>maxChars)return null;
+  const type=Object.entries(result.headers??{}).find(([name])=>name.toLowerCase()==='content-type')?.[1]??'text/html';
+  if(!/html/i.test(type))return null;
+  const final=new URL(typeof result.url==='string'&&result.url?result.url:target.href);
+  if(final.protocol!=='https:'||final.hostname!==target.hostname)return null;
+  return {html:result.data,url:final.href};
+ }catch{return null}
+}
