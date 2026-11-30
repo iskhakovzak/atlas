@@ -1444,3 +1444,5 @@ html[data-theme="dark"] .lo-page .variant-step > div.vp-head > span:not(.vp-hint
 .pd-waiting-pick > .lo-skel:first-child { width: 100%; height: 14px; max-width: 160px; margin-bottom: var(--space-1); }
 .pd-waiting-failed { display: grid; gap: var(--space-3); color: var(--text-2); }
 .pd-waiting-failed p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: 0; }
+.lo-device-bookmarklet { grid-column: 1 / -1; margin: 8px 0 0; font-size: 14px; }
+.lo-device-bookmarklet .btn { cursor: grab; margin-left: 4px; min-height: 36px; }
