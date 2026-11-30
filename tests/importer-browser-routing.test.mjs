@@ -166,7 +166,8 @@ test('Sephora US stays on the gateway: no direct VPS request, no US proxy, no fi
     if (String(input) !== gateway) return new Response('<title>Access Denied</title>', {status: 403, headers: {'content-type': 'text/html'}});
     return proxyReply(200);
   });
-  await assert.rejects(merchantRequest(url), TypeError);
+  // The ladder reports the unreachable gateway as its own error, with the network failure as the cause.
+  await assert.rejects(merchantRequest(url), error => error.cause instanceof TypeError && /tashkent:unreachable/.test(error.message));
   const found = await merchantRequest(url);
   assert.equal(found.status, 200);
   assert.equal(found.headers.get('x-atlas-route'), 'tashkent');
