@@ -186,3 +186,20 @@ test('the client asks for a gzip body and unpacks it; an unknown encoding is ref
   assert.equal(await response.text(),html);
   await assert.rejects(answer('br')('https://www.nike.com/t/x'),/Unsupported importer proxy body encoding/);
 });
+
+test('a store that starts on Chrome reports a Chrome failure, not the wall fetch then met, so the importer retries',async()=>{
+  const planner=createEnginePlanner(['fetch','impersonate','browser'],()=>now,{'www.sephora.com':'browser'});
+  const engines={
+    browser:async()=>{throw Object.assign(new Error('devtools_connect'),{status:502})},
+    fetch:async()=>new Response('<title>Access Denied</title>',{status:403,headers:{'content-type':'text/html'}}),
+    impersonate:async()=>new Response('<title>Access Denied</title>',{status:403,headers:{'content-type':'text/html'}}),
+  };
+  await assert.rejects(fetchWithEngines({target:new URL('https://www.sephora.com/product/x-P1'),method:'GET',headers:{},mode:'auto',planner,engines}),
+    error=>error.status===502&&error.attempts.join(' ')==='browser:error fetch:403:http-403 impersonate:403:http-403');
+  // A Chrome that answered with the wall itself is still the store's answer.
+  const walled=await fetchWithEngines({target:new URL('https://www.sephora.com/product/x-P1'),method:'GET',headers:{},mode:'auto',planner,engines:{...engines,browser:async()=>new Response('',{status:403})}});
+  assert.equal(walled.status,403);
+  // fetch reading the page after a Chrome failure is a good answer.
+  const read=await fetchWithEngines({target:new URL('https://www.sephora.com/product/x-P1'),method:'GET',headers:{},mode:'auto',planner,engines:{...engines,fetch:async()=>html(product)}});
+  assert.equal(read.status,200);
+});

@@ -175,7 +175,7 @@ export async function fetchWithEngines({target, method, headers, body, mode, eng
   const plan = mode === 'auto' ? (escalates ? planner.order(target.hostname) : ['fetch']) : [mode];
   if (!plan.length || plan.some(name => !available.includes(name))) throw Object.assign(new Error('engine_unavailable'), {status: 400});
   const deadline = clock() + deadlineMs, attempts = [];
-  let result, failure;
+  let result, failure, lastWall, browserFailed = false;
   // A race of the first two server engines: when plain fetch has not answered within ~1.2-1.5 s, impersonate starts too
   // and the first clean answer wins (the other is cancelled). Without it a stalled fetch kept a 3 s attempt to itself and
   // impersonate never ran. Chrome is never doubled; requests with cookies or a body stay on one engine.
@@ -202,9 +202,11 @@ export async function fetchWithEngines({target, method, headers, body, mode, eng
       const setCookie = typeof upstream.headers.getSetCookie === 'function' ? upstream.headers.getSetCookie() : [];
       result = {engine, status: upstream.status, contentType, location, setCookie, bytes};
       attempts.push(`${engine}:${upstream.status}${wall ? ':' + wall : ''}`);
+      lastWall = wall;
       if (!wall) { if (escalates) planner.succeeded(target.hostname, engine); break; }
     } catch (error) {
       failure = error;
+      if (index === 0 && engine === 'browser' && mode === 'auto') browserFailed = true;
       attempts.push(`${engine}:${error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' : 'error'}`);
     }
   }
@@ -212,5 +214,9 @@ export async function fetchWithEngines({target, method, headers, body, mode, eng
   if (!result && failure === undefined && attempts.length === 0) failure = new Error('no_engine_answered');
   // The caller still learns what each engine ran into (timeouts, refused connections).
   if (!result) throw Object.assign(failure ?? new Error('no_engine_answered'), {attempts});
+  // A store that starts on Chrome (its hint or memory) whose Chrome failed (closed, restarting, 30.11.2026): the wall
+  // fetch then met is the one it is known for, not the store's answer to this request. The failure goes back (502/504),
+  // so the importer retries once — on a Chrome started again — instead of telling the customer the store blocked it.
+  if (browserFailed && lastWall) throw Object.assign(failure ?? new Error('browser_failed'), {attempts});
   return {...result, attempts};
 }
