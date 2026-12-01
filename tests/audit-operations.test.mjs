@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder, cancelOrder, saveDeliveryProfile, updateOrderIssueCase, parseState, setParcel, receiveOrder, requestExtraCharge, readyToWeigh, parcelStageOf, tariff} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
-import {operatorQueue, operatorQueueCounts, queueSummaries} from '../lib/market/operator-queue-server.ts';
-import {orderCredit, operatorNextStep, orderIdleDays, parseQueueCursor, queueTabTotals, queueCursor, queueMatches, queueSearchFields, queueTabsOf, slimQueueAccount} from '../lib/market/operator-queue.ts';
+import {operatorQueue, operatorQueueCounts} from '../lib/market/operator-queue-server.ts';
+import {orderCredit, operatorNextStep, orderIdleDays, parseQueueCursor, queueTabTotals, queueCursor, queueMatches, queueOrder, queueSearchFields, queueTabsOf, slimQueueAccount} from '../lib/market/operator-queue.ts';
+import {routeHarness} from './support/route-harness.mjs';
 
 const checkout = (s, key, now) => checkoutCore(s, key, cartSignature(s.cart), false, now, customsVersion);
 const storeItem = (id, extra = {}) => ({...products[0], id, name: 'Item ' + id, usd: 30, weight: 0.8, boxedWeight: 0.5, sourceUrl: 'https://shop.example.com/products/' + id, country: 'США', shippingKnown: true, sourceShippingUsd: 0, ...extra});
@@ -21,8 +22,8 @@ function memoryD1() {
 
 // Three customers: a store parcel in the warehouse with a damaged item, a paid-then-cancelled order (credit), an
 // open issue on a delivered-looking order, plain new orders, and a customer with a big unrelated history.
-function seed() {
-  const db = memoryD1(), accounts = [];
+function seed(db = memoryD1()) {
+  const accounts = [];
   let anna = saveDeliveryProfile(blank(), profile('Анна Каримова', '+998 90 123 45 67'), 'Дом');
   anna = addToCart(anna, storeItem('a'), 'US 9', 1000);
   anna = addToCart(anna, storeItem('b'), 'US 9', 1000);
@@ -53,18 +54,17 @@ function seed() {
 const allOrders = (accounts) => accounts.flatMap((account) => account.state.orders.map((order) => ({account, order})));
 const tabsFull = ({account, order}) => queueTabsOf(order, orderCredit(account.state.entries, order.id));
 
-test('light summaries classify every order exactly like the full order (tabs, counts, search fields)', async () => {
+test('the SQL queue classifies every order exactly like the full order', async () => {
   const {db, accounts} = seed();
-  const summaries = await queueSummaries(db);
   const full = allOrders(accounts);
-  assert.equal(summaries.length, full.length);
-  for (const item of full) {
-    const summary = summaries.find((row) => row.id === item.order.id && row.accountId === item.account.id);
-    assert.ok(summary, item.order.id);
-    assert.deepEqual(queueTabsOf(summary.order, summary.credit), tabsFull(item), item.order.id);
-    assert.deepEqual(summary.search, JSON.parse(JSON.stringify(queueSearchFields(item.order, item.account))));
+  const result=await operatorQueue(db,{tab:'all'});
+  assert.equal(result.total,full.length);
+  for (const tab of ['active','attention','done','refunds']) {
+    const page=await operatorQueue(db,{tab});
+    assert.deepEqual(new Set(page.orderIds),new Set(full.filter(item=>tabsFull(item)[tab]).map(item=>item.order.id)));
   }
   const counts = await operatorQueueCounts(db);
+  assert.deepEqual(result.counts,counts);
   for (const key of ['active', 'attention', 'done', 'refunds', 'weighing']) assert.equal(counts[key], full.filter((item) => tabsFull(item)[key]).length, key);
   assert.ok(counts.attention >= 2 && counts.refunds >= 1 && counts.weighing >= 1);
 });
@@ -275,4 +275,144 @@ test('operator payment review carries pending lines of the same request across d
  assert.deepEqual(new Set(page.accounts[0].state.orders.map(order=>order.id)),new Set([first.id,second.id]));
  const total=orders[0].payment.amount+orders[1].payment.amount;
  assert.equal(page.accounts[0].state.orders.reduce((sum,order)=>sum+order.payment.amount,0),total);
+});
+
+test('the queue matches saved recipient and address, linked email, formatted phone, and request number',async()=>{
+ const {db,accounts}=seed();
+ const [anna,bob,carl]=accounts;
+ const [first,second]=anna.state.orders;
+ const changedDelivery={...first.delivery,recipient:'Ғулом Қодиров',address:'ул. Мукими, 27 [кв. 5]',phone:'+998 (99) 998-76-54'};
+ const orders=[{...first,delivery:changedDelivery},second];
+ const state={...anna.state,orders,communication:{...anna.state.communication,email:'customer@example.test',phone:'+998 (90) 999-12-34'}};
+ db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify(state),anna.id);
+ db.sqlite.prepare('INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?,?,?,?)')
+  .run('email:alias@example.test',anna.id,'google','alias@example.test',14);
+ const requestId='b123456789abcdef0011223344556677';
+ db.sqlite.prepare('INSERT INTO market_order_requests (id,account_id,batch_id,order_id,created_at) VALUES (?,?,?,?,?)')
+  .run(requestId,anna.id,first.batchId,first.id,first.createdAt);
+ const find=async q=>(await operatorQueue(db,{tab:'all',q})).orderIds;
+ assert.deepEqual(await find('ғУЛОМ қОДИРОВ'),[first.id]);
+ assert.deepEqual(await find('ул Мукими 27 [кв. 5]'),[first.id]);
+ assert.deepEqual(await find('Ул. МУКИМИ, 27'),[first.id]);
+ assert.deepEqual(await find('(99) 998-76'),[first.id]);
+ assert.deepEqual(await find('1234998'),[],'a query must not span the buyer and recipient phones');
+ assert.deepEqual(new Set(await find('customer@EXAMPLE.TEST')),new Set([first.id,second.id]));
+ assert.deepEqual(new Set(await find('alias@example.test')),new Set([first.id,second.id]));
+ assert.deepEqual(await find('#'+first.id.toLowerCase()),[first.id]);
+ assert.deepEqual(await find('*?'),[],'search metacharacters are literal');
+ assert.deepEqual(await find("' UNION SELECT '"),[],'quotes are literal in the bound phrase');
+ const request=await operatorQueue(db,{tab:'all',q:requestId.toUpperCase(),limit:1});
+ assert.equal(request.total,2);
+ assert.equal(request.accounts.length,1);
+ assert.equal(request.accounts[0].id,anna.id);
+ assert.deepEqual(request.accounts[0].requests[first.batchId],{id:requestId,confirmedAt:null,operatorConfirmedAt:null});
+ assert.deepEqual((await operatorQueue(db,{tab:'all',order:bob.state.orders[0].id})).accounts[0].requests,undefined);
+ const page=await operatorQueue(db,{tab:'all',order:carl.state.orders[0].id});
+ assert.equal(page.accounts[0].state.orders.length,1);
+ db.sqlite.close();
+});
+
+test('verified Telegram handles respect role, relinking and checkout-specific proof',async t=>{
+ const h=routeHarness();
+ t.after(()=>h.db.sqlite.close());
+ const {accounts:[anna,bob,carl]}=seed(h.db);
+ const {GET}=await h.route('app/api/operations/route.ts');
+ const setContact=h.db.sqlite.prepare('INSERT INTO market_telegram_contacts (subject,name,username,updated_at) VALUES (?,?,?,?)');
+ setContact.run('tg:42','Fixture Bob','verified_bob',8);
+ setContact.run('tg:555','Fixture proof','verified_checkout',8);
+ const insertStaff=h.db.sqlite.prepare("INSERT INTO market_staff_directory (id,email,display_name,role,status,created_at,updated_at) VALUES (?,?,?,?,'active',?,?)");
+ insertStaff.run('support-test','support@fixture.test','Fixture support','support',1,1);
+ insertStaff.run('warehouse-test','warehouse@fixture.test','Fixture warehouse','warehouse',1,1);
+ const support=h.signIn({userId:'email:support@fixture.test',email:'support@fixture.test'});
+ const warehouse=h.signIn({userId:'email:warehouse@fixture.test',email:'warehouse@fixture.test'});
+ const customer=h.signIn({userId:anna.id,email:anna.id.slice(6)});
+ const send=(q,cookie,extra='')=>h.call(GET,{url:'/api/operations?queue=1&tab=all&q='+encodeURIComponent(q)+extra,cookie});
+ assert.equal((await send('@verified_bob')).status,401);
+ assert.equal((await send('@verified_bob',customer)).status,403);
+ const response=await send('@VeRiFiEd_BoB',support);
+ assert.equal(response.status,200);
+ const allowed=await response.json();
+ assert.deepEqual(new Set(allowed.orderIds),new Set(bob.state.orders.map(order=>order.id)));
+ assert.ok(!JSON.stringify(allowed).includes('verified_bob'));
+ assert.deepEqual((await (await send('@verified_bob',warehouse,'&allowTelegram=1')).json()).orderIds,[]);
+ h.db.sqlite.prepare('INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?,?,?,?)')
+  .run('tg:42',anna.id,'telegram','42',10);
+ assert.deepEqual(new Set((await (await send('@verified_bob',support)).json()).orderIds),new Set(anna.state.orders.map(order=>order.id)));
+
+ const proofOrder=carl.state.orders[0];
+ const launchContact={phone:'+998977776655',telegramUsername:'unverified_input',savedAt:10};
+ h.db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...carl.state,launchContact}),carl.id);
+ h.db.sqlite.prepare('INSERT INTO market_order_requests (id,account_id,batch_id,order_id,created_at,confirmed_at,telegram_subject,contact_proof_at) VALUES (?,?,?,?,?,?,?,?)')
+  .run('verified-proof-fixture',carl.id,proofOrder.batchId,proofOrder.id,proofOrder.createdAt,20,'tg:555',10);
+ const proof=await (await send('https://t.me/verified_checkout',support)).json();
+ assert.deepEqual(proof.orderIds,[proofOrder.id]);
+ assert.deepEqual(proof.accounts[0].requests[proofOrder.batchId],{id:'verified-proof-fixture',confirmedAt:20,operatorConfirmedAt:null});
+ assert.ok(!JSON.stringify(proof).includes('tg:555'));
+ assert.deepEqual((await (await send('@unverified_input',support)).json()).orderIds,[]);
+ h.db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...carl.state,launchContact:{...launchContact,savedAt:30}}),carl.id);
+ assert.deepEqual((await (await send('@verified_checkout',support)).json()).orderIds,[]);
+});
+
+test('the queue keeps stable pages, SQL counts and a bounded projection over more than a thousand orders',async t=>{
+ const {db,accounts}=seed();
+ t.after(()=>db.sqlite.close());
+ const sample=accounts[0].state.orders[0];
+ const inserted=[],rowCounts=[];
+ const insert=db.sqlite.prepare('INSERT INTO market_accounts (user_id,name,state,revision,created_at,updated_at) VALUES (?,?,?,?,?,?)');
+ db.sqlite.exec('BEGIN');
+ for(let customer=0;customer<420;customer++){
+  const accountId=`email:batch-fixture-${customer}@example.test`;
+  const orders=Array.from({length:3},(_,line)=>{
+   const index=customer*3+line,status=index%6,id='AT-'+index.toString(16).padStart(12,'0');
+   return {...sample,id,status,createdAt:Date.UTC(2026,11,1,0,Math.floor(index/25)),cancelled:index%21===0,
+    variant:`Fixture variant ${index}`,batchId:`fixture-batch-${customer}`,warehouseInspection:undefined,
+    transitStage:status===4 ? (index%4===0?'customs':'tashkent') : undefined};
+  });
+  const entries=orders.filter(order=>order.id.endsWith('a')).map(order=>({id:'refund-'+order.id,orderId:order.id,at:order.createdAt,amount:100,debit:'reserve',credit:'customer-credit',description:'Fixture credit'}));
+  const state={...blank(),orders,entries};
+  insert.run(accountId,`Покупатель ${customer}`,JSON.stringify(state),1,1,1);
+  for(const order of orders)inserted.push({accountId,id:order.id,createdAt:order.createdAt,order,credit:orderCredit(entries,order.id)});
+ }
+ db.sqlite.exec('COMMIT');
+ const observedDb={prepare(sql){
+  const statement=(args)=>({bind:(...next)=>statement(next),all:async()=>{
+   const results=db.sqlite.prepare(sql).all(...args);
+   rowCounts.push(results.length);
+   return {results};
+  }});
+  return statement([]);
+ }};
+ const expected=inserted.filter(item=>queueTabsOf(item.order,item.credit).active).sort(queueOrder);
+ const counts={active:0,attention:0,done:0,refunds:0,weighing:0};
+ for(const {order,credit} of inserted)for(const [key,flag] of Object.entries(queueTabsOf(order,credit)))if(flag)counts[key]++;
+ const withoutFixtures=allOrders(accounts);
+ for(const row of withoutFixtures)for(const [key,flag] of Object.entries(tabsFull(row)))if(flag)counts[key]++;
+ const found=[];
+ let cursor=null;
+ do{
+  const page=await operatorQueue(observedDb,{tab:'active',q:'batch-fixture',cursor,limit:100});
+  assert.equal(page.total,expected.length);
+  assert.deepEqual(page.counts,counts);
+  assert.ok(page.orderIds.length<=100);
+  found.push(...page.orderIds);
+  cursor=page.nextCursor;
+ }while(cursor);
+ assert.deepEqual(found,expected.map(item=>item.id));
+ assert.ok(rowCounts.length>12&&rowCounts.every(count=>count<=100),'no query returns the whole result set to the app');
+ assert.deepEqual(await operatorQueueCounts(observedDb),counts);
+ assert.equal(rowCounts.at(-1),1);
+ const customs=await operatorQueue(observedDb,{tab:'all',stage:5,q:'batch-fixture',limit:100});
+ assert.equal(customs.total,expected.filter(item=>parcelStageOf(item.order)===5).length);
+});
+
+test('receipt payment orders are ready for buyout and wait for the actual payment mark in Tashkent',()=>{
+ const {db,accounts}=seed();
+ const order=accounts[2].state.orders[0];
+ const pending={...order,manualCheckout:true,payment:{...order.payment,onReceipt:true}};
+ assert.deepEqual(operatorNextStep(pending),{kind:'yours',key:'buyout'});
+ const ready={...pending,status:4,transitStage:'tashkent'};
+ assert.deepEqual(operatorNextStep(ready,{receiptPaymentReady:false}),{kind:'waiting',key:'receiptPayment'});
+ assert.deepEqual(operatorNextStep(ready,{receiptPaymentReady:true}),{kind:'yours',key:'receiptPayment'});
+ assert.deepEqual(operatorNextStep({...ready,payment:{...ready.payment,status:'paid'}}),{kind:'yours',key:'deliver'});
+ db.sqlite.close();
 });

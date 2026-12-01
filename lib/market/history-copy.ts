@@ -57,6 +57,16 @@ const historyCopy: Record<string, Copy> = {
     uz: () => 'To‘lov belgilandi.',
     en: () => 'Payment recorded.',
   }),
+  'payment-on-receipt': /*@__PURE__*/withCyrillic({
+    ru: () => 'Оператор согласовал оплату при получении.',
+    uz: () => 'Operator buyurtmani olganda to‘lashni belgiladi.',
+    en: () => 'The operator arranged payment on receipt.',
+  }),
+  'payment-prepayment-required': /*@__PURE__*/withCyrillic({
+    ru: () => 'Оператор восстановил оплату до выкупа.',
+    uz: () => 'Operator xariddan oldingi to‘lovni qayta belgiladi.',
+    en: () => 'The operator required payment before purchase again.',
+  }),
   'store-hold': /*@__PURE__*/withCyrillic({
     ru: v => `Резерв на доставку магазина ${v.sum('hold')} держим отдельно, в сумму заказа он не входит. Фактическую доставку менеджер подтвердит у магазина.`,
     uz: v => `Do‘kon yetkazib berishi uchun ${v.sum('hold')} zaxira alohida turadi va buyurtma summasiga kirmaydi. Haqiqiy yetkazib berishni menejer do‘kondan tasdiqlaydi.`,

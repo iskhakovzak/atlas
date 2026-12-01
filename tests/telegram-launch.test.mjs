@@ -100,6 +100,66 @@ test('a Google checkout requires a phone, persists an unpaid request once, and h
   await h.settle();
 });
 
+test('only the appropriate staff can accept a request and agree to payment on receipt without booking funds',async()=>{
+  const h=routeHarness();
+  const [actions,operations]=await Promise.all([
+    h.route('app/api/actions/route.ts'),h.route('app/api/operations/route.ts'),
+  ]);
+  const fixed={...tariff,fxSource:'manual'};
+  const now=Date.now();
+  h.db.sqlite.prepare("INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES ('pricing',?,?,'test')").run(JSON.stringify(fixed),now);
+  const staffRole=(role)=>{
+    const email=role+'@atlas.test';
+    h.db.sqlite.prepare("INSERT INTO market_staff_directory (id,email,display_name,role,status,created_at,updated_at) VALUES (?,?,?,?,'active',?,?)")
+      .run(role,email,role,role,now,now);
+    return h.signIn({userId:'email:'+email,email,method:'google'});
+  };
+  const finance=staffRole('finance'),procurement=staffRole('procurement'),warehouse=staffRole('warehouse');
+  const buyer=h.signIn({userId:buyerId,email:'buyer@atlas.test',method:'google'});
+  const cart=addToCart(blank(),article,article.variants[0],now,fixed);
+  seed(h,buyerId,cart);
+  const act=(revision,action)=>h.call(actions.POST,{method:'POST',cookie:buyer,body:{revision,action}});
+  const checkout={type:'checkout',key:'receipt-fixture',signature:cartSignature(cart.cart),useBalance:false,expectedCredit:0,consentVersion:customsVersion,delivery};
+  assert.equal((await act(0,{type:'contact-profile',value:{phone}})).status,200);
+  const placed=await act(1,checkout);
+  assert.equal(placed.status,200,JSON.stringify(await placed.clone().json()));
+  const order=(await placed.json()).state.orders[0];
+  const accept={kind:'order-request-accept',accountId:buyerId,revision:2,orderId:order.id,batchId:checkout.key};
+  const terms={type:'manual-payment-on-receipt',id:order.id,batchId:checkout.key,amount:order.payment.amount};
+  const write=(cookie,body)=>h.call(operations.POST,{method:'POST',cookie,body});
+  const update=(cookie,action,revision=2)=>write(cookie,{kind:'action',accountId:buyerId,revision,action});
+  assert.equal((await write(warehouse,accept)).status,403);
+  assert.equal((await write(finance,accept)).status,403);
+  assert.equal((await update(finance,terms)).status,409);
+  assert.equal((await write(procurement,{...accept,revision:1})).status,409);
+  const accepted=await write(procurement,accept);
+  assert.equal(accepted.status,200,JSON.stringify(await accepted.clone().json()));
+  const review=(await accepted.json()).request;
+  assert.equal(review.confirmedAt,null);
+  assert.ok(review.operatorConfirmedAt);
+  const retry=await write(procurement,accept);
+  assert.deepEqual((await retry.json()).request,review);
+  assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action='order.request-accept'").get().n,1);
+  assert.equal((await update(procurement,terms)).status,403);
+  assert.equal((await update(finance,{...terms,amount:terms.amount+1})).status,400);
+  const enabled=await update(finance,terms);
+  assert.equal(enabled.status,200,JSON.stringify(await enabled.clone().json()));
+  const current=(await enabled.json()).account;
+  assert.equal(current.state.orders[0].payment.status,'pending');
+  assert.equal(current.state.orders[0].payment.onReceipt,true);
+  assert.equal(current.state.entries.some(entry=>entry.id==='manual-payment:'+order.id),false);
+  assert.equal((await update(finance,{...terms,type:'manual-payment-record'},current.revision)).status,400);
+  assert.equal((await act(current.revision,{type:'payment-demo-batch',batchId:checkout.key,amount:terms.amount})).status,400);
+  const restored=await update(finance,{...terms,enabled:false},current.revision);
+  assert.equal(restored.status,200);
+  const reverted=(await restored.json()).account;
+  assert.equal(reverted.state.orders[0].payment.onReceipt,undefined);
+  const prepaid=await update(finance,{...terms,type:'manual-payment-record'},reverted.revision);
+  assert.equal(prepaid.status,200);
+  assert.equal((await prepaid.json()).account.state.orders[0].payment.status,'paid');
+  await h.settle();
+});
+
 test('support messages are deduplicated, stay visible to staff, and delivered replies are recorded together with the dialog',async t=>{
   const h=routeHarness({TELEGRAM_BOT_TOKEN:'fake',TELEGRAM_BOT_USERNAME:'atlas_test_bot',ATLAS_TELEGRAM_NOTICES:'on',ATLAS_MONITOR_TELEGRAM:'112200'});
   h.db.sqlite.prepare("INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?, 'telegram','',?)")

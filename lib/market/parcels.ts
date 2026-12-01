@@ -1,4 +1,4 @@
-import { claimKindsOpen, deliveredStage, parcelStageOf, pendingExtraCharge, type DeliveryProfile, type Order, type State } from './domain.ts';
+import { claimKindsOpen, deliveredStage, isPaymentDueOnReceipt, parcelStageOf, pendingExtraCharge, type DeliveryProfile, type Order, type State } from './domain.ts';
 import { groupOrders, type OrderGroup, type OrderStoreGroup } from './order-groups.ts';
 import { orderAttention, parcelPath } from './notice-panel.ts';
 import { documentsPath, missingPassports } from './profile-strip.ts';
@@ -39,7 +39,7 @@ export function buyerParcels(orders: readonly Order[]): BuyerParcel[] {
       orders: store.orders,
       live,
       ...(stage !== undefined ? { stage } : {}),
-      awaitingPayment: live.some((order) => order.payment?.status === 'pending'),
+      awaitingPayment: live.some((order) => order.payment?.status === 'pending' && !isPaymentDueOnReceipt(order)),
       ...(group.delivery ? { delivery: group.delivery.profile } : live[0]?.delivery ? { delivery: live[0].delivery } : {}),
       ...(live[0]?.deliveryProfileId ? { deliveryProfileId: live[0].deliveryProfileId } : {}),
       createdAt: Math.min(...store.orders.map((order) => order.createdAt)),
@@ -107,7 +107,7 @@ export function profileActions(state: ActionState): ProfileAction[] {
   }
   for (const group of groupOrders(state.orders)) {
     if (!group.payment) continue;
-    const order = group.orders.find((item) => !item.cancelled && item.payment?.status === 'pending');
+    const order = group.orders.find((item) => !item.cancelled && item.payment?.status === 'pending' && !isPaymentDueOnReceipt(item));
     if (!order) continue;
     // The amount on the pay button of "Мои заказы" (the balance part is already out of it).
     payments.push({ kind: 'payment', orderId: order.id, parcelId: parcelIdOf(order.id), href: '/orders#' + encodeURIComponent(order.id), name: order.product.name, amount: group.payment.amount, items: group.items, lines: group.orders.filter((item) => !item.cancelled).length });

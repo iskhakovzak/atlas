@@ -35,6 +35,8 @@ import {agoLocalized} from '@/lib/market/relative-time';
 import {operatorCustomerPath} from '@/lib/market/operator-links';
 import Link from '@/components/site-link';
 
+const orderQueueLabel={ru:"Очередь заказов",uz:"Buyurtmalar navbati",en:"Order queue"};
+
 const catalogLeaveCopy = {
  ru: 'В каталоге есть несохранённые изменения. Перейти в другой раздел и потерять их?',
  uz: 'Katalogda saqlanmagan o‘zgarishlar bor. Ularni yo‘qotib, boshqa bo‘limga o‘tilsinmi?',
@@ -203,7 +205,9 @@ export function AdminView(){
  const threadNow=new Date().getTime();
  return <div className="operator-admin">
   <PageHeading overline={shell.over} title={shell.title} description={shell.intro}><span className="status-badge">{roleBadge}</span></PageHeading>
-  <nav className="admin-tabs admin-tabs-icons" aria-label={c.sectionsLabel}>{tabs.map(item=>{const Icon=tabIcons[item.id],count=counters[item.id];return <button type="button" key={item.id} className={activeTab===item.id?'active':''} aria-current={activeTab===item.id?'page':undefined} onClick={()=>selectTab(item.id)}><Icon size={16} aria-hidden="true"/><span>{item.label}</span>{count?<b className="admin-tab-count" aria-label={`${count}`}>{count}</b>:null}</button>})}</nav>
+  <nav className="admin-tabs admin-tabs-icons" aria-label={c.sectionsLabel}>
+   {can("operations.read")&&<Link className="btn primary admin-queue-link" href="/operations"><ClipboardList size={16} aria-hidden="true"/>{pickLocale(orderQueueLabel,lang)}</Link>}
+   {tabs.map(item=>{const Icon=tabIcons[item.id],count=counters[item.id];return <button type="button" key={item.id} className={activeTab===item.id?'active':''} aria-current={activeTab===item.id?'page':undefined} onClick={()=>selectTab(item.id)}><Icon size={16} aria-hidden="true"/><span>{item.label}</span>{count?<b className="admin-tab-count" aria-label={`${count}`}>{count}</b>:null}</button>})}</nav>
   {activeTab==='catalog'
    ? <CatalogAdmin initialEntryId={catalogItem} onDirtyChange={setCatalogDirty}/>
    : !data

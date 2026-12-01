@@ -48,6 +48,7 @@ export async function POST(request:Request){try{
   const payload=await requestJson(request) as {action:unknown;revision:number};
   const parsed=actionSchema.safeParse(payload.action);
   if(!parsed.success)throw new HttpError(400, 'err_10');
+  if(parsed.data.type==='manual-payment-record'||parsed.data.type==='manual-extra-record'||parsed.data.type==='manual-payment-on-receipt')throw new HttpError(403,'err_18');
   // Every action writes the account; adding to the cart and checking it also ask the stores through the proxy.
   const storeCheck=['cart-add','cart-add-many','cart-check','checkout'].includes(parsed.data.type);
   // Independent reads go out together with the limits: one wait instead of up to five in a row on every action.
@@ -69,7 +70,6 @@ export async function POST(request:Request){try{
   ]);
   if(status==='blocked')throw new HttpError(403, 'err_11');
   if(parsed.data.type==='checkout'&&needsContactPhone(user.method,current.state.launchContact?.phone))throw new HttpError(400,'err_100');
-  if(parsed.data.type==='manual-payment-record'||parsed.data.type==='manual-extra-record')throw new HttpError(403,'err_18');
   if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
   if(identityAction){
     if(identityAction.documentId&&!owned)throw new HttpError(404, 'err_13');

@@ -9,7 +9,7 @@ import { canPerformAction, customerStatusAllowed, hasPermission, hasStaffAccess,
 import { addCustomerNote, auditExport, auditFacets, auditPage, customerNotes, dashboardFor, disableStaffMember, investorSnapshot, saveAdminSettings, setAttentionDismissed, staffLastSignIns, systemStatus } from "@/lib/market/admin-server";
 import { investorCsv, investorPeriods, investorReport } from "@/lib/market/investor-metrics";
 import { adminSettingsSchema, auditCsv, customerRow, customersCsv, dayEnd, dayStart, staffDeactivationError } from "@/lib/market/admin-dashboard";
-import { orderPayable, parcelStageOf } from "@/lib/market/domain";
+import { canSetBatchPaymentOnReceipt, isPaymentDueOnReceipt, orderPayable, parcelStageOf, pendingBatchPaymentAmount } from "@/lib/market/domain";
 import {
   accessFor,
   assertPermission,
@@ -46,7 +46,7 @@ import { vitalsSummary } from "@/lib/market/telemetry-store";
 import { database } from "@/lib/market/server";
 import {customerActivity} from '@/lib/market/customer-activity';
 import {customerTelegramDialogs,orderRequest} from '@/lib/market/telegram-commerce-server';
-import {crmCatalogItemUrl,crmCatalogProductLookup,crmEngagementProducts,crmMerchantItemUrl,customerCartActivity,customerOrderApprovals,customerTelegramContact} from '@/lib/market/customer-crm-server';
+import {crmCatalogItemUrl,crmCatalogProductLookup,crmEngagementProducts,crmMerchantItemUrl,customerCartActivity,customerTelegramContact} from '@/lib/market/customer-crm-server';
 import {customerEngagement} from '@/lib/market/customer-engagement-server';
 import { operatorQueue, operatorQueueCounts } from "@/lib/market/operator-queue-server";
 import { operatorQueueTabs, type OperatorQueueTab } from "@/lib/market/operator-queue";
@@ -57,6 +57,13 @@ const updateSchema = z.discriminatedUnion("kind", [
     accountId: z.string().min(1).max(320),
     revision: z.number().int().nonnegative(),
     action: z.unknown(),
+  }),
+  z.object({
+    kind: z.literal("order-request-accept"),
+    accountId: z.string().min(1).max(320),
+    revision: z.number().int().nonnegative(),
+    orderId: z.string().min(1).max(120),
+    batchId: z.string().min(1).max(80),
   }),
   z.object({
     kind: z.literal("policy"),
@@ -109,6 +116,41 @@ const updateSchema = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("admin-settings"),value:adminSettingsSchema.pick({attention:true})}),
 ]);
 const csv=(body:string,filename:string)=>new Response(body,{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store'}});
+
+type OrderRequestReview={id:string;batch_id:string;confirmed_at:number|null;operator_confirmed_at:number|null};
+const requestReview=(row:OrderRequestReview)=>({
+  id:row.id,batchId:row.batch_id,confirmedAt:row.confirmed_at,operatorConfirmedAt:row.operator_confirmed_at,
+});
+const hasManualOrderReview=(row:OrderRequestReview|null)=>!!row&&(row.confirmed_at!==null||row.operator_confirmed_at!==null);
+
+async function acceptOrderRequest(
+  input:Extract<z.infer<typeof updateSchema>,{kind:'order-request-accept'}>,
+  user:{userId:string;email:string},
+){
+  const current=await storedAccount(input.accountId);
+  const order=current.state.orders.find(item=>item.id===input.orderId);
+  if(!order?.manualCheckout||order.batchId!==input.batchId||order.cancelled||order.status>=5)
+    throw new HttpError(404,'err_6');
+  const review=await orderRequest(current.id,input.batchId);
+  if(!review)throw new HttpError(404,'err_6');
+  if(review.operator_confirmed_at!==null)return json({request:requestReview(review)});
+  if(current.revision!==input.revision)throw new HttpError(409,'err_4');
+
+  const now=Date.now(),db=database();
+  await db.batch([
+    db.prepare(`UPDATE market_order_requests SET operator_confirmed_at=?
+      WHERE id=? AND account_id=? AND batch_id=? AND operator_confirmed_at IS NULL
+        AND EXISTS (SELECT 1 FROM market_accounts WHERE user_id=? AND revision=?)`)
+      .bind(now,review.id,current.id,input.batchId,current.id,input.revision),
+    db.prepare(`INSERT INTO market_audit_events (id,actor_id,actor_email,action,entity_type,entity_id,details,created_at)
+      SELECT ?,?,?,'order.request-accept','order',?,?,? WHERE changes()=1`)
+      .bind(crypto.randomUUID(),user.userId,user.email.toLowerCase(),order.id,JSON.stringify({accountId:current.id,batchId:input.batchId}),now),
+  ]);
+  const accepted=await orderRequest(current.id,input.batchId);
+  if(!accepted||accepted.operator_confirmed_at===null)throw new HttpError(409,'err_4');
+  return json({request:requestReview(accepted)});
+}
+
 /** Query sections of GET: each one only for its right, each answers alone (no account documents in these responses). */
 async function querySection(request:Request,user:{userId:string;email:string},access:Awaited<ReturnType<typeof accessFor>>){
   const params=new URL(request.url).searchParams;
@@ -131,9 +173,11 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
   if(section==='customer'){
     const id=params.get('customer')??'';
     const support=hasPermission(access,'support.reply'),primaryOperator=access.operator&&operator(user.email);
-    const [account,status,notes,activity,dialogs,telegram,approvals,engagement,cartActivity]=await Promise.all([
+    const [account,status,notes,activity,dialogs,telegram,reviews,engagement,cartActivity]=await Promise.all([
       storedAccount(id),customerStatus(id),customerNotes(id),customerActivity(database(),id),
-      support?customerTelegramDialogs(id):[],support?customerTelegramContact(id):null,customerOrderApprovals(id),
+      support?customerTelegramDialogs(id):[],support?customerTelegramContact(id):null,
+      database().prepare('SELECT id,batch_id,confirmed_at,operator_confirmed_at FROM market_order_requests WHERE account_id=?')
+        .bind(id).all<OrderRequestReview>().then(result=>new Map(result.results.map(row=>[row.batch_id,row]))),
       primaryOperator?customerEngagement(id):null,primaryOperator?customerCartActivity(id):null,
     ]);
     const lookup=engagement?.products.length||[...account.state.orders,...account.state.cart].some(line=>!line.product.sourceUrl)
@@ -141,12 +185,29 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
     const links=(item:(typeof account.state.cart)[number]|(typeof account.state.orders)[number])=>({
       sourceUrl:crmMerchantItemUrl(item.product,item.variant),catalogUrl:crmCatalogItemUrl(item.product.id,lookup),
     });
-    const orders=account.state.orders.map(order=>({
-      id:order.id,status:order.status,parcelStage:parcelStageOf(order),cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,
-      name:order.product.name,brand:order.product.brand,variant:order.variant,quantity:order.quantity,
-      payment:order.payment?.status??null,deliverySpeed:order.quote.deliverySpeed??'express',...links(order),
-      ...(order.manualCheckout&&order.batchId&&approvals.has(order.batchId)?{operatorConfirmedAt:approvals.get(order.batchId)??null}:{}),
-    })).sort((a,b)=>b.createdAt-a.createdAt);
+    const canRecordPayment=canPerformAction(access,'manual-payment-on-receipt');
+    const offers=new Map<string,{batchId:string;amount:number;enabled:boolean}|undefined>();
+    const orders=account.state.orders.map(order=>{
+      const batchId=order.manualCheckout?order.batchId:undefined,review=batchId?reviews.get(batchId):undefined;
+      let receiptOffer;
+      if(canRecordPayment&&batchId&&hasManualOrderReview(review??null)&&!order.cancelled&&order.payment?.status==='pending'){
+        if(!offers.has(batchId)){
+          const enabled=!isPaymentDueOnReceipt(order);
+          offers.set(batchId,canSetBatchPaymentOnReceipt(account.state,batchId,enabled)
+            ? {batchId,amount:pendingBatchPaymentAmount(account.state,batchId),enabled} : undefined);
+        }
+        receiptOffer=offers.get(batchId);
+      }
+      const delivery=order.delivery;
+      return {
+        id:order.id,status:order.status,parcelStage:parcelStageOf(order),cancelled:order.cancelled,payable:orderPayable(order),createdAt:order.createdAt,
+        name:order.product.name,brand:order.product.brand,variant:order.variant,quantity:order.quantity,
+        payment:order.payment?.status??null,paymentOnReceipt:order.payment?.onReceipt===true,deliverySpeed:order.quote.deliverySpeed??'express',...links(order),
+        ...(delivery?{delivery:{recipient:delivery.recipient,phone:delivery.phone,region:delivery.region,city:delivery.city,address:delivery.address,postalCode:delivery.postalCode}}:{}),
+        ...(review?{operatorConfirmedAt:review.operator_confirmed_at,request:requestReview(review)}:{}),
+        ...(receiptOffer?{receiptOffer}:{}),
+      };
+    }).sort((a,b)=>b.createdAt-a.createdAt);
     const tickets=account.state.supportTickets.map(ticket=>({id:ticket.id,subject:ticket.subject,status:ticket.status,updatedAt:ticket.updatedAt,replies:ticket.replies.length})).sort((a,b)=>b.updatedAt-a.updatedAt);
     const recipients=(account.state.deliveryProfiles??[]).map(profile=>({recipient:profile.recipient,city:profile.city??'',phone:profile.phone??''}));
     const cart=account.state.cart.map(line=>({id:line.id,name:line.product.name,brand:line.product.brand,variant:line.variant,
@@ -180,14 +241,15 @@ async function querySection(request:Request,user:{userId:string;email:string},ac
  * `operations.read` right as the full response: ?queue=1&tab=&q=&cursor=&limit= gives one page, ?queue=1&order=ID
  * the page with one order (a link to it), ?queue=counts only the tab counts.
  */
-async function queueSection(request:Request){
+async function queueSection(request:Request,access:Awaited<ReturnType<typeof accessFor>>){
   const params=new URL(request.url).searchParams;
   if(!params.has('queue'))return null;
   if(params.get('queue')==='counts')return json({counts:await operatorQueueCounts(database())});
-  const tab=(operatorQueueTabs as readonly string[]).includes(params.get('tab')??'')?params.get('tab') as OperatorQueueTab:'active';
+  const tabParam=params.get('tab');
+  const tab=tabParam==='all'?'all':(operatorQueueTabs as readonly string[]).includes(tabParam??'')?tabParam as OperatorQueueTab:'active';
   const order=params.get('order')?.slice(0,120)||undefined;
   const stage=params.get('stage');
-  return json(await operatorQueue(database(),{tab,stage:stage&&/^[0-7]$/.test(stage)?Number(stage):undefined,q:params.get('q')?.slice(0,200)??'',cursor:params.get('cursor'),limit:Number(params.get('limit')??'')||undefined,order}));
+  return json(await operatorQueue(database(),{tab,stage:stage&&/^[0-7]$/.test(stage)?Number(stage):undefined,q:params.get('q')?.slice(0,200)??'',cursor:params.get('cursor'),limit:Number(params.get('limit')??'')||undefined,order,allowTelegram:hasPermission(access,'support.reply')}));
 }
 
 /** Any active staff member (or the administrator); the caller checks the finer permission on `access`. */
@@ -205,7 +267,7 @@ export async function GET(request:Request) {
     const can=(permission:Permission)=>hasPermission(access,permission);
     if(new URL(request.url).searchParams.get("overview")==="1")return json(await dashboardFor(can));
     if(operator(user.email))await ensurePrimaryOperator(user);
-    const queue=await queueSection(request);
+    const queue=await queueSection(request,access);
     if(queue)return queue;
     const section=await querySection(request,user,access);
     if(section)return section;
@@ -243,6 +305,10 @@ export async function POST(request: Request) {
     if (!payload.success) throw new HttpError(400, 'err_16');
     // Every update kind needs its own right; actions are checked per action type below.
     if (payload.data.kind !== 'action') assertPermission(access, operationsKindPermissions[payload.data.kind]);
+    if(payload.data.kind==='order-request-accept'){
+      if(!canPerformAction(access,'advance'))throw new HttpError(403,'err_50');
+      return await acceptOrderRequest(payload.data,user);
+    }
     if(payload.data.kind==='passport-scans-purge'){const result=await purgePassportScans(500);await recordAudit(user,'passport.scans.purge','system',undefined,result);return json({...await healthAndAudit(),scans:result});}
     if(payload.data.kind==='projection-rebuild'){const count=await rebuildOperationalProjection();await recordAudit(user,'projection.rebuild','system',undefined,{accounts:count});return json(await healthAndAudit());}
     if(payload.data.kind==='customer-status'){if(!customerStatusAllowed(access,payload.data.status))throw new HttpError(403, 'err_51');await setCustomerStatus(payload.data.accountId,payload.data.status);await recordAudit(user,'customer.status','customer',payload.data.accountId,{status:payload.data.status});return json(await healthAndAudit());}
@@ -322,13 +388,6 @@ export async function POST(request: Request) {
     if (!operatorActionTypes.includes(parsedAction.data.type)) throw new HttpError(403, 'err_18');
     if (!canPerformAction(access, parsedAction.data.type)) throw new HttpError(403, 'err_50');
     const current = await storedAccount(payload.data.accountId);
-    const manual=parsedAction.data.type==='manual-payment-record'||parsedAction.data.type==='manual-extra-record'?parsedAction.data:null;
-    if(manual){
-      const order=current.state.orders.find(item=>item.id===manual.id);
-      if(!order?.manualCheckout||!order.batchId||(manual.type==='manual-payment-record'&&order.batchId!==manual.batchId))throw new HttpError(404,'err_6');
-      const review=await orderRequest(current.id,order.batchId);
-      if(!review?.confirmed_at)throw new HttpError(409,'err_101');
-    }
     if (current.revision !== payload.data.revision) {
       const locale=requestLocale(request);
       return json(
@@ -336,22 +395,34 @@ export async function POST(request: Request) {
         409,
       );
     }
+    const action=parsedAction.data;
+    const manual=action.type==='manual-payment-record'||action.type==='manual-extra-record'||action.type==='manual-payment-on-receipt'?action:null;
+    if(manual){
+      const order=current.state.orders.find(item=>item.id===manual.id);
+      if(!order?.manualCheckout||!order.batchId||('batchId' in manual&&order.batchId!==manual.batchId))
+        throw new HttpError(404,'err_6');
+      if(!hasManualOrderReview(await orderRequest(current.id,order.batchId)))throw new HttpError(409,'err_103');
+    }
     let next;
     try {
       const {pricing:currentPricing,policy:currentPolicy} = await pricingAndPolicy();
-      next = applyAction(current.state, parsedAction.data, true, currentPricing, currentPolicy);
+      next = applyAction(current.state, action, true, currentPricing, currentPolicy);
     } catch (error) {
       // A refusal with its own code (err_86: the stage already changed) is answered in the operator's language.
       if ((error as { code?: unknown }).code === 'err_86') throw new HttpError(400, 'err_86');
       throw new HttpError(400, (error as Error).message);
     }
-    // Atlas's own step: new notices may also go to the customer's Telegram (their consent; the live site only).
-    await persist(current.id, next, current.revision, current.state, { notify: telegramNoticesLive(request), push: true });
+    if(manual&&next===current.state)return json({account:current});
+    // The receipt agreement updates the account and its history. The other existing staff notices retain their delivery.
+    const receiptTerms=action.type==='manual-payment-on-receipt';
+    if (receiptTerms) await persist(current.id, next, current.revision, current.state);
+    else await persist(current.id, next, current.revision, current.state, { notify: telegramNoticesLive(request), push: true });
     // Should a staff action ever cancel a checkout with a promo code before the purchase, its use goes back (as for the customer).
     const returning = promoReturns(current.state, next);
     if (returning.length) await returnPromoUses(database(), current.id, returning).catch((error) => console.error("Promo use return failed", error));
-    const orderId='id' in parsedAction.data?String(parsedAction.data.id):undefined;
-    await recordAudit(user,`order.${parsedAction.data.type}`,'order',orderId,{accountId:current.id});
+    const orderId='id' in action?String(action.id):undefined;
+    const auditDetails=manual?{amount:manual.amount,...('batchId' in manual?{batchId:manual.batchId}:{}),...(receiptTerms?{enabled:action.enabled!==false}:{})}:{};
+    await recordAudit(user,`order.${action.type}`,'order',orderId,{accountId:current.id,...auditDetails});
     return json({
       account: { ...current, state: next, revision: current.revision + 1 },
     });

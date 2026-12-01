@@ -7,7 +7,8 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Check, CircleCheck, ClipboardPaste, 
 import { Checkbox } from "@/components/ui/checkbox";
 import { useMarket } from "@/lib/market/store";
 import { toast } from "@/lib/market/toast";
-import { balanceOf, blockingSourceIssue, cartDeliverySpeed, defaultDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, orderBill, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
+import { receiptPaymentAmount, receiptPaymentCopy } from "@/lib/market/receipt-payment-copy";
+import { isPaymentDueOnReceipt, balanceOf, blockingSourceIssue, cartDeliverySpeed, defaultDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, orderBill, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
 import { cartCustomsEstimate } from "@/lib/market/allowance";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { capitalizeFirst, capitalizeWords } from "@/lib/market/text-case";
@@ -521,7 +522,8 @@ function PlacedView({ orders, loading, guest, auto, locale, onSignedIn }: { orde
   const launch=launchCopy[locale];
   const first = orders[0];
   const manual=orders.some(order=>order.manualCheckout);
-  const activeManual=orders.find(order=>order.manualCheckout&&!order.cancelled&&(order.payment?.status==='pending'||order.extraCharges?.some(charge=>charge.status==='pending')));
+  const receipt=receiptPaymentCopy[locale], receiptDue=receiptPaymentAmount(orders,state.entries);
+  const activeManual=orders.find(order=>order.manualCheckout&&!order.cancelled&&((order.payment?.status==='pending'&&!isPaymentDueOnReceipt(order))||order.extraCharges?.some(charge=>charge.status==='pending')));
   const title=first?(manual?launch.saved:t.title):checkoutCopy[locale].checkout.title;
   const recipientId = first?.deliveryProfileId;
   const identities = state.identityProfiles ?? (state.identityProfile ? [state.identityProfile] : []);
@@ -544,6 +546,8 @@ function PlacedView({ orders, loading, guest, auto, locale, onSignedIn }: { orde
         <dl className="co-placed-facts">
           <div><dt>{t.numbers}</dt><dd>{orders.map((order) => <Link key={order.id} href={"/orders#" + encodeURIComponent(order.id)}>{order.id}</Link>)}</dd></div>
           <div><dt>{manual?launch.amount:t.total}</dt><dd><Money value={orders.reduce((sum, order) => sum + order.quote.total, 0)} locale={locale} />{paid && <em className="co-paid"><CircleCheck size={14} aria-hidden="true" />{t.paid}</em>}</dd></div>
+          {receiptDue>0&&<div><dt>{receipt.amount}</dt><dd><Money value={receiptDue} locale={locale}/></dd></div>}
+          {first.delivery&&<div><dt>{receipt.address}</dt><dd>{[first.delivery.recipient,deliveryAddressLine(first.delivery)].filter(Boolean).join(' · ')}</dd></div>}
         </dl>
         {activeManual?.batchId&&<OrderTelegramLink key={activeManual.batchId} batchId={activeManual.batchId} locale={locale} auto={auto}/>}
         {!manual&&!paid&&<p className="co-hint">{launch.payment}</p>}

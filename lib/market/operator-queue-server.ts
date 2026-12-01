@@ -1,105 +1,234 @@
-// GET /api/operations?queue=1: the operator queue without whole customer documents. SQLite's json_each reads the
-// orders inside market_accounts.state on the database side, so the Worker receives a few scalars per order for
-// tabs, counts and search, and the full JSON only of the orders on the requested page (plus their parcel siblings,
-// balance entries and notifications). Works on the existing tables; no migration, no dependency on the projection.
-// Kept apart from server.ts (no cloudflare:workers) so tests run it against SQLite.
-import {parcelStageOf,stateSchema,type Order,type TransitStage} from './domain.ts';
-import {operatorQueueMaxPageSize,operatorQueuePageSize,parseQueueCursor,queueCursor,queueMatches,queueOrder,queueTabsOf,slimQueueAccount,type OperatorQueueCounts,type OperatorQueueResponse,type OperatorQueueTab} from './operator-queue.ts';
+import {stateSchema} from './domain.ts';
+import {
+ operatorQueueMaxPageSize,operatorQueuePageSize,parseQueueCursor,queueCursor,queuePhoneDigits,slimQueueAccount,
+ type OperatorQueueCounts,type OperatorQueueRequest,type OperatorQueueResponse,type OperatorQueueTab,
+} from './operator-queue.ts';
 
 export type QueueStatement={bind(...values:unknown[]):QueueStatement;all<T=Record<string,unknown>>():Promise<{results:T[]}>};
 export type QueueDb={prepare(sql:string):QueueStatement};
+export type OperatorQueueQuery={
+ tab:OperatorQueueTab|'all';q?:string;cursor?:string|null;limit?:number;order?:string;stage?:number;
+ /** Derived from the signed-in viewer's supporting permissions, never from the URL. */
+ allowTelegram?:boolean;
+};
 
-type SummaryRow={account_id:string;id:string;created_at:number;batch_id:string|null;status:number;transit_stage:TransitStage|null;cancelled:number|null;issue_status:string|null;settlement_extra:number|null;extra_approved:number|null;store_extra:number|null;store_extra_approved:number|null;customs_extra:number|null;customs_extra_approved:number|null;change_pending:number;extra_pending:number;claim_pending:number;inspection:string|null;payment_status:string|null;product_name:string|null;brand:string|null;variant:string|null;recipient:string|null;recipient_phone:string|null;city:string|null;tracking_number:string|null};
-const field=(path:string,as:string)=>`json_extract(o.value,'${path}') AS ${as}`;
-const summarySql=`SELECT a.user_id AS account_id,${[
- field('$.id','id'),field('$.createdAt','created_at'),field('$.batchId','batch_id'),field('$.status','status'),field('$.transitStage','transit_stage'),field('$.cancelled','cancelled'),field('$.issueCase.status','issue_status'),
- field('$.settlement.extra','settlement_extra'),field('$.extraApproved','extra_approved'),field('$.storeShippingSettlement.extra','store_extra'),field('$.storeShippingExtraApproved','store_extra_approved'),
- field('$.customsSettlement.extra','customs_extra'),field('$.customsExtraApproved','customs_extra_approved'),field('$.warehouseInspection.condition','inspection'),field('$.payment.status','payment_status'),
- field('$.product.name','product_name'),field('$.product.brand','brand'),field('$.variant','variant'),field('$.delivery.recipient','recipient'),field('$.delivery.phone','recipient_phone'),field('$.delivery.city','city'),
- field('$.parcel.trackingNumber','tracking_number'),
-].join(',')},EXISTS(SELECT 1 FROM json_each(o.value,'$.changeRequests') c WHERE json_extract(c.value,'$.status')='pending') AS change_pending,EXISTS(SELECT 1 FROM json_each(o.value,'$.extraCharges') x WHERE json_extract(x.value,'$.status')='pending') AS extra_pending,EXISTS(SELECT 1 FROM json_each(o.value,'$.claims') k WHERE json_extract(k.value,'$.status')='submitted') AS claim_pending FROM market_accounts a, json_each(a.state,'$.orders') o`;
+const value=(path:string)=>`json_extract(o.value,'$.${path}')`;
+const account=(path:string)=>`json_extract(a.state,'$.${path}')`;
+const id=value('id'),batch=value('batchId'),status=value('status');
+const notCancelled=`COALESCE(${value('cancelled')},0)=0`;
+const issueOpen=`(${value('issueCase.status')} IS NOT NULL AND ${value('issueCase.status')}<>'resolved')`;
+const hasStatus=(path:string,expected:string)=>`EXISTS (SELECT 1 FROM json_each(o.value,'$.${path}') x WHERE json_extract(x.value,'$.status')='${expected}')`;
+const claimPending=hasStatus('claims','submitted');
+const unapprovedExtra=(path:string,approved:string)=>`(${value(path)}>0 AND COALESCE(${value(approved)},0)=0)`;
 
-export type QueueSummary={accountId:string;id:string;createdAt:number;order:Order;credit:number;search:Parameters<typeof queueMatches>[0]};
-/**
- * One light row per order of every account: enough of the order for `queueTabsOf` (the fields
- * orderNeedsOperatorAttention, the done and refund rules read) and for `queueMatches`.
- */
-export async function queueSummaries(db:QueueDb):Promise<QueueSummary[]>{
- const [orders,accounts,credits]=await Promise.all([
-  db.prepare(summarySql).all<SummaryRow>(),
-  db.prepare("SELECT user_id,name,COALESCE(json_extract(state,'$.launchContact.phone'),json_extract(state,'$.communication.phone')) AS phone FROM market_accounts").all<{user_id:string;name:string;phone:string|null}>(),
-  db.prepare("SELECT a.user_id AS account_id,json_extract(e.value,'$.orderId') AS order_id,SUM(json_extract(e.value,'$.amount')) AS credit FROM market_accounts a, json_each(a.state,'$.entries') e WHERE json_extract(e.value,'$.credit')='customer-credit' AND json_extract(e.value,'$.orderId') IS NOT NULL GROUP BY a.user_id,json_extract(e.value,'$.orderId')").all<{account_id:string;order_id:string;credit:number}>(),
- ]);
- const owners=new Map(accounts.results.map(row=>[row.user_id,row]));
- const credit=new Map(credits.results.map(row=>[`${row.account_id}\n${row.order_id}`,Number(row.credit)||0]));
- return orders.results.filter(row=>typeof row.id==='string').map(row=>{
-  // Only the fields the queue rules read; the cast is safe for queueTabsOf and nothing else uses it.
-  const order={
-   id:row.id,status:Number(row.status),transitStage:row.transit_stage??undefined,cancelled:!!row.cancelled,createdAt:Number(row.created_at)||0,
-   issueCase:row.issue_status?{status:row.issue_status}:undefined,
-   settlement:row.settlement_extra!==null?{extra:row.settlement_extra}:undefined,extraApproved:!!row.extra_approved,
-   storeShippingSettlement:row.store_extra!==null?{extra:row.store_extra}:undefined,storeShippingExtraApproved:!!row.store_extra_approved,
-   customsSettlement:row.customs_extra!==null?{extra:row.customs_extra}:undefined,customsExtraApproved:!!row.customs_extra_approved,
-   changeRequests:row.change_pending?[{status:'pending'}]:[],
-   extraCharges:row.extra_pending?[{status:'pending'}]:[],
-   claims:row.claim_pending?[{status:'submitted'}]:[],
-   warehouseInspection:row.inspection?{condition:row.inspection}:undefined,
-   payment:row.payment_status?{status:row.payment_status}:undefined,
-  } as unknown as Order;
-  const owner=owners.get(row.account_id);
-  return {accountId:row.account_id,id:row.id,createdAt:order.createdAt,order,credit:credit.get(`${row.account_id}\n${row.id}`)??0,
-   search:{id:row.id,batchId:row.batch_id??undefined,productName:row.product_name??undefined,brand:row.brand??undefined,variant:row.variant??undefined,accountName:owner?.name,accountId:row.account_id,profilePhone:owner?.phone??undefined,recipient:row.recipient??undefined,recipientPhone:row.recipient_phone??undefined,city:row.city??undefined,...(row.tracking_number?{trackingNumber:row.tracking_number}:{})}};
+type QueueSearch={cte?:string;predicate:string;params:unknown[]};
+const noSearch:QueueSearch={predicate:'1',params:[]};
+
+/** SQLite lower/NOCASE covers ASCII only. Match both cases of each letter without a database extension. */
+function searchPattern(query:string){
+ const parts=Array.from(query.replace(/\s+/g,' '),character=>{
+  if(character===' ')return '*';
+  if(character==='*')return '[*]';
+  if(character==='?')return '[?]';
+  if(character==='[')return '[[]';
+  const lower=character.toLowerCase(),upper=character.toUpperCase();
+  return lower!==upper&&Array.from(lower).length===1&&Array.from(upper).length===1?`[${lower}${upper}]`:character;
+ });
+ return '*'+parts.join('')+'*';
+}
+
+const phoneSeparators=[' ', '+', '-', '(', ')', '.', '\t', '\n', '\r', '\u00a0', '\u202f'];
+const phoneSql=(field:string)=>phoneSeparators.reduce((sql,separator)=>`replace(${sql},'${separator}','')`,field);
+const handlePattern=/^(?:@|https?:\/\/(?:www\.)?t\.me\/)([a-z0-9_]{4,32})\/?$/i;
+const telegramInput=/^(?:@|https?:\/\/(?:www\.)?t\.me\/)/i;
+
+function telegramSearch(handle:string):QueueSearch{
+ return {
+  // If a username was reused, prefer the most recently observed profile.
+  cte:`telegram_match AS MATERIALIZED (
+   SELECT subject FROM market_telegram_contacts WHERE username=? COLLATE NOCASE
+   ORDER BY updated_at DESC,subject DESC LIMIT 1
+  ),`,
+  params:[handle],
+  predicate:`EXISTS (SELECT 1 FROM telegram_match t WHERE
+    (t.subject=a.user_id AND substr(a.user_id,1,3)='tg:'
+      AND NOT EXISTS (SELECT 1 FROM market_auth_links l WHERE l.subject=t.subject))
+    OR (substr(a.user_id,1,3)<>'tg:' AND EXISTS (
+      SELECT 1 FROM market_auth_links l WHERE l.subject=t.subject AND l.user_id=a.user_id
+    ) AND NOT EXISTS (
+      SELECT 1 FROM market_auth_links l WHERE l.user_id=a.user_id AND substr(l.subject,1,3)='tg:' AND l.subject<>t.subject
+    ))
+    OR (substr(a.user_id,1,3)<>'tg:' AND NOT EXISTS (
+      SELECT 1 FROM market_auth_links l WHERE l.subject=t.subject
+    ) AND NOT EXISTS (
+      SELECT 1 FROM market_auth_links l WHERE l.user_id=a.user_id AND substr(l.subject,1,3)='tg:'
+    ) AND EXISTS (
+      SELECT 1 FROM market_order_requests r WHERE r.account_id=a.user_id AND r.batch_id=${batch}
+        AND r.telegram_subject=t.subject AND r.confirmed_at IS NOT NULL
+        AND r.contact_proof_at=COALESCE(${account('launchContact.savedAt')},0)
+    ))
+   )`,
+ };
+}
+
+function queueSearch(query:OperatorQueueQuery):QueueSearch{
+ const input=query.q?.trim();
+ if(query.order||!input)return noSearch;
+ if(telegramInput.test(input)){
+  const handle=handlePattern.exec(input)?.[1];
+  return handle&&query.allowTelegram?telegramSearch(handle):{predicate:'0',params:[]};
+ }
+ const needle=input.replace(/^#(?=(?:AT-|[a-f0-9]{12})[a-f0-9-]*$)/i,'');
+ const digits=queuePhoneDigits(needle),pattern=searchPattern(needle);
+ const matches=(field:string)=>`${field} GLOB (SELECT pattern FROM queue_needle)`;
+ // Search the order's own address snapshot. Never substitute a recipient added to the account later.
+ const delivery=['region','city','address','postalCode'].map(field=>`COALESCE(${value('delivery.'+field)},'')`);
+ const fields=[
+  id,batch,value('product.name'),value('product.brand'),value('variant'),value('parcel.trackingNumber'),
+  'a.user_id','a.name',account('communication.email'),account('communication.phone'),account('launchContact.phone'),
+  value('delivery.recipient'),value('delivery.phone'),...delivery,delivery.join("||', '||"),
+ ];
+ const checks=fields.map(matches);
+ checks.push(`EXISTS (SELECT 1 FROM market_order_requests r
+  WHERE r.account_id=a.user_id AND r.batch_id=${batch} AND ${matches('r.id')})`);
+ if(needle.includes('@'))checks.push(`EXISTS (SELECT 1 FROM market_auth_links l
+  WHERE l.user_id=a.user_id AND substr(l.subject,1,6)='email:' AND ${matches('l.contact')})`);
+ if(digits){
+  const hasDigits=(field:string)=>`instr(${phoneSql(field)},(SELECT digits FROM queue_needle))>0`;
+  checks.push(
+   ...[account('communication.phone'),account('launchContact.phone'),value('delivery.phone')].map(hasDigits),
+   `(substr(a.user_id,1,6)='phone:' AND ${hasDigits('substr(a.user_id,7)')})`,
+   `EXISTS (SELECT 1 FROM market_auth_links l
+    WHERE l.user_id=a.user_id AND substr(l.subject,1,6)='phone:' AND ${hasDigits('l.contact')})`,
+  );
+ }
+ return {
+  cte:'queue_needle(pattern,digits) AS (VALUES (?,?)),',
+  predicate:checks.join(' OR '),
+  params:[pattern,digits??null],
+ };
+}
+
+/** Canonical state is read inside SQLite. Keep the SQL flags equivalent to queueTabsOf and parcelStageOf. */
+function queueFacts(search:QueueSearch=noSearch){
+ return `WITH ${search.cte??''}
+  credits AS MATERIALIZED (
+   SELECT a.user_id AS account_id,json_extract(e.value,'$.orderId') AS order_id,
+         SUM(json_extract(e.value,'$.amount')) AS amount
+   FROM market_accounts a,json_each(a.state,'$.entries') e
+   WHERE json_extract(e.value,'$.credit')='customer-credit'
+   GROUP BY a.user_id,json_extract(e.value,'$.orderId')
+  ),
+  order_facts AS MATERIALIZED (
+   SELECT a.user_id AS account_id,${id} AS id,${batch} AS batch_id,
+     COALESCE(${value('createdAt')},0) AS created_at,
+     (${notCancelled} AND ${status}<5) AS active,
+     (${issueOpen} OR (${notCancelled} AND (
+       ${unapprovedExtra('settlement.extra','extraApproved')} OR
+       ${unapprovedExtra('storeShippingSettlement.extra','storeShippingExtraApproved')} OR
+       ${unapprovedExtra('customsSettlement.extra','customsExtraApproved')} OR
+       ${hasStatus('changeRequests','pending')} OR ${hasStatus('extraCharges','pending')} OR
+       ${claimPending} OR ${value('warehouseInspection.condition')} IN ('damaged','mismatch')
+     ))) AS attention,
+     ((NOT (${notCancelled}) OR ${status}=5) AND NOT ${issueOpen} AND NOT ${claimPending}) AS done,
+     (NOT (${notCancelled}) OR ${value('payment.status')}='refunded' OR COALESCE(c.amount,0)>0) AS refunds,
+     (${notCancelled} AND ${status}=2) AS weighing,
+     CASE WHEN NOT (${notCancelled}) THEN NULL WHEN ${status}>=5 THEN 7
+       WHEN ${status}=4 AND ${value('transitStage')}='tashkent' THEN 6
+       WHEN ${status}=4 AND ${value('transitStage')}='customs' THEN 5
+       ELSE ${status} END AS stage,
+     (${search.predicate}) AS matches_search
+   FROM market_accounts a JOIN json_each(a.state,'$.orders') o
+   LEFT JOIN credits c ON c.account_id=a.user_id AND c.order_id=${id}
+   WHERE json_type(o.value,'$.id')='text'
+  )`;
+}
+
+const countsSql=`COALESCE(SUM(active),0) AS active, COALESCE(SUM(attention),0) AS attention,
+ COALESCE(SUM(done),0) AS done, COALESCE(SUM(refunds),0) AS refunds, COALESCE(SUM(weighing),0) AS weighing`;
+const countFields=({active,attention,done,refunds,weighing}:OperatorQueueCounts)=>({active,attention,done,refunds,weighing});
+type PageItem={accountId:string;id:string;createdAt:number;batchId?:string};
+type AccountRow={
+ user_id:string;name:string;revision:number;updated_at:number;
+ communication:string|null;orders:string;entries:string;notifications:string;requests:string;
+};
+
+/** Load full JSON only for the page and its checkout siblings, with their related entries and request state. */
+async function pageAccounts(db:QueueDb,page:PageItem[]){
+ if(!page.length)return [];
+ const selected=new Map<string,Set<string>>();
+ for(const item of page){
+  const ids=selected.get(item.accountId)??new Set<string>();
+  ids.add(item.id);
+  selected.set(item.accountId,ids);
+ }
+ const {results}=await db.prepare(`WITH selected AS MATERIALIZED (
+   SELECT json_extract(value,'$.accountId') AS account_id,json_extract(value,'$.id') AS order_id,
+     json_extract(value,'$.batchId') AS batch_id FROM json_each(?)
+  ),
+  related_orders AS MATERIALIZED (
+   SELECT a.user_id AS account_id,${id} AS order_id,o.value AS order_value,o.key AS position
+   FROM market_accounts a,json_each(a.state,'$.orders') o
+   WHERE a.user_id IN (SELECT account_id FROM selected)
+     AND ((a.user_id,${id}) IN (SELECT account_id,order_id FROM selected)
+       OR (a.user_id,${batch}) IN (SELECT account_id,batch_id FROM selected WHERE batch_id IS NOT NULL))
+  )
+  SELECT a.user_id,a.name,a.revision,a.updated_at,${account('communication')} AS communication,
+   (SELECT json_group_array(json(order_value)) FROM (
+     SELECT order_value FROM related_orders WHERE account_id=a.user_id ORDER BY position
+   )) AS orders,
+   (SELECT json_group_array(json(e.value)) FROM json_each(a.state,'$.entries') e
+    WHERE (a.user_id,json_extract(e.value,'$.orderId')) IN (SELECT account_id,order_id FROM related_orders)) AS entries,
+   (SELECT json_group_array(json(n.value)) FROM json_each(a.state,'$.notifications') n
+    WHERE (a.user_id,json_extract(n.value,'$.orderId')) IN (SELECT account_id,order_id FROM related_orders)) AS notifications,
+   (SELECT json_group_object(r.batch_id,json_object(
+     'id',r.id,'confirmedAt',r.confirmed_at,'operatorConfirmedAt',r.operator_confirmed_at
+    )) FROM market_order_requests r WHERE r.account_id=a.user_id
+    AND (r.account_id,r.batch_id) IN (SELECT account_id,batch_id FROM selected WHERE batch_id IS NOT NULL)) AS requests
+  FROM market_accounts a WHERE a.user_id IN (SELECT account_id FROM selected)`).bind(JSON.stringify(page)).all<AccountRow>();
+ return results.map(row=>{
+  const state=stateSchema.parse({
+   orders:JSON.parse(row.orders),entries:JSON.parse(row.entries),notifications:JSON.parse(row.notifications),
+   ...(row.communication?{communication:JSON.parse(row.communication)}:{}),
+  });
+  const entry=slimQueueAccount({id:row.user_id,name:row.name,revision:row.revision,updatedAt:row.updated_at,state},selected.get(row.user_id)!);
+  const requests=JSON.parse(row.requests) as Record<string,OperatorQueueRequest>;
+  return Object.keys(requests).length?{...entry,requests}:entry;
  });
 }
 
-export function queueCounts(summaries:QueueSummary[]):OperatorQueueCounts{
- const counts={active:0,attention:0,done:0,refunds:0,weighing:0};
- for(const item of summaries){const tabs=queueTabsOf(item.order,item.credit);for(const key of Object.keys(counts) as (keyof OperatorQueueCounts)[])if(tabs[key])counts[key]++}
- return counts;
-}
-
-type AccountRow={user_id:string;name:string;revision:number;updated_at:number;communication:string|null};
-/** Full JSON of the page orders and of every order sharing their store batch, with the related entries and notifications. */
-async function pageAccounts(db:QueueDb,page:QueueSummary[]){
- const accountIds=[...new Set(page.map(item=>item.accountId))];
- if(!accountIds.length)return [];
- const ids=JSON.stringify(accountIds),orderIds=JSON.stringify([...new Set(page.map(item=>item.id))]);
- const [accounts,orders]=await Promise.all([
-  db.prepare("SELECT user_id,name,revision,updated_at,json_extract(state,'$.communication') AS communication FROM market_accounts WHERE user_id IN (SELECT value FROM json_each(?))").bind(ids).all<AccountRow>(),
-  // Page orders, then (second pass) their batch siblings: a store parcel is one batch of one account.
-  db.prepare("SELECT a.user_id AS account_id,o.value AS value,json_extract(o.value,'$.batchId') AS batch FROM market_accounts a, json_each(a.state,'$.orders') o WHERE a.user_id IN (SELECT value FROM json_each(?)) AND json_extract(o.value,'$.id') IN (SELECT value FROM json_each(?))").bind(ids,orderIds).all<{account_id:string;value:string;batch:string|null}>(),
- ]);
- const batches=JSON.stringify([...new Set(orders.results.map(row=>`${row.account_id}\n${row.batch??''}`).filter(key=>!key.endsWith('\n')))]);
- const siblings=batches==='[]'?{results:[]}:await db.prepare("SELECT a.user_id AS account_id,o.value AS value FROM market_accounts a, json_each(a.state,'$.orders') o WHERE a.user_id IN (SELECT value FROM json_each(?)) AND (a.user_id||char(10)||json_extract(o.value,'$.batchId')) IN (SELECT value FROM json_each(?))").bind(ids,batches).all<{account_id:string;value:string}>();
- const group=(rows:{account_id:string;value:string}[])=>{const map=new Map<string,unknown[]>();for(const row of rows)map.set(row.account_id,[...(map.get(row.account_id)??[]),JSON.parse(row.value)]);return map};
- const orderMap=group([...orders.results,...siblings.results]);
- // Entries and notifications of the orders sent (slimQueueAccount keeps the same set).
- const kept=JSON.stringify([...new Set([...orders.results,...siblings.results].map(row=>`${row.account_id}\n${(JSON.parse(row.value) as {id?:string}).id??''}`))]);
- const related=(path:string)=>db.prepare(`SELECT a.user_id AS account_id,x.value AS value FROM market_accounts a, json_each(a.state,'${path}') x WHERE a.user_id IN (SELECT value FROM json_each(?)) AND (a.user_id||char(10)||json_extract(x.value,'$.orderId')) IN (SELECT value FROM json_each(?))`).bind(ids,kept).all<{account_id:string;value:string}>();
- const [entries,notifications]=await Promise.all([related('$.entries'),related('$.notifications')]);
- const entryMap=group(entries.results),noticeMap=group(notifications.results);
- const listed=new Set(page.map(item=>item.id));
- return accounts.results.map(row=>{
-  const seen=new Set<string>(),docs=(orderMap.get(row.user_id)??[]).filter(order=>{const id=(order as {id?:string}).id??'';if(seen.has(id))return false;seen.add(id);return true});
-  // The same schema the full document goes through, so old documents get the same defaults.
-  const state=stateSchema.parse({orders:docs,entries:entryMap.get(row.user_id)??[],notifications:noticeMap.get(row.user_id)??[],...(row.communication?{communication:JSON.parse(row.communication)}:{})});
-  return slimQueueAccount({id:row.user_id,name:row.name,revision:row.revision,updatedAt:row.updated_at,state},listed);
- });
-}
-
-/** `order` (a link to one order) returns just that order whatever its tab; the counts stay global. */
-export type OperatorQueueQuery={tab:OperatorQueueTab;q?:string;cursor?:string|null;limit?:number;order?:string;stage?:number};
+const tabChecks={all:'1',active:'active',attention:'attention',done:'done',refunds:'refunds'};
+/** Fetch one keyset page. Global counts and the total matching the query come from that same SQLite snapshot. */
 export async function operatorQueue(db:QueueDb,query:OperatorQueueQuery):Promise<OperatorQueueResponse>{
  const limit=Math.min(operatorQueueMaxPageSize,Math.max(1,Math.floor(query.limit??operatorQueuePageSize)||operatorQueuePageSize));
- const summaries=await queueSummaries(db);
- const counts=queueCounts(summaries);
- const after=parseQueueCursor(query.cursor);
- const matching=summaries.filter(item=>query.order?item.id===query.order:queueTabsOf(item.order,item.credit)[query.tab]&&(query.stage===undefined||!item.order.cancelled&&parcelStageOf(item.order)===query.stage)&&queueMatches(item.search,query.q??'')).sort(queueOrder);
- const start=after?matching.findIndex(item=>queueOrder(item,after)>0):0;
- const page=start<0?[]:matching.slice(start,start+limit);
- const more=start>=0&&start+limit<matching.length;
+ const search=queueSearch(query),after=parseQueueCursor(query.cursor);
+ const params=[...search.params];
+ let matching=query.order?'id=?':`(${tabChecks[query.tab]??'active'}) AND matches_search`;
+ if(query.order)params.push(query.order);
+ if(!query.order&&query.stage!==undefined){matching+=' AND stage=?';params.push(query.stage)}
+ const cursor=after?'WHERE (created_at,account_id,id)<(?,?,?)':'';
+ if(after)params.push(after.createdAt,after.accountId,after.id);
+ params.push(limit+1);
+ const {results:[summary]}=await db.prepare(`${queueFacts(search)},
+  matching AS MATERIALIZED (
+   SELECT account_id,id,batch_id,created_at FROM order_facts WHERE ${matching}
+  ),
+  page AS (
+   SELECT * FROM matching ${cursor} ORDER BY created_at DESC,account_id DESC,id DESC LIMIT ?
+  )
+  SELECT ${countsSql},(SELECT COUNT(*) FROM matching) AS total,
+   (SELECT json_group_array(json_object('id',id,'accountId',account_id,'createdAt',created_at,'batchId',batch_id)) FROM page) AS page_json
+  FROM order_facts`).bind(...params).all<OperatorQueueCounts&{total:number;page_json:string}>();
+ const keys=JSON.parse(summary.page_json) as PageItem[],page=keys.slice(0,limit);
  const accounts=await pageAccounts(db,page);
- return {accounts,orderIds:page.map(item=>item.id),counts,total:matching.length,nextCursor:more&&page.length?queueCursor(page[page.length-1]):null};
+ return {
+  accounts,orderIds:page.map(item=>item.id),counts:countFields(summary),total:summary.total,
+  nextCursor:keys.length>limit?queueCursor(page[page.length-1]):null,
+ };
 }
-/** Counts only (after an operator action), without any order JSON. */
-export async function operatorQueueCounts(db:QueueDb){return queueCounts(await queueSummaries(db))}
+
+/** Counts only, without selecting customer contacts, order values or a page. */
+export async function operatorQueueCounts(db:QueueDb){
+ const {results:[counts]}=await db.prepare(`${queueFacts()} SELECT ${countsSql} FROM order_facts`).all<OperatorQueueCounts>();
+ return countFields(counts);
+}

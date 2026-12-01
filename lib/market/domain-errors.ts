@@ -93,6 +93,10 @@ const entries:readonly Entry[]=[
  {ru:'Укажите вес с коробкой от 0,01 до 49,5 кг.',uz:'Qadoq bilan birga vaznni 0,01 dan 49,5 kg gacha kiriting.',en:'Enter the weight with packaging, from 0.01 to 49.5 kg.'},
  {ru:'Некорректная ссылка на изображение.',uz:'Rasm havolasi noto‘g‘ri. Tovarni do‘kon havolasi orqali qayta yuklang.',en:'The image link isn’t valid. Load the item again from the store link.'},
  // Store checks (lib/importer/*).
+ {ru:'Активная заявка с ожидающей оплатой не найдена.',uz:'To‘lovi kutilayotgan faol ariza topilmadi.',en:'No active request awaiting payment was found.'},
+ {ru:'Условия оплаты можно изменить до выкупа. Проверьте этап и согласованные суммы заявки.',uz:'To‘lov shartlarini xariddan oldin o‘zgartirish mumkin. Bosqich va kelishilgan summalarni tekshiring.',en:'Payment terms can change before purchase. Check the stage and the agreed amounts.'},
+ {ru:'Оплату при получении можно отметить после прибытия всех неоплаченных товаров в Ташкент и закрытия согласований.',uz:'Barcha to‘lanmagan tovarlar Toshkentga yetib kelib, kelishuvlar yakunlangach, qabulda to‘lovni qayd etish mumkin.',en:'Record payment on receipt once all unpaid items have arrived in Tashkent and the approvals are resolved.'},
+ {ru:'Перед выдачей отметьте получение оплаты.',uz:'Buyurtmani topshirishdan oldin to‘lov olinganini qayd eting.',en:'Record the payment before handing over the order.'},
  {ru:'Магазин сообщил, что карточка товара не найдена. Проверьте ссылку.',uz:'Do‘kon tovar sahifasi topilmaganini bildirdi. Havolani tekshiring.',en:'The store says this product page wasn’t found. Check the link.'},
  {ru:'Магазин убрал карточку товара. Укажите другую ссылку.',uz:'Do‘kon tovar sahifasini olib tashladi. Boshqa havolani kiriting.',en:'The store removed this product page. Paste another link.'},
  {ru:'Не удалось проверить регион Amazon.',uz:'Amazon mintaqasini tekshirib bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.',en:'Couldn’t check the Amazon region. Try again in a little while.'},

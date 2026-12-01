@@ -1,4 +1,4 @@
-import { buyerParcelKey, deliveryAddressLine, deliveredStage, legacyDeliverySpeed, orderPayable, parcelStageOf, type DeliveryProfile, type DeliverySpeed, type Order, type WarehouseServiceRequest } from './domain.ts';
+import { buyerParcelKey, deliveryAddressLine, deliveredStage, isPaymentDueOnReceipt, legacyDeliverySpeed, orderPayable, parcelStageOf, type DeliveryProfile, type DeliverySpeed, type Order, type WarehouseServiceRequest } from './domain.ts';
 import { orderAttention } from './notice-panel.ts';
 import { localizedParcelStages, type Locale } from './i18n.ts';
 import { brandForHost, storefrontLabel } from './store-brands.ts';
@@ -210,7 +210,7 @@ export function sharedDelivery(orders: readonly Order[]): OrderGroup['delivery']
 function buildGroup(key: string, batchId: string | undefined, orders: Order[]): OrderGroup {
   const live = orders.filter((order) => !order.cancelled);
   const inProgress = live.filter((order) => order.status < 5);
-  const waiting = live.filter((order) => order.status < 5 && order.payment?.status === 'pending');
+  const waiting = live.filter((order) => order.status < 5 && order.payment?.status === 'pending' && !isPaymentDueOnReceipt(order));
   const fromBalance = live.reduce((sum, order) => sum + (order.balanceUsed ?? 0), 0);
   const payment = waiting.length ? { id: waiting[0].payment!.id, amount: waiting.reduce((sum, order) => sum + order.payment!.amount, 0), lines: waiting.length, ...(fromBalance > 0 ? { fromBalance } : {}) } : undefined;
   const attention = live.filter(orderNeedsLineDecision).length + (payment ? 1 : 0);

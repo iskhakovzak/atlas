@@ -1,7 +1,7 @@
 // Pure helpers for the admin dashboard: KPIs, the order funnel, the "needs attention" list, their thresholds
 // (market_settings key "admin"), audit filters and CSV exports. No server imports, so tests run on node:test.
 import { z } from "zod";
-import { balanceOf, orderPayable, statuses, type Order, type Pricing, type State, type SupportTicket } from "./domain.ts";
+import { balanceOf, isPaymentDueOnReceipt, orderPayable, statuses, type Order, type Pricing, type State, type SupportTicket } from "./domain.ts";
 import type { Permission } from "./access.ts";
 
 const days = z.number().int().min(0).max(365);
@@ -132,7 +132,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     for (const order of account.state.orders) {
       if (order.cancelled) continue;
       const base = { accountId: account.id, orderId: order.id, href: orderHref(order) };
-      if (order.status === 0 && order.payment?.status === "pending" && now - order.createdAt >= t.pendingPaymentDays * dayMs)
+      if (order.status === 0 && order.payment?.status === "pending" && !isPaymentDueOnReceipt(order) && now - order.createdAt >= t.pendingPaymentDays * dayMs)
         add(order.id, { ...base, kind: "pending-payment", title: `${order.id} · ${account.name}`, detail: `Ожидает оплаты ${daysText(daysAgo(order.createdAt, now))}`, at: order.createdAt });
       if (order.status === 0 && order.payment?.status === "paid" && now - order.payment.updatedAt >= t.paidNotBoughtDays * dayMs)
         add(order.id, { ...base, kind: "paid-not-bought", title: `${order.id} · ${account.name}`, detail: `Отмечен оплаченным ${daysText(daysAgo(order.payment.updatedAt, now))} назад, выкуп не отмечен`, at: order.payment.updatedAt });

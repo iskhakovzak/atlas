@@ -14,7 +14,7 @@ import {syncOrderLedger} from '../lib/market/finance-auto.ts';
 import {renderHistory, renderNotification} from '../lib/market/history-copy.ts';
 import {canPerformAction, operatorActionTypes, permissionsFor} from '../lib/market/access.ts';
 import {queueTabsOf} from '../lib/market/operator-queue.ts';
-import {queueSummaries} from '../lib/market/operator-queue-server.ts';
+import {operatorQueue} from '../lib/market/operator-queue-server.ts';
 import {customsVersion} from '../lib/market/world.ts';
 
 // Owner, 10.10.2026: claims on a lost or damaged parcel go through Atlas — insured up to the goods and delivery value, uninsured
@@ -176,9 +176,10 @@ test('only operations staff decide claims; the light queue summary sees a waitin
     for (const part of fs.readFileSync(new URL('../drizzle/' + file, import.meta.url), 'utf8').split('--> statement-breakpoint')) if (part.trim()) sqlite.exec(part);
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), all: async () => ({results: sqlite.prepare(sql).all(...args)})});
   sqlite.prepare('INSERT INTO market_accounts (user_id,name,state,revision,created_at,updated_at) VALUES (?,?,?,?,?,?)').run('tg:1', 'Анна', JSON.stringify(s), 1, 1, 9);
-  const [summary] = await queueSummaries({prepare: (sql) => statement(sql)});
-  assert.equal(orderNeedsOperatorAttention(summary.order), true);
-  assert.deepEqual(queueTabsOf(summary.order, summary.credit), queueTabsOf(first(s), 0));
+  const queue = await operatorQueue({prepare: (sql) => statement(sql)}, {tab: 'attention'});
+  assert.deepEqual(queue.orderIds, [first(s).id]);
+  assert.equal(orderNeedsOperatorAttention(queue.accounts[0].state.orders[0]), true);
+  assert.ok(queueTabsOf(first(s), 0).attention);
 });
 
 test('an old delivered order without a coded delivery entry still closes the damage window', () => {

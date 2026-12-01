@@ -36,6 +36,7 @@ import {
   clientCommunicationSchema,
   confirmDemoPayment,
   confirmDemoBatchPayment,
+  setBatchPaymentOnReceipt,
   updateCommunication,
   supportAnswered,
   assignOrder,
@@ -88,6 +89,7 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("favorite"), id }),
   z.object({ type: z.literal("contact-profile"), value: launchContactFields }),
   z.object({ type: z.literal("manual-payment-record"), id, batchId: z.string().min(1).max(80), amount: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("manual-payment-on-receipt"), id, batchId: z.string().min(1).max(80), amount: z.number().int().nonnegative(), enabled: z.boolean().optional() }),
   z.object({ type: z.literal("manual-extra-record"), id, chargeId: id, amount: z.number().int().positive() }),
   z.object({ type: z.literal("order-image"), id, image: z.string().max(5000) }),
   z.object({
@@ -280,7 +282,7 @@ export function applyAction(
   extras: { promo?: PromoRule | null; now?: number; manualCheckout?: boolean } = {},
 ): State {
   if (
-    (a.type === "manual-payment-record" || a.type === "manual-extra-record" ||
+    (a.type === "manual-payment-record" || a.type === "manual-extra-record" || a.type === "manual-payment-on-receipt" ||
       a.type === "advance" ||
       a.type === "receive" ||
       a.type === "confirm-store-shipping" ||
@@ -453,6 +455,8 @@ export function applyAction(
       return {...s, launchContact:{...a.value,savedAt:extras.now ?? Date.now()}};
     case "manual-payment-record":
       return confirmDemoBatchPayment(s, a.batchId, a.amount, extras.now, true);
+    case "manual-payment-on-receipt":
+      return setBatchPaymentOnReceipt(s, a.id, a.batchId, a.amount, a.enabled, extras.now);
     case "payment-demo":
       return confirmDemoPayment(s, a.id);
     case "payment-demo-batch":

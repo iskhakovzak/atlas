@@ -1,4 +1,4 @@
-import type { Notification, Order, State } from './domain.ts';
+import { isPaymentDueOnReceipt, type Notification, type Order, type State } from './domain.ts';
 
 /** Why an order waits for the customer: an extra charge to approve or an extra invoice to pay, a change to answer, or an unfinished payment. */
 export type OrderAttention = 'extra' | 'change' | 'payment';
@@ -11,7 +11,7 @@ export function orderAttention(order: Order): OrderAttention | null {
     || (order.extraCharges ?? []).some(charge => charge.status === 'pending');
   if (extra) return 'extra';
   if ((order.changeRequests ?? []).some(request => request.status === 'pending')) return 'change';
-  if (order.status < 5 && order.payment?.status === 'pending') return 'payment';
+  if (order.status < 5 && order.payment?.status === 'pending' && !isPaymentDueOnReceipt(order)) return 'payment';
   return null;
 }
 
