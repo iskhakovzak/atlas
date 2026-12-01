@@ -116,7 +116,7 @@ export type TelegramMessage = {
   reply_markup?: { inline_keyboard: Button[][] };
 };
 /** The orders a message may name: the product, and the stage once the order is on its way. */
-type NoticeOrder = Pick<Order, 'id' | 'product'> & Partial<Pick<Order, 'status' | 'transitStage' | 'cancelled' | 'payment'>>;
+export type NoticeOrder = { id: string; product: Pick<Order['product'], 'name' | 'brand'> } & Partial<Pick<Order, 'status' | 'transitStage' | 'cancelled'>>;
 const orderId = /^[A-Za-z0-9_-]{1,48}$/;
 const extraCodes = new Set(reasonCodes.extra), parcelCodes = new Set(['status', 'parcel-stage', 'tracking-added']);
 

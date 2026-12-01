@@ -309,15 +309,17 @@ test('wiring: only /api/operations asks persist to notify, and the gate runs bef
   const gate = server.indexOf('shouldNotifyTelegram(options.notify');
   assert.ok(gate > 0 && gate < server.indexOf("import('./telegram-notices-server')"));
   assert.doesNotMatch(server, /^import[^\n]*telegram-notices-server/m);
+  assert.match(server, /db\.batch\(\[notice,update\]\)/);
+  assert.match(read('app/api/internal/telegram-outbox/route.ts'), /flushTelegramOrderNotices\(\)/);
 });
 
 test('wiring: delivery goes to the account persist saved, after the consent check; the switch runs in order', () => {
   const source = read('lib/market/telegram-notices-server.ts');
   const body = (name) => { const start = source.indexOf(`export async function ${name}`); return source.slice(start, source.indexOf('\n}\n', start)); };
-  const deliver = body('deliverTelegramNotices');
+  const deliver = body('flushTelegramOrderNotices');
   for (const forbidden of ['currentUser', 'signedInUser', 'identity(', 'headers(', 'request']) assert.ok(!deliver.includes(forbidden), forbidden);
   const order = (text, steps) => { let at = -1; for (const step of steps) { const next = text.indexOf(step, at + 1); assert.ok(next > at, step); at = next; } };
-  order(deliver, ['shouldNotifyTelegram(', 'telegramConsentSubject(userId, since)', 'rateLimit(', 'telegramMessagesFor(', 'sendTelegram(', '"blocked"', 'disableTelegramNotices(userId, "blocked", { since })']);
+  order(deliver, ['claimOrderNotices(', 'telegramConsentSubject(userId, since)', 'rateLimit(', 'telegramMessagesFor(', 'sendTelegram(', '"blocked"', 'disableTelegramNotices(userId, "blocked", { since })']);
   order(body('toggleTelegramNotices'), ['rateLimit(', 'telegramConfigured()', 'telegramNoticesLive(request)', 'telegramBotConnected()', 'telegramConsentSubject(userId)', '"sendChatAction"', 'kind: "pending"', 'err_82', 'err_83', 'kind: "on"', 'persist(', 'recordConsent(', 'deferBackground(welcome(']);
   // Telegram's answers: 5-second timeouts; a moved webhook keeps the updates waiting (a /stop must arrive).
   const auth = read('lib/auth/server.ts');

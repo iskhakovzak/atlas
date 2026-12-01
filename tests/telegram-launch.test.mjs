@@ -230,12 +230,20 @@ test('only the appropriate staff can accept a request and agree to payment on re
   await h.settle();
 });
 
-test('order milestones go to the consenting linked customer and pickup waits for the operator', async t => {
+test('order milestones stay ordered for the linked customer while a previous send is slow', { timeout: 8_000 }, async t => {
   const h = routeHarness({ TELEGRAM_BOT_TOKEN: 'fake', TELEGRAM_BOT_USERNAME: 'atlas_test_bot', ATLAS_TELEGRAM_NOTICES: 'on' });
-  const sent = [];
+  const sent = [], started = [];
+  const purchaseStarted = Promise.withResolvers(), releasePurchase = Promise.withResolvers();
+  t.after(() => releasePurchase.resolve());
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(new URL(String(url)).pathname, '/botfake/sendMessage');
-    sent.push(JSON.parse(init.body));
+    const message = JSON.parse(init.body);
+    started.push(message.text);
+    if (message.text.startsWith('<b>Выкуп подтверждён</b>')) {
+      purchaseStarted.resolve();
+      await releasePurchase.promise;
+    }
+    sent.push(message);
     return Response.json({ ok: true, result: { message_id: sent.length } });
   });
   const [actions, operations] = await Promise.all([h.route('app/api/actions/route.ts'), h.route('app/api/operations/route.ts')]);
@@ -256,14 +264,14 @@ test('order milestones go to the consenting linked customer and pickup waits for
   const ops = (body, cookie = staff) => h.call(operations.POST, { method: 'POST', cookie, body: { accountId: buyerId, ...body } });
   assert.equal((await ops({ kind: 'order-request-accept', revision: 2, orderId: order.id, batchId })).status, 200);
   await h.settle();
-  sent.length = 0;
+  sent.length = started.length = 0;
   let revision = 2;
-  const update = async (type, extra = {}) => {
+  const update = async (type, extra = {}, wait = true) => {
     const response = await ops({ kind: 'action', revision, action: { id: order.id, type, ...extra } });
     assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
     const { account } = await response.json();
     revision = account.revision;
-    await h.settle();
+    if (wait) await h.settle();
     return account.state;
   };
 
@@ -271,14 +279,13 @@ test('order milestones go to the consenting linked customer and pickup waits for
   assert.equal(payment.orders[0].payment.status, 'paid');
   assert.match(sent[0].text, /Оплата подтверждена Atlas[\s\S]*notice-fixture/);
   assert.equal((await ops({ kind: 'action', revision, action: { type: 'pickup-ready', id: order.id } })).status, 400);
-  await update('advance', { expected: 0 });
-  assert.match(sent[1].text, /<b>Выкуп подтверждён<\/b>/);
+  await update('advance', { expected: 0 }, false);
+  await purchaseStarted.promise;
   const tracking = { carrier: 'Atlas & Test', trackingNumber: 'TRACK-123456', warehouseCode: 'Private warehouse' };
-  await update('parcel-set', tracking);
-  assert.match(sent[2].text, /Atlas &amp; Test · <code>TRACK-123456<\/code>/);
-  await update('parcel-set', tracking);
-  await update('parcel-set', { ...tracking, warehouseCode: 'New private warehouse' });
-  assert.equal(sent.length, 3);
+  await update('parcel-set', tracking, false);
+  await update('parcel-set', tracking, false);
+  await update('parcel-set', { ...tracking, warehouseCode: 'New private warehouse' }, false);
+  assert.equal(sent.length, 1);
 
   // Reuse a saved, bought order to exercise the last leg without introducing a carrier or real parcel.
   const latest = h.db.sqlite.prepare('SELECT state FROM market_accounts WHERE user_id=?').get(buyerId);
@@ -288,11 +295,21 @@ test('order milestones go to the consenting linked customer and pickup waits for
   const action = { type: 'pickup-ready', id: order.id };
   assert.equal((await ops({ kind: 'action', revision, action }, buyer)).status, 403);
   assert.equal((await act(revision, action)).status, 400);
-  const ready = await update(action.type);
+  const ready = await update(action.type, {}, false);
   assert.ok(ready.orders[0].pickupReadyAt);
   assert.equal(ready.orders[0].status, 4);
-  await update('pickup-ready');
+  await update('pickup-ready', {}, false);
+  const queue = () => h.db.sqlite.prepare('SELECT revision FROM market_telegram_order_notice_queue WHERE account_id=? ORDER BY revision').all(buyerId).map(item => item.revision);
+  assert.deepEqual(queue(), [4, 5, 7]);
+  const { flushTelegramOrderNotices } = await h.route('lib/market/telegram-notices-server.ts');
+  assert.deepEqual(await flushTelegramOrderNotices(), { delivered: 0, retry: 0, failed: 0 });
+  assert.equal(started.length, 2);
+  releasePurchase.resolve();
+  await h.settle();
+  assert.deepEqual(queue(), []);
   assert.equal(sent.length, 4);
+  assert.match(sent[1].text, /<b>Выкуп подтверждён<\/b>/);
+  assert.match(sent[2].text, /Atlas &amp; Test · <code>TRACK-123456<\/code>/);
   assert.match(sent[3].text, /<b>Готов к выдаче<\/b>/);
   assert.match(sent[3].reply_markup.inline_keyboard[0][0].url, /\/account\/parcels\//);
   for (const message of sent) {
