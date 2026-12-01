@@ -11,6 +11,7 @@ import {
   approveCustomsExtra,
   checkoutCart,
   advanceOrder,
+  markPickupReady,
   receiveOrder,
   approveExtra,
   confirmStoreShipping,
@@ -205,6 +206,7 @@ export const actionSchema = z.discriminatedUnion("type", [
     warehouseCode: z.string().max(80),
   }),
   z.object({ type: z.literal("advance"), id, expected: z.number().int() }),
+  z.object({ type: z.literal("pickup-ready"), id }),
   z.object({
     type: z.literal("receive"),
     id,
@@ -284,6 +286,7 @@ export function applyAction(
   if (
     (a.type === "manual-payment-record" || a.type === "manual-extra-record" || a.type === "manual-payment-on-receipt" ||
       a.type === "advance" ||
+      a.type === "pickup-ready" ||
       a.type === "receive" ||
       a.type === "confirm-store-shipping" ||
       a.type === "confirm-customs-duty" ||
@@ -518,6 +521,8 @@ export function applyAction(
       return setParcel(s, a.id, a.carrier, a.trackingNumber, a.warehouseCode);
     case "advance":
       return advanceOrder(s, a.id, a.expected);
+    case "pickup-ready":
+      return markPickupReady(s, a.id);
     case "receive":
       return receiveOrder(s, a.id, a.dimensions, Date.now(), a.without ?? []);
     case "approve-extra":

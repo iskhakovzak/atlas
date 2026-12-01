@@ -61,7 +61,7 @@ export function AdminSystem({data,copy,locale,onChanged}:{data:AdminData;copy:{s
     <p className={intake?.paused?'notice warning':'notice'} role="status"><ShoppingBag size={18} aria-hidden="true"/><strong>{intake?intake.paused?t.paused:t.accepting:status||statusError?t.unavailable:t.loading}</strong></p>
     <p className="micro">{t.scope}</p>
     <div className="admin-system-actions">
-     {intake?<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void changeIntake(intake)}>{busy==='checkout-intake'?t.saving:intake.paused?t.resume:t.pause}</button>:status||statusError?<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void retryStatus()}>{t.retry}</button>:null}
+     {intake?(data.access?.primaryOperator&&<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void changeIntake(intake)}>{busy==='checkout-intake'?t.saving:intake.paused?t.resume:t.pause}</button>):status||statusError?<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void retryStatus()}>{t.retry}</button>:null}
      {!!intake?.updatedAt&&<span className="micro">{t.changed} <time dateTime={new Date(intake.updatedAt).toISOString()}>{dateTime(intake.updatedAt,locale)}</time></span>}
     </div>
    </section>

@@ -35,7 +35,24 @@ function render(table: Record<string, Copy>, item: Coded, locale: Locale): strin
   try { return copy[locale](values(item.params, locale)); } catch (error) { if (error instanceof MissingParam) return undefined; throw error; }
 }
 
+export const pickupReadyCopy = withCyrillic({
+  ru: 'Готов к выдаче',
+  uz: 'Olib ketishga tayyor',
+  en: 'Ready for pickup',
+});
+const pickupReadyDescription = withCyrillic({
+  ru: () => 'Оператор Atlas отметил готовность к выдаче. Условия получения можно уточнить в поддержке.',
+  uz: () => 'Atlas operatori topshirishga tayyorligini qayd etdi. Olish tafsilotlarini yordam xizmatidan so‘rashingiz mumkin.',
+  en: () => 'Atlas marked the parcel as ready for pickup. Support can help with pickup details.',
+});
+
 const historyCopy: Record<string, Copy> = {
+  'pickup-ready': pickupReadyDescription,
+  'cancel-manual-refund': withCyrillic({
+    ru: v => `Заказ отменён до выкупа. Возврат обработает администратор.${v.has('refund') ? ` На внутренний баланс возвращено ${v.sum('refund')}.` : ''}`,
+    uz: v => `Buyurtma xariddan oldin bekor qilindi. Qaytarishni administrator ko‘rib chiqadi.${v.has('refund') ? ` Ichki balansga ${v.sum('refund')} qaytarildi.` : ''}`,
+    en: v => `Order cancelled before purchase. An administrator will handle the refund.${v.has('refund') ? ` ${v.sum('refund')} was returned to the internal balance.` : ''}`,
+  }),
   checkout: /*@__PURE__*/withCyrillic({
     ru: v => `Заказ оформлен в Atlas. Сумма ${v.sum('total')}.${v.has('fromBalance') ? ' Учтено из внутреннего баланса Atlas.' : ''}`,
     uz: v => `Buyurtma Atlasda rasmiylashtirildi. Summa ${v.sum('total')}.${v.has('fromBalance') ? ' Atlas ichki balansidan hisobga olindi.' : ''}`,
@@ -346,6 +363,12 @@ const noticeCopy: Record<string, NoticeCopy> = {
   'extra-charge-paid': { title: /*@__PURE__*/withCyrillic({ ru: 'Доплата отмечена', uz: 'Qo‘shimcha to‘lov belgilandi', en: 'Extra payment recorded' }), message: /*@__PURE__*/withCyrillic({
     ru: v => `${v.sum('amount')}.`, uz: v => `${v.sum('amount')}.`, en: v => `${v.sum('amount')}.`,
   }) },
+  'pickup-ready': { title: pickupReadyCopy, message: pickupReadyDescription },
+  'payment-manual-recorded': { title: withCyrillic({ ru: 'Оплата подтверждена Atlas', uz: 'To‘lovni Atlas tasdiqladi', en: 'Payment confirmed by Atlas' }), message: withCyrillic({
+    ru: v => v.has('batchId') ? `Заявка ${v.text('batchId')} · ${v.sum('amount')}` : 'Оплата отмечена в Atlas.',
+    uz: v => v.has('batchId') ? `Ariza ${v.text('batchId')} · ${v.sum('amount')}` : 'To‘lov Atlasda qayd etildi.',
+    en: v => v.has('batchId') ? `Order ${v.text('batchId')} · ${v.sum('amount')}` : 'Payment recorded in Atlas.',
+  }) },
   'payment-recorded': { title: /*@__PURE__*/withCyrillic({ ru: 'Оплата отмечена', uz: 'To‘lov belgilandi', en: 'Payment recorded' }), message: /*@__PURE__*/withCyrillic({
     ru: () => 'Дальше — выкуп в магазине.',
     uz: () => 'Keyingi — do‘kondan xarid.',
@@ -370,9 +393,9 @@ const noticeCopy: Record<string, NoticeCopy> = {
     uz: v => `Posilka: ${stageName('uz', v)}`,
     en: v => `Parcel: ${stageName('en', v)}`,
   }), message: /*@__PURE__*/withCyrillic({
-    ru: v => v.num('stage') === 5 ? 'Посылка проходит таможенное оформление в Узбекистане. Следующий этап — Ташкент.' : v.num('stage') === 6 ? 'Посылка в Ташкенте. Следующий этап — курьер привезёт её по адресу получателя.' : stageName('ru', v),
-    uz: v => v.num('stage') === 5 ? 'Posilka O‘zbekistonda bojxona rasmiylashtiruvidan o‘tmoqda. Keyingi bosqich — Toshkent.' : v.num('stage') === 6 ? 'Posilka Toshkentda. Keyingi bosqich — kuryer uni qabul qiluvchining manziliga olib boradi.' : stageName('uz', v),
-    en: v => v.num('stage') === 5 ? 'The parcel is going through customs in Uzbekistan. Next stage: Tashkent.' : v.num('stage') === 6 ? 'The parcel is in Tashkent. Next, a courier brings it to the recipient’s address.' : stageName('en', v),
+    ru: v => v.num('stage') === 5 ? 'Посылка проходит таможенное оформление в Узбекистане. Следующий этап — Ташкент.' : v.num('stage') === 6 ? 'Посылка в Ташкенте. Atlas сообщит о следующем шаге.' : stageName('ru', v),
+    uz: v => v.num('stage') === 5 ? 'Posilka O‘zbekistonda bojxona rasmiylashtiruvidan o‘tmoqda. Keyingi bosqich — Toshkent.' : v.num('stage') === 6 ? 'Posilka Toshkentda. Atlas keyingi qadam haqida xabar beradi.' : stageName('uz', v),
+    en: v => v.num('stage') === 5 ? 'The parcel is going through customs in Uzbekistan. Next stage: Tashkent.' : v.num('stage') === 6 ? 'The parcel is in Tashkent. Atlas will share the next step.' : stageName('en', v),
   }) },
   // An action notice of its own (Telegram marks it "Нужно ваше действие"); it names no one.
   'passport-needed': { title: /*@__PURE__*/withCyrillic({ ru: 'Нужен паспорт получателя', uz: 'Qabul qiluvchining pasporti kerak', en: 'Recipient’s passport needed' }), message: /*@__PURE__*/withCyrillic({

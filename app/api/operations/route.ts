@@ -344,6 +344,7 @@ export async function POST(request: Request) {
       return json({adminSettings:next,audit:await auditEvents()});
     }
     if(payload.data.kind==='checkout-intake'){
+      if(!operator(user.email))throw new HttpError(403,'err_15');
       const {paused,expectedUpdatedAt}=payload.data;
       const orderIntake=await saveOrderIntake(database(),paused,expectedUpdatedAt,user);
       if(!orderIntake)throw new HttpError(409,'err_4');
@@ -420,7 +421,7 @@ export async function POST(request: Request) {
       if ((error as { code?: unknown }).code === 'err_86') throw new HttpError(400, 'err_86');
       throw new HttpError(400, (error as Error).message);
     }
-    if(manual&&next===current.state)return json({account:current});
+    if((manual||action.type==='pickup-ready'||action.type==='parcel-set')&&next===current.state)return json({account:current});
     // The receipt agreement updates the account and its history. The other existing staff notices retain their delivery.
     const receiptTerms=action.type==='manual-payment-on-receipt';
     if (receiptTerms) await persist(current.id, next, current.revision, current.state);

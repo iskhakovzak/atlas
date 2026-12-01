@@ -18,7 +18,7 @@ export function orderAttention(order: Order): OrderAttention | null {
 /** The parcel page of an order: any order of a parcel opens the whole parcel (lib/market/parcels.ts). */
 export const parcelPath = (orderId: string) => '/account/parcels/' + encodeURIComponent(orderId);
 /** Notices about where the parcel is: they open the parcel page instead of the list of orders. */
-const parcelNoticeCodes = new Set(['status', 'parcel-stage', 'tracking-added']);
+const parcelNoticeCodes = new Set(['status', 'parcel-stage', 'tracking-added', 'pickup-ready']);
 
 /** Where a notification leads: its order (opened in place by the hash), the declaration it saved or the support section. */
 export function noticeTarget(notice: Pick<Notification, 'orderId' | 'code'> & Partial<Pick<Notification, 'params'>>): { href: string; kind: 'order' | 'parcel' | 'document' | 'support' } | null {

@@ -40,6 +40,7 @@ export const telegramCopy = /*@__PURE__*/withCyrillic({
     support: 'Поддержка',
     orders: 'Мои заказы',
     menu: 'Меню',
+    buyout: 'Выкуп подтверждён',
     stage: (step: number, total: number, name: string) => `Этап ${step} из ${total} · ${name}`,
   },
   uz: {
@@ -68,6 +69,7 @@ export const telegramCopy = /*@__PURE__*/withCyrillic({
     support: 'Yordam',
     orders: 'Buyurtmalarim',
     menu: 'Menyu',
+    buyout: 'Xarid tasdiqlandi',
     stage: (step: number, total: number, name: string) => `${step}/${total}-bosqich · ${name}`,
   },
   en: {
@@ -96,6 +98,7 @@ export const telegramCopy = /*@__PURE__*/withCyrillic({
     support: 'Support',
     orders: 'My orders',
     menu: 'Menu',
+    buyout: 'Purchase confirmed',
     stage: (step: number, total: number, name: string) => `Stage ${step} of ${total} · ${name}`,
   },
 });
@@ -119,7 +122,7 @@ const extraCodes = new Set(reasonCodes.extra), parcelCodes = new Set(['status', 
 
 const clip = (value: string, max: number) => (value.length > max ? value.slice(0, max - 1).trimEnd() + '…' : value);
 /** Telegram counts its 4096 characters after reading the HTML: tags do not count, an entity is one character. */
-export const visibleLength = (html: string) => html.replace(/<\/?[bi]>/g, '').replace(/&(?:amp|lt|gt);/g, '_').length;
+export const visibleLength = (html: string) => html.replace(/<\/?(?:b|i|code)>/g, '').replace(/&(?:amp|lt|gt);/g, '_').length;
 // The passport is asked for in a notice of its own (1 November 2026): it is an action, not news.
 const actionCodes = new Set([...Object.values(reasonCodes).flat(), 'passport-needed']);
 /** A notice that asks the buyer to do something (a passport, a доплата, a decision): it travels as a message of its own. */
@@ -148,16 +151,20 @@ export const plainMessage = (text: string, origin: string, link?: { text: string
 function noticeBlock(notice: Notification, orders: readonly NoticeOrder[], locale: Locale) {
   const t = telegramCopy[locale];
   const { title, message } = renderNotification(notice, locale);
+  const buyout = notice.code === 'status' && notice.params?.status === 1;
+  const tracking = notice.code === 'tracking-added' && typeof notice.params?.tracking === 'string' && typeof notice.params.carrier === 'string'
+    ? `${escapeHtml(clip(notice.params.carrier, 80))} · <code>${escapeHtml(clip(notice.params.tracking, 100))}</code>`
+    : undefined;
   const order = notice.orderId ? orders.find((item) => item.id === notice.orderId) : undefined;
-  const about = notice.orderId ? (order ? `${clip(productTitle(order.product.name, order.product.brand), 60)} · ${notice.orderId}` : notice.orderId) : '';
+  const about = notice.code !== 'payment-manual-recorded' && notice.orderId ? (order ? `${clip(productTitle(order.product.name, order.product.brand), 60)} · ${notice.orderId}` : notice.orderId) : '';
   // A parcel's news says where it is out of the eight stages, as the parcel page does.
   const stage = order && order.status !== undefined && !order.cancelled && notice.code && parcelCodes.has(notice.code) ? parcelStageOf({ status: order.status, transitStage: order.transitStage }) : -1;
   return [
     isActionNotice(notice) ? `<i>${escapeHtml(t.action)}</i>` : '',
-    `<b>${escapeHtml(clip(title, 120))}</b>`,
+    `<b>${escapeHtml(clip(buyout ? t.buyout : title, 120))}</b>`,
     about ? escapeHtml(about) : '',
     stage >= 0 ? escapeHtml(t.stage(stage + 1, parcelStages.length, localizedParcelStages(locale)[stage])) : '',
-    escapeHtml(clip(message, 600)),
+    tracking ?? (buyout ? '' : escapeHtml(clip(message, 600))),
   ].filter(Boolean).join('\n');
 }
 

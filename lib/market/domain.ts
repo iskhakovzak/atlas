@@ -993,6 +993,7 @@ export const orderSchema = z.object({
   status: z.number().int().min(0).max(5),
   /** At status 4 only: the parcel reached customs in Uzbekistan, then Tashkent (parcelStageOf). Set by the operator. */
   transitStage: z.enum(transitStages).optional(),
+  pickupReadyAt: amount.optional(),
   createdAt: amount,
   history: z.array(historySchema),
   settlement: settlementSchema.optional(),
@@ -2517,7 +2518,7 @@ export function confirmDemoBatchPayment(
     recordedByOperator ? "Оператор Atlas записал отметку об оплате заказа." : "Платёжный провайдер не подключён: списания и банковского подтверждения нет.",
     lines[0].id,
     now,
-    { code: recordedByOperator ? "payment-manual-recorded" : "payment-recorded" },
+    recordedByOperator ? { code: "payment-manual-recorded", params: { amount: total, batchId } } : { code: "payment-recorded" },
   ), lines.map((order) => order.id), now);
 }
 
@@ -2740,6 +2741,9 @@ export function setParcel(
 ): State {
   const o = getOrder(state, id);
   if (o.cancelled || o.status < 1) throw Error("Сначала подтвердите выкуп заказа.");
+  const existing = o.parcel;
+  const trackingChanged = existing?.trackingNumber !== trackingNumber.trim() || existing?.carrier !== carrier.trim();
+  if (existing && !trackingChanged && existing.warehouseCode === warehouseCode.trim()) return state;
   const parcel = parcelSchema.parse({
     id: o.parcel?.id ?? "PCL-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
     carrier: carrier.trim(),
@@ -2747,9 +2751,10 @@ export function setParcel(
     warehouseCode: warehouseCode.trim(),
     events: [
       ...(o.parcel?.events ?? []),
-      { at: now, status: "Трек-номер подтверждён", location: warehouseCode.trim() || undefined },
+      ...(trackingChanged ? [{ at: now, status: "Трек-номер подтверждён", location: warehouseCode.trim() || undefined }] : []),
     ],
   });
+  if (!trackingChanged) return replace(state, { ...o, parcel });
   return withNotification(
     replace(state, {
       ...o,
@@ -3210,6 +3215,31 @@ export function advanceOrder(
   if (nextStatus >= 4 && buyerParcelOrders(state, o).some((other) => other.id !== o.id && other.status === nextStatus)) return moved;
   return withNotification(moved, "Статус заказа изменён", statuses[nextStatus], id, now, { code: "status", params: { status: nextStatus } });
 }
+export function canMarkPickupReady(order: Order): boolean {
+  return !order.cancelled && order.status === 4 && order.transitStage === "tashkent" &&
+    order.pickupReadyAt === undefined &&
+    (!order.payment || order.payment.status === "paid" || isPaymentDueOnReceipt(order)) &&
+    !hasUnresolvedOrderRequirements(order);
+}
+
+export function markPickupReady(state: State, id: string, now = Date.now()): State {
+  const order = getOrder(state, id);
+  if (!order.cancelled && order.pickupReadyAt !== undefined) return state;
+  if (!canMarkPickupReady(order)) throw Error("Готовность к выдаче можно отметить после прибытия в Ташкент и закрытия согласований.");
+  const parcel = transitParcelOrders(state, order).filter((line) => line.pickupReadyAt === undefined);
+  if (!parcel.every(canMarkPickupReady)) throw Error("Сначала закройте согласования по всем позициям посылки.");
+  const ids = new Set(parcel.map((line) => line.id));
+  const text = "Оператор отметил готовность к выдаче.";
+  const code = "pickup-ready";
+  const next = {
+    ...state,
+    orders: state.orders.map((line) => ids.has(line.id)
+      ? { ...line, pickupReadyAt: now, history: [...line.history, { at: now, text, code }] }
+      : line),
+  };
+  return withNotification(next, "Готово к выдаче", text, id, now, { code });
+}
+
 const transitEvents: Record<TransitStage, { stage: number; event: string; location: (o: Order) => string | undefined }> = {
   customs: { stage: 5, event: "Таможенное оформление в Узбекистане", location: () => undefined },
   tashkent: { stage: 6, event: "Посылка прибыла в Ташкент", location: (o) => o.delivery?.city || "Ташкент" },
@@ -3446,26 +3476,43 @@ export function approveExtra(
     ],
   });
 }
+/** Split cancellation between existing internal funds and payment the operator settles separately. */
+export function cancellationAmounts(state: Pick<State, "entries">, order: Order) {
+  const total = cancelRefundAmount(state, order);
+  const manual = order.manualCheckout && order.payment?.status === "paid" ? Math.min(total, order.payment.amount) : 0;
+  return { internal: total - manual, manual };
+}
+
 /**
  * Cancels an order before purchase. Only the funds actually recorded for it go back to the internal balance
- * (cancelRefundAmount): nothing for an unpaid order, the balance used for a partly paid one. A pending payment
- * stays pending on the cancelled order; only a recorded payment is marked refunded.
+ * (cancellationAmounts). An operator-recorded payment is routed to manual refund review.
  */
 export function cancelOrder(state: State, id: string, now = Date.now()): State {
   const o = getOrder(state, id);
   if (o.cancelled) return state;
   if (o.status !== 0)
     throw Error("Заказ уже выкуплен. Автоматическая отмена недоступна.");
-  const refund = cancelRefundAmount(state, o);
+  const { internal: refund, manual } = cancellationAmounts(state, o);
+  const refundEvent: OrderIssueCase["history"][number] = {
+    id: "cancel-refund:" + id, at: now, category: "payment", status: "refund-review",
+    ...(manual <= 100_000_000 ? { proposedRefund: manual } : {}),
+  };
   const next = replace(state, {
     ...o,
     cancelled: true,
-    payment: o.payment?.status === "paid"
+    payment: o.payment?.status === "paid" && !manual
       ? { ...o.payment, status: "refunded", updatedAt: now }
       : o.payment,
+    ...(manual ? { issueCase: {
+      category: refundEvent.category, status: refundEvent.status, updatedAt: now,
+      proposedRefund: refundEvent.proposedRefund,
+      history: [...(o.issueCase?.history ?? []), refundEvent].slice(-40),
+    } } : {}),
     history: [
       ...o.history,
-      refund
+      manual
+        ? { at: now, text: "Заказ отменён до выкупа. Возврат обработает администратор.", code: "cancel-manual-refund", params: { refund } }
+        : refund
         ? { at: now, text: "Заказ отменён до выкупа. Сумма учтена на внутреннем балансе Atlas; банковский перевод не выполнялся.", code: "cancel-refund", params: { refund } }
         : { at: now, text: "Заказ отменён до оплаты. Списаний не было.", code: "cancel-unpaid" },
     ],
