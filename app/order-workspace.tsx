@@ -1374,17 +1374,72 @@ type OperatorDecision =
   | { kind:"accept"; orderId:string; requestId:string; batchId:string }
   | { kind:"record"|"receipt"|"prepay"; orderId:string; batchId:string; amount:number; lines:number; onReceipt:boolean };
 
+const testOrderCopy = /*@__PURE__*/withCyrillic({
+  ru: {
+    remove: "Удалить тестовый заказ",
+    title: "Удалить тестовый заказ?",
+    description: (count: number) => `Все позиции заявки (${count}) исчезнут из списка заказов. Подтвердите, что это ваш тестовый заказ без реальной оплаты или выкупа.`,
+    archive: "Удалённые тестовые",
+    hint: "Отсюда можно вернуть все позиции заявки в очередь.",
+    empty: "Удалённых тестовых заказов пока нет.",
+    restore: "Восстановить",
+    removed: "Тестовый заказ удалён из очереди.",
+    restored: "Тестовый заказ возвращён в очередь.",
+    refresh: "Список тестовых заказов обновлён. Проверьте данные и повторите действие.",
+    error: "Не удалось подтвердить изменение. Проверьте список тестовых заказов перед повтором.",
+  },
+  uz: {
+    remove: "Sinov buyurtmasini o‘chirish",
+    title: "Sinov buyurtmasini o‘chirasizmi?",
+    description: (count: number) => `Bu arizadagi ${count} ta pozitsiya buyurtmalar ro‘yxatidan olib tashlanadi. Bu haqiqiy to‘lov yoki xaridsiz o‘zingizning sinov buyurtmangiz ekanini tasdiqlang.`,
+    archive: "O‘chirilgan sinov buyurtmalari",
+    hint: "Bu yerdan arizadagi barcha pozitsiyalarni navbatga qaytarish mumkin.",
+    empty: "Hozircha o‘chirilgan sinov buyurtmalari yo‘q.",
+    restore: "Tiklash",
+    removed: "Sinov buyurtmasi navbatdan olib tashlandi.",
+    restored: "Sinov buyurtmasi navbatga qaytarildi.",
+    refresh: "Sinov buyurtmalari ro‘yxati yangilandi. Ma’lumotlarni tekshirib, amalni takrorlang.",
+    error: "O‘zgarishni tasdiqlab bo‘lmadi. Qayta urinishdan oldin sinov buyurtmalari ro‘yxatini tekshiring.",
+  },
+  en: {
+    remove: "Delete test order",
+    title: "Delete this test order?",
+    description: (count: number) => `This request’s ${count} ${count === 1 ? "line" : "lines"} will be removed from the order list. Confirm this is your own test order with no real payment or purchase.`,
+    archive: "Deleted test orders",
+    hint: "You can restore all lines in a request to the queue from here.",
+    empty: "No deleted test orders yet.",
+    restore: "Restore",
+    removed: "Test order removed from the queue.",
+    restored: "Test order restored to the queue.",
+    refresh: "The test order list was refreshed. Check the details and try again.",
+    error: "Could not confirm the change. Check the test order list before trying again.",
+  },
+});
+
+type TestOrderArchive = {
+  revision: number;
+  eligible: Record<string, number>;
+  archived: { id: string; archivedAt: number; orders: { id: string; name: string }[] }[];
+};
+type TestOrderChange = { kind: "archive"; orderId: string; revision: number; confirm: true }
+  | { kind: "restore"; id: string; revision: number };
+
+function linkedOrderId() {
+  try { return decodeURIComponent(window.location.hash.slice(1)); } catch { return ""; }
+}
+
 export function OrdersView({ operations }: { operations: boolean }) {
   const { state, pricing, ready, status, error, act, user, refresh } = useMarket();
-  // Following an order link selects its tab; an explicit filter change leaves that linked selection.
-  function clearOrderLink() {
-    if (window.location.hash) {
-      revealRequested.current.clear();
-      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-    }
-  }
   const canReadOperations = hasPermission(user, "operations.read");
+  const archiveOwner = operations && canReadOperations && user?.operator ? user.email : null;
   const [expanded,setExpanded]=useState<string[]>([]);
+  const [archiveSnapshot, setArchiveSnapshot] = useState<{ owner: string; data: TestOrderArchive } | null>(null);
+  const [testOrderToRemove, setTestOrderToRemove] = useState<{ id: string; count: number; revision: number } | null>(null);
+  const archive = archiveSnapshot?.owner === archiveOwner ? archiveSnapshot?.data : undefined;
+  const archivedOrderIds = useMemo(() => new Set(archive?.archived.flatMap(entry => entry.orders.map(order => order.id))), [archive]);
+  const archiveRead = useRef(0);
+  const archiveTrigger = useRef<HTMLButtonElement | null>(null);
+  const archiveSummary = useRef<HTMLElement | null>(null);
   // Phone: an order the operator opens brings its next move (the action bar) into view once the body renders; the bar's
   // scroll-margin (operator-mobile.css) keeps it clear of the header and the bottom navigation. "nearest" leaves a bar
   // that is already in view alone; the page's own scroll-behavior makes it instant under reduced motion. Two frames later:
@@ -1426,10 +1481,39 @@ export function OrdersView({ operations }: { operations: boolean }) {
     [opsTotal, setOpsTotal] = useState(0),
     [opsQuery, setOpsQuery] = useState(""),
     [opsStage, setOpsStage] = useState(""),
-    [opsLoadedFilter, setOpsLoadedFilter] = useState("");
+    [opsLoadedFilter, setOpsLoadedFilter] = useState(""),
+    [opsRefreshVersion, setOpsRefreshVersion] = useState(0);
   const queueRequest = useRef(0);
   const orderWrite = useRef(false);
   const revealRequested = useRef(new Set<string>());
+  // Following an order link selects its tab; an explicit filter change leaves that linked selection.
+  const clearOrderLink = useCallback(() => {
+    if (window.location.hash) {
+      revealRequested.current.clear();
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }, []);
+  const refreshTestOrders = useCallback(async (signal?: AbortSignal) => {
+    if (!archiveOwner) return false;
+    const request = ++archiveRead.current;
+    try {
+      const response = await fetch("/api/operations/test-orders", { cache: "no-store", signal });
+      if (signal?.aborted || request !== archiveRead.current) return false;
+      if (response.status === 401 || response.status === 403) setArchiveSnapshot(null);
+      if (!response.ok) return false;
+      const data = await response.json() as TestOrderArchive;
+      if (signal?.aborted || request !== archiveRead.current) return false;
+      setArchiveSnapshot({ owner: archiveOwner, data });
+      return true;
+    } catch { return false; }
+  }, [archiveOwner]);
+  useEffect(() => {
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void refreshTestOrders(controller.signal);
+    });
+    return () => controller.abort();
+  }, [refreshTestOrders]);
   // Search runs on the server too; wait for a pause in typing.
   useEffect(() => {
     if (!operations) return;
@@ -1439,8 +1523,16 @@ export function OrdersView({ operations }: { operations: boolean }) {
   useEffect(() => {
     if (!ready) return;
     const reveal = () => {
-      let id: string;
-      try { id = decodeURIComponent(window.location.hash.slice(1)); } catch { return; }
+      const id = linkedOrderId();
+      if (archivedOrderIds.has(id)) {
+        clearOrderLink();
+        queueMicrotask(() => {
+          setQuery(current => current === id ? "" : current);
+          setOpsQuery(current => current === id ? "" : current);
+          setExpanded(current => current.filter(orderId => orderId !== id));
+        });
+        return;
+      }
       const row = document.getElementById(id);
       // data-linked: the opened order glows once (app/motion.css); :target does not match rows rendered after the load.
       // A line with nothing of its own to decide, in a checkout that waits for its payment (a link from the account or the
@@ -1457,7 +1549,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
     };
     reveal(); window.addEventListener('hashchange', reveal);
     return () => window.removeEventListener('hashchange', reveal);
-  }, [ready, tab, query, opsReady, state.orders, operations, opsAccounts]);
+  }, [ready, tab, query, opsReady, state.orders, operations, opsAccounts, archivedOrderIds, clearOrderLink]);
   const queueTab = tab==="all" || (operatorQueueTabs as readonly string[]).includes(tab) ? tab : "active";
   const opsFilterKey = JSON.stringify([queueTab, opsQuery, opsStage]);
   const opsFilterCurrent = opsLoadedFilter === opsFilterKey && query.trim() === opsQuery;
@@ -1518,7 +1610,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   }, []);
   useEffect(() => {
     queueMicrotask(() => void refreshOperations());
-  }, [refreshOperations]);
+  }, [refreshOperations, opsRefreshVersion]);
   const indexedOrders = useMemo(() => {
     const byId = new Map<string, { order: Order; account: OperationsAccount }>();
     for (const account of opsAccounts) {
@@ -1530,7 +1622,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const orderAccount = useMemo(() => new Map(Array.from(indexedOrders, ([id, { account }]) => [id, account])), [indexedOrders]);
   // Operators see the loaded page in server order; siblings of a store parcel are loaded but not listed.
   const listed = operations
-    ? opsPage.flatMap((id) => indexedOrders.get(id)?.order ?? [])
+    ? opsPage.flatMap((id) => !archivedOrderIds.has(id) ? indexedOrders.get(id)?.order ?? [] : [])
     : orders;
   const queueEmpty = operations
     ? !opsCounts || opsCounts.active + opsCounts.attention + opsCounts.done + opsCounts.refunds === 0
@@ -1542,6 +1634,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const money = (amount: number) => formatSum(amount, locale);
   const desk=pickLocale(orderDeskCopy,locale);
   const ops=operationsCopy[locale];
+  const testCopy = testOrderCopy[locale];
   const ow = {...customerOrderCopy[locale],...customerOrderDisclosureCopy[locale],emptyDescription:customerOrderEmptyCopy[locale]};
   const displayStatuses = localizedParcelStages(locale);
   const wc=pickLocale({ru:{customerOver:"ВАШИ ПОКУПКИ В ПУТИ",customerTitle:"От магазина до вашей двери.",customerIntro:"Статусы, расчёты и история каждого заказа.",operatorOver:"РАБОЧЕЕ МЕСТО ОПЕРАТОРА",operatorTitle:"Всё готово к следующему шагу.",operatorIntro:"Выкупайте, принимайте на склад и согласовывайте исключения.",customerView:"Вид покупателя",operatorView:"Открыть обработку",active:"В работе",attention:"Нужно решение",done:"Завершённые",searchCustomer:"Номер или товар",searchOperator:"Номер, товар или покупатель"},uz:{customerOver:"BUYURTMALARINGIZ YO‘LDA",customerTitle:"Do‘kondan eshigingizgacha.",customerIntro:"Har bir buyurtmaning holati, hisobi va tarixi.",operatorOver:"OPERATOR ISH JOYI",operatorTitle:"Keyingi qadam uchun hammasi tayyor.",operatorIntro:"Xaridni, ombor qabulini va istisnolarni boshqaring.",customerView:"Mijoz ko‘rinishi",operatorView:"Qayta ishlashni ochish",active:"Jarayonda",attention:"Qaror kerak",done:"Yakunlangan",searchCustomer:"Raqam yoki tovar",searchOperator:"Raqam, tovar yoki mijoz"},en:{customerOver:"YOUR PURCHASES IN TRANSIT",customerTitle:"From the store to your door.",customerIntro:"Status, calculation and history for every order.",operatorOver:"OPERATOR WORKSPACE",operatorTitle:"Everything is ready for the next step.",operatorIntro:"Manage purchase, warehouse intake and exceptions.",customerView:"Customer view",operatorView:"Open processing",active:"In progress",attention:"Decision needed",done:"Completed",searchCustomer:"Order number or item",searchOperator:"Order number, item or customer"}}, state.communication.language);
@@ -1643,6 +1736,42 @@ export function OrdersView({ operations }: { operations: boolean }) {
       );
   } catch {}
   const calcDiff = calc ? receivingPaid - calc.shipping : 0;
+  async function changeTestOrders(change: TestOrderChange) {
+    if (!archiveOwner || !archive || orderWrite.current || busy) return;
+    orderWrite.current = true;
+    setBusy(true);
+    let conflict = false;
+    try {
+      const response = await fetch("/api/operations/test-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(change),
+      });
+      conflict = response.status === 409;
+      if (!response.ok) throw Error();
+      const data = await response.json() as TestOrderArchive;
+      archiveRead.current++;
+      setArchiveSnapshot({ owner: archiveOwner, data });
+      if (change.kind === "archive") {
+        const ids = new Set(data.archived.flatMap(entry => entry.orders.map(order => order.id)));
+        setExpanded(current => current.filter(id => !ids.has(id)));
+        toast.success(testCopy.removed);
+      } else {
+        archiveSummary.current?.focus();
+        toast.success(testCopy.restored);
+      }
+      void refresh();
+    } catch {
+      const refreshed = await refreshTestOrders();
+      toast.error(conflict && refreshed ? testCopy.refresh : testCopy.error);
+    } finally {
+      queueRequest.current++;
+      setOpsRefreshVersion(version => version + 1);
+      setTestOrderToRemove(null);
+      setBusy(false);
+      orderWrite.current = false;
+    }
+  }
   async function runOrderAction(action: Action) {
     if (!operations) return act(action);
     const orderId = "id" in action ? action.id ?? "" : "";
@@ -1683,6 +1812,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
         if (!data.account) await refreshOperations();
         return false;
       }
+      if (archive?.eligible[orderId]) void refreshTestOrders();
       return true;
     } catch {
       toast.error(locale === "ru" ? "Нет связи с сервером. Обновите очередь перед повтором." : isUzbek(locale) ? uzText(locale, "Server bilan aloqa yo‘q. Qayta urinishdan oldin navbatni yangilang.") : "The server is unreachable. Refresh the queue before retrying.");
@@ -1916,7 +2046,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
             {displayStatuses.map((name,stage)=>tab==="active"&&stage===deliveredStage?null:<option key={stage} value={String(stage)}>{name}</option>)}
           </select></label>}
           <button type="button" className="btn secondary order-refresh" disabled={opsRefreshing || query.trim()!==opsQuery}
-            onClick={()=>void refreshOperations()}><RefreshCw size={16} className={opsRefreshing?"spin":""} aria-hidden="true"/><span className="order-refresh-label">{locale==='ru'?(opsRefreshing?'Обновляем…':'Обновить очередь'):isUzbek(locale)?uzText(locale, (opsRefreshing?'Yangilanmoqda…':'Navbatni yangilash')):(opsRefreshing?'Refreshing…':'Refresh queue')}</span></button>
+            onClick={() => { void refreshOperations(); void refreshTestOrders(); }}><RefreshCw size={16} className={opsRefreshing?"spin":""} aria-hidden="true"/><span className="order-refresh-label">{locale==='ru'?(opsRefreshing?'Обновляем…':'Обновить очередь'):isUzbek(locale)?uzText(locale, (opsRefreshing?'Yangilanmoqda…':'Navbatni yangilash')):(opsRefreshing?'Refreshing…':'Refresh queue')}</span></button>
           <small id="ops-search-help">{ops.searchHint} {hasPermission(user,"support.reply")&&ops.searchTelegram}</small>
           </div>}
         </div>
@@ -1925,6 +2055,22 @@ export function OrdersView({ operations }: { operations: boolean }) {
         <small role="status">{opsFilterCurrent && !opsRefreshing ? desk.result(Math.min(filtered.length,opsTotal),opsTotal) : ops.loading}</small>
         {viewError&&!opsRefreshing&&<p role="alert">{desk.unavailable}</p>}
       </div>}
+      {operations && archive && <details className="ops-test-orders">
+        <summary ref={archiveSummary}>{testCopy.archive} <span>{archive.archived.length}</span><ChevronDown size={14} aria-hidden="true" /></summary>
+        {archive.archived.length ? <>
+          <p className="micro">{testCopy.hint}</p>
+          <ul className="ops-test-order-list">
+            {archive.archived.map(entry => <li key={entry.id}>
+              <div>
+                <time dateTime={isoTime(entry.archivedAt)}>{formatDateTime(entry.archivedAt, locale)}</time>
+                <ul>{entry.orders.map(order => <li key={order.id}><b>{order.id}</b> {order.name}</li>)}</ul>
+              </div>
+              <button type="button" className="btn secondary" disabled={busy}
+                onClick={() => void changeTestOrders({ kind: "restore", id: entry.id, revision: archive.revision })}>{testCopy.restore}</button>
+            </li>)}
+          </ul>
+        </> : <p className="micro">{testCopy.empty}</p>}
+      </details>}
       {operations && tab === "refunds" && <p className="notice">{refundQueueCopy}</p>}
       {!viewReady ? (
         !operations && status === "guest" ? (
@@ -2443,6 +2589,10 @@ export function OrdersView({ operations }: { operations: boolean }) {
             </div>
               </TabsContent>
             </Tabs>
+            {archive && archive.eligible[o.id] > 0 && <button type="button" className="text-button ops-test-order-remove" disabled={busy} onClick={event => {
+              archiveTrigger.current = event.currentTarget;
+              setTestOrderToRemove({ id: o.id, count: archive.eligible[o.id], revision: archive.revision });
+            }}>{testCopy.remove}</button>}
             </div>}
           </details>
           );
@@ -2454,6 +2604,25 @@ export function OrdersView({ operations }: { operations: boolean }) {
       {operations && canSetTracking && trackingOrder && (
         <OperatorTrackingEditor key={trackingOrder.id} order={trackingOrder} locale={locale} run={runOrderAction} onClose={() => setTrackingOrderId(null)} />
       )}
+      {operations && <AlertDialog open={Boolean(archive && testOrderToRemove)} onOpenChange={open => { if (!open && !busy) setTestOrderToRemove(null); }}>
+        <AlertDialogContent onCloseAutoFocus={event => {
+          event.preventDefault();
+          const trigger = archiveTrigger.current;
+          if (trigger?.isConnected) trigger.focus();
+          else archiveSummary.current?.focus();
+          archiveTrigger.current = null;
+        }}>
+          <AlertDialogTitle>{testCopy.title}</AlertDialogTitle>
+          <AlertDialogDescription>{testOrderToRemove && testCopy.description(testOrderToRemove.count)}</AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>{ops.back}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} variant="destructive" onClick={event => {
+              event.preventDefault();
+              if (testOrderToRemove) void changeTestOrders({ kind: "archive", orderId: testOrderToRemove.id, revision: testOrderToRemove.revision, confirm: true });
+            }}>{busy ? ow.saving : testCopy.remove}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
       {operations && <AlertDialog open={Boolean(operatorDecision)} onOpenChange={open=>{if(!open&&!busy)setOperatorDecision(null)}}>
         <AlertDialogContent>
           <AlertDialogTitle>{decisionCopy.title}</AlertDialogTitle>
