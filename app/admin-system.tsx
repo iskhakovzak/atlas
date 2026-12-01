@@ -2,10 +2,13 @@
 // Admin → Система: the status board (D1, the CBU rate, the projection, the tariff version, the last backup), the action
 // buttons (refresh the rate, sync the projection, download the backup), the attention thresholds, warnings and errors.
 import {useEffect,useState} from "react";
-import {Database,History,Package,RefreshCw,ShieldCheck,TriangleAlert,WalletCards} from "lucide-react";
+import {Database,History,Package,RefreshCw,ShieldCheck,ShoppingBag,TriangleAlert,WalletCards} from "lucide-react";
 import { toast } from "@/lib/market/toast";
 import type {Pricing} from "@/lib/market/domain";
 import {defaultAdminSettings,type AdminSettings} from "@/lib/market/admin-dashboard";
+import type {Locale} from "@/lib/market/i18n";
+import type {OrderIntake} from "@/lib/market/order-intake";
+import {pickLocale} from "@/lib/market/uz-cyrl";
 import {PerformanceSummary} from "./performance-summary";
 import {AiUsageCard} from "./admin-telegram-settings";
 import {ago,dateTime,getOperations,postOperations,type AdminData,type AuditEvent,type SystemStatus} from "./admin-shared";
@@ -16,23 +19,52 @@ const thresholdFields:Array<{key:keyof Thresholds;label:string;unit:string;max:n
  {key:'topupDays',label:'Доплата без ответа дольше',unit:'дн.',max:365},{key:'ticketDays',label:'Обращение открыто дольше',unit:'дн.',max:365},{key:'fxStaleHours',label:'Курс старше',unit:'ч',max:720},
 ];
 
-export function AdminSystem({data,copy,onChanged}:{data:AdminData;copy:{system:string;sync:string;backup:string;errors:string;clear:string};onChanged:(next:{health?:AdminData['health'];audit?:AuditEvent[];pricing?:Pricing;adminSettings?:AdminSettings})=>void}){
+const intakeCopy={
+ ru:{title:'Приём новых заказов',accepting:'Новые заказы принимаются',paused:'Приём новых заказов приостановлен',scope:'Пауза применяется к оформлению новых заказов.',pause:'Приостановить приём',resume:'Возобновить приём',confirmPause:'Приостановить приём новых заказов? Покупатели увидят сообщение о паузе на странице оформления.',confirmResume:'Возобновить приём новых заказов?',saving:'Сохраняем…',loading:'Проверяем приём заказов…',unavailable:'Не удалось проверить приём заказов.',retry:'Повторить',changed:'Изменено'},
+ uz:{title:'Yangi buyurtmalar qabuli',accepting:'Yangi buyurtmalar qabul qilinyapti',paused:'Yangi buyurtmalar qabuli to‘xtatilgan',scope:'Pauza yangi buyurtmalarni rasmiylashtirishga taalluqli.',pause:'Qabulni to‘xtatish',resume:'Qabulni davom ettirish',confirmPause:'Yangi buyurtmalar qabulini to‘xtatasizmi? Xaridorlar rasmiylashtirish sahifasida bu haqda xabar ko‘rishadi.',confirmResume:'Yangi buyurtmalar qabulini davom ettirasizmi?',saving:'Saqlayapmiz…',loading:'Buyurtmalar qabulini tekshiryapmiz…',unavailable:'Buyurtmalar qabulini tekshirib bo‘lmadi.',retry:'Qayta urinish',changed:'O‘zgartirilgan'},
+ en:{title:'Accepting new orders',accepting:'New orders are open',paused:'New orders are paused',scope:'The pause applies when customers place new orders.',pause:'Pause new orders',resume:'Resume new orders',confirmPause:'Pause new orders? Customers will see a notice at checkout.',confirmResume:'Resume accepting new orders?',saving:'Saving…',loading:'Checking order status…',unavailable:'Could not check whether orders are open.',retry:'Try again',changed:'Changed'},
+};
+
+export function AdminSystem({data,copy,locale,onChanged}:{data:AdminData;copy:{system:string;sync:string;backup:string;errors:string;clear:string};locale:Locale;onChanged:(next:{health?:AdminData['health'];audit?:AuditEvent[];pricing?:Pricing;adminSettings?:AdminSettings})=>void}){
  const [status,setStatus]=useState<SystemStatus|null>(null),[statusError,setStatusError]=useState(''),[busy,setBusy]=useState(''),[thresholds,setThresholds]=useState<Thresholds>(data.adminSettings?.attention??defaultAdminSettings.attention);
- const loadStatus=()=>{getOperations<{system:SystemStatus}>('system=1').then(next=>{setStatus(next.system);setStatusError('')}).catch(error=>setStatusError((error as Error).message))};
- useEffect(()=>{loadStatus()},[]);
+ const loadStatus=()=>getOperations<{system:SystemStatus}>('system=1').then(next=>{setStatus(next.system);setStatusError('')}).catch(error=>setStatusError((error as Error).message));
+ useEffect(()=>{void loadStatus()},[]);
  // Saved thresholds arriving from the server replace the draft; tracked during render, not in an effect.
  const [seenSettings,setSeenSettings]=useState(data.adminSettings);
  if(data.adminSettings!==seenSettings){setSeenSettings(data.adminSettings);setThresholds(data.adminSettings?.attention??defaultAdminSettings.attention)}
- async function run(kind:'projection-rebuild'|'fx-refresh',success:string){setBusy(kind);try{const next=await postOperations<{health?:AdminData['health'];audit?:AuditEvent[];pricing?:Pricing}>({kind});onChanged(next);toast.success(success);loadStatus()}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
+ async function run(kind:'projection-rebuild'|'fx-refresh',success:string){setBusy(kind);try{const next=await postOperations<{health?:AdminData['health'];audit?:AuditEvent[];pricing?:Pricing}>({kind});onChanged(next);toast.success(success);await loadStatus()}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
  // Old passport scans (before 13.10.2026) are removed from storage in batches; confirmed typed details stay.
  async function purgeScans(){if(!window.confirm('Удалить все старые сканы и фото паспортов из хранилища? Подтверждённые данные паспорта (текстом) останутся. Отменить нельзя.'))return;setBusy('scans');try{let total=0;for(let round=0;round<20;round++){const next=await postOperations<{health?:AdminData['health'];audit?:AuditEvent[];scans:{removed:number;remaining:number}}>({kind:'passport-scans-purge'});onChanged(next);total+=next.scans.removed;if(!next.scans.remaining||!next.scans.removed)break}toast.success(total?`Удалено сканов паспортов: ${total}.`:'Старых сканов паспортов нет.')}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
  async function saveThresholds(){setBusy('settings');try{const next=await postOperations<{adminSettings:AdminSettings;audit:AuditEvent[]}>({kind:'admin-settings',value:{attention:thresholds}});onChanged(next);toast.success('Пороги сохранены. Список «Требуют внимания» пересчитается при следующей загрузке.')}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
+ const intake=status?.orderIntake,t=pickLocale(intakeCopy,locale);
+ async function changeIntake(current:OrderIntake){
+  const paused=!current.paused;
+  if(!window.confirm(paused?t.confirmPause:t.confirmResume))return;
+  setBusy('checkout-intake');
+  try{
+   const next=await postOperations<{orderIntake:OrderIntake;audit:AuditEvent[]}>({kind:'checkout-intake',paused,expectedUpdatedAt:current.updatedAt});
+   setStatus(previous=>previous?{...previous,orderIntake:next.orderIntake}:previous);
+   onChanged(next);
+   toast.success(next.orderIntake.paused?t.paused:t.accepting);
+  }catch(error){toast.error((error as Error).message);await loadStatus()}
+  finally{setBusy('')}
+ }
+ async function retryStatus(){setBusy('intake-status');try{await loadStatus()}finally{setBusy('')}}
  const dirty=JSON.stringify(thresholds)!==JSON.stringify(data.adminSettings?.attention??defaultAdminSettings.attention);
  return <>
   <section className="surface admin-section admin-system">
    <div className="admin-section-head"><div><h2>{copy.system}</h2><p>Заказы хранятся документом аккаунта и одновременно раскладываются по операционным таблицам.</p></div>
-    <div className="admin-system-actions"><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void run('fx-refresh','Курс обновлён и записан в журнал.')}><RefreshCw size={16}/>{busy==='fx-refresh'?'Запрашиваем курс…':'Обновить курс сейчас'}</button><button type="button" className="btn primary" disabled={!!busy} onClick={()=>void run('projection-rebuild','Операционная база синхронизирована.')}>{busy==='projection-rebuild'?'…':copy.sync}</button><a className="btn secondary" href="/api/backup">{copy.backup}</a><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void purgeScans()}>{busy==='scans'?'Удаляем сканы…':'Удалить старые сканы паспортов'}</button></div></div>
+    <div className="admin-system-actions"><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void run('fx-refresh','Курс обновлён и записан в журнал.')}><RefreshCw size={16}/>{busy==='fx-refresh'?'Запрашиваем курс…':'Обновить курс сейчас'}</button><button type="button" className="btn primary" disabled={!!busy} onClick={()=>void run('projection-rebuild','Операционная база синхронизирована.')}>{busy==='projection-rebuild'?'…':copy.sync}</button><a className="btn secondary" href="/api/backup?scope=orders" download>{pickLocale({ru:"Заказы в CSV",uz:"Buyurtmalar CSV faylida",en:"Orders CSV"},locale)}</a><a className="btn secondary" href="/api/backup">{copy.backup}</a><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void purgeScans()}>{busy==='scans'?'Удаляем сканы…':'Удалить старые сканы паспортов'}</button></div></div>
    {statusError&&<p className="notice error" role="alert">{statusError}</p>}
+   <section aria-labelledby="admin-intake-heading">
+    <h3 className="admin-subhead" id="admin-intake-heading">{t.title}</h3>
+    <p className={intake?.paused?'notice warning':'notice'} role="status"><ShoppingBag size={18} aria-hidden="true"/><strong>{intake?intake.paused?t.paused:t.accepting:status||statusError?t.unavailable:t.loading}</strong></p>
+    <p className="micro">{t.scope}</p>
+    <div className="admin-system-actions">
+     {intake?<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void changeIntake(intake)}>{busy==='checkout-intake'?t.saving:intake.paused?t.resume:t.pause}</button>:status||statusError?<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void retryStatus()}>{t.retry}</button>:null}
+     {!!intake?.updatedAt&&<span className="micro">{t.changed} <time dateTime={new Date(intake.updatedAt).toISOString()}>{dateTime(intake.updatedAt,locale)}</time></span>}
+    </div>
+   </section>
    <section className="admin-metrics admin-status-grid">
     <article className={status&&!status.db.ok?'bad':''}><Database/><span>База D1</span><strong>{status?status.db.ok?'в порядке':'нет ответа':'…'}</strong><small>{status?`ответ ${status.db.latencyMs} мс · проверено ${ago(status.checkedAt)}`:'проверяем'}</small></article>
     <article><WalletCards/><span>Курс USD</span><strong>{status?`${new Intl.NumberFormat('ru-RU').format(Math.round(status.fx.rate))} сум`:'…'}</strong><small>{status?status.fx.source==='cbu'?`Банк${status.fx.cbuDate?` на ${status.fx.cbuDate}`:''}${status.fx.updatedAt?` · обновлён ${ago(status.fx.updatedAt)}`:' · ещё не читался'}`:'установлен вручную':''}</small></article>
@@ -51,7 +83,7 @@ export function AdminSystem({data,copy,onChanged}:{data:AdminData;copy:{system:s
    <h3 className="admin-subhead">{copy.errors}</h3>
    {data.errors.length?<div className="admin-scroll"><table className="admin-grid admin-errors"><thead><tr><th>Область</th><th>Сообщение</th><th className="num">Повторов</th><th className="num">Последний раз</th></tr></thead><tbody>{data.errors.slice(0,10).map(error=><tr key={error.id}><td><b>{error.area}</b>{error.route&&<small>{error.route}</small>}</td><td className="admin-cell-text">{error.message}</td><td className="num">{error.count&&error.count>1?`×${error.count}`:'1'}</td><td className="num"><time dateTime={new Date(error.lastSeen??error.createdAt).toISOString()}>{dateTime(error.lastSeen??error.createdAt)}</time></td></tr>)}</tbody></table></div>:<p className="micro">{copy.clear}</p>}
    {status?.api&&<ApiTimingTable summary={status.api}/>}
-   <div className="notice"><ShieldCheck/><span>Экспорт доступен только администратору, содержит контрольную сумму и фиксируется в журнале. Паспортные файлы не включаются. Режима обслуживания нет: механизм не реализован.</span></div>
+   <div className="notice"><ShieldCheck/><span>Экспорт доступен только администратору, содержит контрольную сумму и фиксируется в журнале. Паспортные файлы не включаются.</span></div>
   </section>
   <PerformanceSummary field={data.vitals??null}/>
  </>;

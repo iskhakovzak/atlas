@@ -9,6 +9,7 @@ import {apiTimingSummary,type ApiTimingSummary} from './api-timing';
 import {statuses,type Pricing} from './domain';
 import type {OrderFinance} from './finance';
 import {buildInvestorSnapshot,hostOf,isExpenseKind,type InvestorSnapshot} from './investor-metrics';
+import {readOrderIntake,type OrderIntake} from './order-intake';
 
 // ---------- Thresholds ----------
 export async function adminSettings():Promise<AdminSettings>{
@@ -141,6 +142,7 @@ export type SystemStatus={
  pricing:{version:string;revision?:number;updatedAt:number};
  projection:{lastSyncAt:number|null;customers:number;orders:number};
  backup:{lastAt:number|null;records:number|null;checksum?:string};
+ orderIntake:OrderIntake|null;
  customerNotesTable:boolean;
  checkedAt:number;
  /** /api/* handler timings of this server process (lib/market/api-timing.ts); absent from an older server. */
@@ -152,12 +154,13 @@ export async function systemStatus():Promise<SystemStatus>{
  try{await db.prepare('SELECT 1').first()}catch{dbOk=false}
  const latencyMs=Date.now()-started;
  const {pricing}=await pricingAndPolicy();
- const [sync,customers,orders,backup,notes]=await Promise.all([
+ const [sync,customers,orders,backup,notes,orderIntake]=await Promise.all([
   db.prepare('SELECT MAX(updated_at) at FROM market_customers').first<{at:number|null}>().catch(()=>null),
   db.prepare('SELECT COUNT(*) count FROM market_customers').first<{count:number}>().catch(()=>null),
   db.prepare('SELECT COUNT(*) count FROM market_order_records').first<{count:number}>().catch(()=>null),
   db.prepare('SELECT record_count,checksum,created_at FROM market_backup_exports ORDER BY created_at DESC LIMIT 1').first<{record_count:number;checksum:string;created_at:number}>().catch(()=>null),
   db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='market_customer_notes'").first<{name:string}>().catch(()=>null),
+  readOrderIntake(db).catch(error=>{console.error('Order intake status read failed',error);return null}),
  ]);
  return {
   db:{ok:dbOk,latencyMs},
@@ -165,6 +168,7 @@ export async function systemStatus():Promise<SystemStatus>{
   pricing:{version:pricing.version,revision:pricing.revision,updatedAt:pricing.updatedAt},
   projection:{lastSyncAt:sync?.at??null,customers:customers?.count??0,orders:orders?.count??0},
   backup:{lastAt:backup?.created_at??null,records:backup?.record_count??null,checksum:backup?.checksum?.slice(0,12)},
+  orderIntake,
   customerNotesTable:!!notes,
   checkedAt:Date.now(),
   api:apiTimingSummary(),

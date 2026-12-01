@@ -25,6 +25,7 @@ type Copy = {
     check: { running: string; done: string; changedTitle: string; changedHint: string; failed: string; retry: string; rechecked: string };
     purchase: { before: string; link: string; after: string };
     pay: { busy: string; signinFirst: string };
+    pause: { label: string; recheck: string; checking: string; failed: string; reopened: string };
   };
   success: { title: string; text: (n: number) => string; total: string; numbers: string; passportTitle: string; passportText: (name: string) => string; passportReady: string; addPassport: string; orders: string; catalog: string; paid: string; signin: string; paidNow: string };
 };
@@ -62,6 +63,7 @@ export const checkoutCopy: Record<Locale, Copy> = /*@__PURE__*/withCyrillic({
       check: { running: 'Сверяем цены и наличие с магазинами…', done: 'Цены и наличие сверены с магазинами', changedTitle: 'С момента добавления изменилась цена', changedHint: 'Итог ниже уже пересчитан по новой цене.', failed: 'Не удалось сверить цены. Проверьте связь и повторите.', retry: 'Повторить', rechecked: 'Расчёт обновился. Проверьте итог и продолжите оформление.' },
       purchase: { before: 'Отправляя заявку, вы принимаете ', link: 'условия выкупа', after: '. Оплату согласует оператор в Telegram.' },
       pay: { busy: 'Оформляем…', signinFirst: 'Войдите, чтобы продолжить' },
+      pause: { label: 'Приём на паузе', recheck: 'Проверить снова', checking: 'Проверяем…', failed: 'Не удалось проверить приём заказов. Попробуйте ещё раз.', reopened: 'Приём заказов возобновлён.' },
     },
     success: {
       title: 'Заказ принят', text: count => count > 1 ? `Оформили ${count} заказа одной посылкой. Следующий шаг — паспорт получателя для таможни.` : 'Следующий шаг — паспорт получателя для таможни.',
@@ -97,6 +99,7 @@ export const checkoutCopy: Record<Locale, Copy> = /*@__PURE__*/withCyrillic({
       check: { running: 'Narx va mavjudlikni tekshiryapmiz…', done: 'Narx va mavjudlik tekshirildi', changedTitle: 'Qo‘shilgandan beri narx o‘zgardi', changedHint: 'Quyidagi jami yangi narx bo‘yicha qayta hisoblangan.', failed: 'Narxlarni tekshirib bo‘lmadi. Aloqani tekshirib, qayta urinib ko‘ring.', retry: 'Qayta urinish', rechecked: 'Hisob-kitob yangilandi. Jamini tekshirib, rasmiylashtirishni davom ettiring.' },
       purchase: { before: 'Arizani yuborish orqali ', link: 'xarid shartlarini', after: ' qabul qilasiz. Operator to‘lovni Telegramda kelishadi.' },
       pay: { busy: 'Rasmiylashtiryapmiz…', signinFirst: 'Davom etish uchun kiring' },
+      pause: { label: 'Qabul qilish to‘xtatilgan', recheck: 'Qayta tekshirish', checking: 'Tekshiryapmiz…', failed: 'Buyurtmalar qabul qilinayotganini tekshirib bo‘lmadi. Qayta urinib ko‘ring.', reopened: 'Buyurtmalar qabuli qayta boshlandi.' },
     },
     success: {
       title: 'Buyurtma qabul qilindi', text: count => count > 1 ? `${count} ta buyurtma bitta jo‘natmada rasmiylashtirildi. Keyingi qadam — bojxona uchun qabul qiluvchining pasporti.` : 'Keyingi qadam — bojxona uchun qabul qiluvchining pasporti.',
@@ -132,6 +135,7 @@ export const checkoutCopy: Record<Locale, Copy> = /*@__PURE__*/withCyrillic({
       check: { running: 'Checking prices with the stores…', done: 'Prices checked with the stores', changedTitle: 'The price changed since you added it', changedHint: 'The total below already uses the new price.', failed: 'Could not check the prices. Check your connection and try again.', retry: 'Try again', rechecked: 'We refreshed your quote. Review the total and continue.' },
       purchase: { before: 'By sending your request, you accept the ', link: 'purchase terms', after: '. An operator will arrange payment in Telegram.' },
       pay: { busy: 'Saving your request…', signinFirst: 'Sign in to continue' },
+      pause: { label: 'Orders paused', recheck: 'Check again', checking: 'Checking…', failed: 'Could not check whether orders are open. Try again.', reopened: 'Orders are open again.' },
     },
     success: {
       title: 'Order placed', text: count => count > 1 ? `${count} orders placed as one parcel. Next step — the recipient’s passport for customs.` : 'Next step — the recipient’s passport for customs.',

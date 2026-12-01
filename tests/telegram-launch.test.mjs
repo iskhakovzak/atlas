@@ -51,6 +51,8 @@ test('a Google checkout requires a phone, persists an unpaid request once, and h
   assert.equal(order.manualCheckout,true);
   assert.deepEqual(order.delivery,delivery);
   assert.equal(result.state.cart.length,0);
+  const paused=await h.call(operator.POST,{method:'POST',cookie:staff,body:{kind:'checkout-intake',paused:true,expectedUpdatedAt:0}});
+  assert.equal(paused.status,200);
   assert.equal((await actor(buyer,checkout,1)).status,200);
   await h.settle();
   assert.equal(h.db.sqlite.prepare('SELECT COUNT(*) AS n FROM market_order_requests').get().n,1);
@@ -98,6 +100,61 @@ test('a Google checkout requires a phone, persists an unpaid request once, and h
   assert.equal(profile.orders[0].variant,article.variants[0]);
   assert.equal(profile.orders[0].quantity,1);
   await h.settle();
+});
+
+test('only system managers can pause new requests; customers can still edit the cart and check out after resuming',async()=>{
+  const h=routeHarness();
+  const [actions,operations,status]=await Promise.all([
+    h.route('app/api/actions/route.ts'),
+    h.route('app/api/operations/route.ts'),
+    h.route('app/api/checkout/status/route.ts'),
+  ]);
+  const fixed={...tariff,fxSource:'manual'},now=Date.now();
+  h.db.sqlite.prepare("INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES ('pricing',?,?,'test')").run(JSON.stringify(fixed),now);
+  h.db.sqlite.prepare("INSERT INTO market_staff_directory (id,email,display_name,role,status,created_at,updated_at) VALUES ('support','support@atlas.test','Support','support','active',?,?)").run(now,now);
+  const admin=h.signIn(owner);
+  const support=h.signIn({userId:'email:support@atlas.test',email:'support@atlas.test',method:'email'});
+  const buyer=h.signIn({userId:buyerId,email:'buyer@atlas.test',method:'email'});
+  const cart=addToCart(blank(),article,article.variants[0],now,fixed);
+  seed(h,buyerId,cart);
+  const act=(action,revision)=>h.call(actions.POST,{method:'POST',cookie:buyer,body:{action,revision},headers:{'accept-language':'en'}});
+  const change=(cookie,paused,expectedUpdatedAt,origin)=>h.call(operations.POST,{method:'POST',cookie,origin,body:{kind:'checkout-intake',paused,expectedUpdatedAt}});
+  const publicStatus=()=>h.call(status.GET,{url:'/api/checkout/status'});
+  assert.deepEqual(await (await publicStatus()).json(),{paused:false});
+  assert.equal((await change(undefined,true,0)).status,401);
+  assert.equal((await change(buyer,true,0)).status,403);
+  assert.equal((await change(support,true,0)).status,403);
+  assert.equal((await change(admin,true,0,'https://unrelated.example')).status,403);
+  const paused=await change(admin,true,0);
+  assert.equal(paused.status,200);
+  const {orderIntake}=await paused.json();
+  assert.equal(orderIntake.paused,true);
+  const publicPaused=await publicStatus();
+  assert.deepEqual(await publicPaused.json(),{paused:true});
+  assert.equal(publicPaused.headers.get('cache-control'),'no-store');
+  assert.equal((await h.call(operations.GET,{cookie:support,url:'/?system=1'})).status,403);
+  assert.deepEqual((await (await h.call(operations.GET,{cookie:admin,url:'/?system=1'})).json()).system.orderIntake,orderIntake);
+
+  const checkout={type:'checkout',key:'manual-pause',signature:cartSignature(cart.cart),useBalance:false,expectedCredit:0,consentVersion:customsVersion,delivery};
+  const refused=await act(checkout,0);
+  assert.equal(refused.status,409);
+  assert.deepEqual(await refused.json(),{errorCode:'err_104',error:'New orders are temporarily paused. Your items will stay in your cart.'});
+  const blocked=h.db.sqlite.prepare('SELECT revision,state FROM market_accounts WHERE user_id=?').get(buyerId);
+  assert.equal(blocked.revision,0);
+  assert.equal(blocked.state,JSON.stringify(cart));
+  const changed=await act({type:'cart-quantity',id:cart.cart[0].id,quantity:2},0);
+  assert.equal(changed.status,200);
+  const edited=await changed.json();
+  assert.equal(edited.state.cart[0].quantity,2);
+  assert.equal((await change(admin,false,0)).status,409);
+  assert.equal((await change(admin,false,orderIntake.updatedAt)).status,200);
+  assert.deepEqual(await (await publicStatus()).json(),{paused:false});
+
+  const placed=await act({...checkout,signature:cartSignature(edited.state.cart)},edited.revision);
+  assert.equal(placed.status,200,JSON.stringify(await placed.clone().json()));
+  assert.equal((await placed.json()).state.orders[0].quantity,2);
+  await h.settle();
+  assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action='checkout.intake'").get().n,2);
 });
 
 test('only the appropriate staff can accept a request and agree to payment on receipt without booking funds',async()=>{

@@ -168,6 +168,7 @@ test('tariff snapshot reads the rates in force; tabs round-trip through ?tab=',(
  assert.equal(operationsKindPermissions['customer-note'],'customers.manage');
  assert.equal(operationsKindPermissions['staff-deactivate'],'staff.manage');
  assert.equal(operationsKindPermissions['admin-settings'],'system.manage');
+ assert.equal(operationsKindPermissions['checkout-intake'],'system.manage');
  assert.equal(operationsQueryPermissions.customers,'customers.manage');
  assert.equal(operationsQueryPermissions.audit,'audit.read');
  assert.equal(operationsQueryPermissions.system,'system.manage');

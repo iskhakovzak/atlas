@@ -9,6 +9,7 @@ import { canPerformAction, customerStatusAllowed, hasPermission, hasStaffAccess,
 import { addCustomerNote, auditExport, auditFacets, auditPage, customerNotes, dashboardFor, disableStaffMember, investorSnapshot, saveAdminSettings, setAttentionDismissed, staffLastSignIns, systemStatus } from "@/lib/market/admin-server";
 import { investorCsv, investorPeriods, investorReport } from "@/lib/market/investor-metrics";
 import { adminSettingsSchema, auditCsv, customerRow, customersCsv, dayEnd, dayStart, staffDeactivationError } from "@/lib/market/admin-dashboard";
+import { saveOrderIntake } from "@/lib/market/order-intake";
 import { canSetBatchPaymentOnReceipt, isPaymentDueOnReceipt, orderPayable, parcelStageOf, pendingBatchPaymentAmount } from "@/lib/market/domain";
 import {
   accessFor,
@@ -114,6 +115,7 @@ const updateSchema = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("staff-deactivate"),email:z.string().trim().email().max(320),reason:z.string().trim().min(2).max(500)}),
   z.object({kind:z.literal("attention-dismissal"),id:z.string().min(1).max(1000),dismissed:z.boolean()}),
   z.object({kind:z.literal("admin-settings"),value:adminSettingsSchema.pick({attention:true})}),
+  z.object({kind:z.literal("checkout-intake"),paused:z.boolean(),expectedUpdatedAt:z.number().int().nonnegative()}),
 ]);
 const csv=(body:string,filename:string)=>new Response(body,{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store'}});
 
@@ -340,6 +342,12 @@ export async function POST(request: Request) {
       const next=await saveAdminSettings(payload.data.value,user);
       await recordAudit(user,'admin.settings','settings','admin',{attention:next.attention,version:next.version});
       return json({adminSettings:next,audit:await auditEvents()});
+    }
+    if(payload.data.kind==='checkout-intake'){
+      const {paused,expectedUpdatedAt}=payload.data;
+      const orderIntake=await saveOrderIntake(database(),paused,expectedUpdatedAt,user);
+      if(!orderIntake)throw new HttpError(409,'err_4');
+      return json({orderIntake,audit:await auditEvents()});
     }
     if(payload.data.kind==='staff'){
       const isPrimary=operator(payload.data.value.email);

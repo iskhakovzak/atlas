@@ -4,15 +4,18 @@ import { readFileSync } from 'node:fs';
 import { openAtlasDatabase } from '../scripts/vps-bindings.mjs';
 import { commitPromoAccount, customerPromoUses, savePromo, findPromo, reconcilePromoUses } from '../lib/market/promo-store.ts';
 import { promoProblem, promoReturnable } from '../lib/market/promo.ts';
+import { commitCheckoutAccount, orderIntakePausedCode, readOrderIntake, saveOrderIntake } from '../lib/market/order-intake.ts';
+import { serverError } from '../lib/market/i18n.ts';
 
 const now = 1_800_000_000_000;
 const terms = { code: 'ATOMIC', kind: 'fixed', value: 5000, maxUses: 1, active: true, oncePerCustomer: true };
+const operator = { userId: 'operator', email: 'OP@example.test' };
 
 async function setup(t, overrides = {}) {
   const db = openAtlasDatabase(':memory:');
   t.after(() => db.close());
   db.exec('CREATE TABLE market_accounts(user_id TEXT PRIMARY KEY,state TEXT NOT NULL,revision INTEGER NOT NULL,updated_at INTEGER); CREATE TABLE market_order_finance(order_id TEXT PRIMARY KEY);');
-  for (const migration of ['0017_promo_codes.sql', '0018_promo_once_return.sql']) {
+  for (const migration of ['0001_colossal_ultimatum.sql', '0004_broken_betty_ross.sql', '0017_promo_codes.sql', '0018_promo_once_return.sql']) {
     db.exec(readFileSync(new URL('../drizzle/' + migration, import.meta.url), 'utf8'));
   }
   const code = await savePromo(db, { ...terms, ...overrides }, 'operator', now);
@@ -174,4 +177,66 @@ test('repairing a cancelled use also makes a fully booked code available immedia
   assert.equal(current.uses, 0);
   assert.equal(current.usedByCustomer, false);
   assert.equal(promoProblem(current, now), undefined);
+});
+
+test('manual order intake is open by default and audits each actual versioned change', async (t) => {
+  const { db } = await setup(t);
+  assert.deepEqual(await readOrderIntake(db), { paused: false, updatedAt: 0 });
+  assert.deepEqual(await saveOrderIntake(db, false, 0, operator, now), { paused: false, updatedAt: 0 });
+  const paused = { paused: true, updatedAt: now };
+  assert.deepEqual(await saveOrderIntake(db, true, 0, operator, now), paused);
+  assert.deepEqual(await saveOrderIntake(db, true, 0, operator, now), paused, 'retry converges without another edit');
+  assert.equal(await saveOrderIntake(db, false, 0, operator, now), null, 'a stale control cannot reopen checkout');
+  assert.deepEqual(await saveOrderIntake(db, false, now, operator, now), { paused: false, updatedAt: now + 1 });
+  assert.equal(await saveOrderIntake(db, true, 0, operator, now), null, 'the first version cannot undo a later resume');
+  const { results } = await db.prepare('SELECT actor_id,actor_email,action,details FROM market_audit_events ORDER BY created_at').all();
+  assert.deepEqual(results, [true, false].map((paused) => ({
+    actor_id: operator.userId,
+    actor_email: 'op@example.test',
+    action: 'checkout.intake',
+    details: JSON.stringify({ paused }),
+  })));
+});
+
+test('an audit write failure rolls back the order intake change', async (t) => {
+  const { db } = await setup(t);
+  const failing = {
+    ...db,
+    prepare(sql) {
+      return db.prepare(sql.startsWith('INSERT INTO market_audit_events')
+        ? 'INSERT INTO missing_audit VALUES (?,?,?,?,?,?)'
+        : sql);
+    },
+  };
+  await assert.rejects(saveOrderIntake(failing, true, 0, operator, now), /missing_audit/);
+  assert.deepEqual(await readOrderIntake(db), { paused: false, updatedAt: 0 });
+});
+
+test('a pause during checkout blocks the canonical order and promo writes until the operator resumes', async (t) => {
+  const { db, code } = await setup(t);
+  await Promise.all(['plain', 'promo'].map((id) => createAccount(db, id)));
+  const plain = checkout(code, 'plain-key', 'plain').account;
+  const promo = checkout(code, 'promo-key', 'promo');
+  assert.equal((await readOrderIntake(db)).paused, false, 'both requests saw open intake before merchant verification');
+  await saveOrderIntake(db, true, 0, operator, now);
+  const refusal = { saved: false, code: orderIntakePausedCode };
+  assert.deepEqual(await commitCheckoutAccount(db, plain, now), refusal);
+  assert.deepEqual(await commitPromoAccount(db, promo.use, promo.account, now), refusal);
+  for (const id of ['plain', 'promo']) assert.deepEqual(await loadAccount(db, id), { revision: 0, state: '{}' });
+  assert.equal((await findPromo(db, code.code)).uses, 0);
+  assert.equal(await records(db), 0);
+  await saveOrderIntake(db, false, now, operator, now + 1);
+  assert.deepEqual(await commitCheckoutAccount(db, plain, now + 1), { saved: true });
+  assert.deepEqual(await commitPromoAccount(db, promo.use, promo.account, now + 1), { saved: true });
+  assert.equal((await loadAccount(db, 'plain')).revision, 1);
+  assert.equal((await loadAccount(db, 'promo')).revision, 1);
+  assert.equal((await findPromo(db, code.code)).uses, 1);
+  assert.equal(await records(db), 1);
+});
+
+test('checkout pause gives customers a localized reason in every storefront locale', () => {
+  const messages = ['ru', 'uz', 'oz', 'en'].map((locale) => serverError(locale, orderIntakePausedCode));
+  assert.equal(new Set(messages).size, 4);
+  assert.match(messages[0], /Товары останутся в корзине/);
+  assert.match(messages[3], /items will stay in your cart/);
 });

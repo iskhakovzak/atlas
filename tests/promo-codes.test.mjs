@@ -29,10 +29,16 @@ const migrate = (sqlite, file) => {
 function fakeD1({ upTo17 = false } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('CREATE TABLE market_order_finance (order_id TEXT PRIMARY KEY); CREATE TABLE market_accounts (user_id TEXT PRIMARY KEY, state TEXT NOT NULL, revision INTEGER NOT NULL, updated_at INTEGER NOT NULL)');
+  migrate(sqlite, '0001_colossal_ultimatum.sql');
   migrate(sqlite, '0017_promo_codes.sql');
   if (!upTo17) migrate(sqlite, '0018_promo_once_return.sql');
   // D1's batch: the statements run in order inside one transaction (rolled back as a whole on an error).
-  const runSync = (sql, args) => ({ meta: { changes: Number(sqlite.prepare(sql).run(...args).changes) } });
+  const runSync = (sql, args) => {
+    const statement = sqlite.prepare(sql);
+    return statement.columns().length
+      ? { results: statement.all(...args), meta: { changes: 0 } }
+      : { results: [], meta: { changes: Number(statement.run(...args).changes) } };
+  };
   return {
     sqlite,
     prepare(sql) {

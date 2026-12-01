@@ -21,7 +21,7 @@ export const permissions = [
   'support.reply',     // support replies and customer notifications
   'finance.read',      // the books, analytics, CSV exports
   'finance.write',     // ledger entries, voiding, accounting settings
-  'system.manage',     // projection rebuild, backup export, server errors and vitals
+  'system.manage',     // order intake, projection rebuild, backup export, server errors and vitals
   'audit.read',        // the audit log
   'content.manage',    // site content: contacts, legal entity, payment methods, reviews, parcel photos (POST /api/site-content)
 ] as const;
@@ -154,6 +154,7 @@ export const operationsKindPermissions: Record<string, Permission> = {
   'customer-note': 'customers.manage',
   'staff-deactivate': 'staff.manage',
   'admin-settings': 'system.manage',
+  'checkout-intake': 'system.manage',
   'attention-dismissal': 'system.manage',
   'projection-rebuild': 'system.manage',
   'order-request-accept': 'operations.act',
