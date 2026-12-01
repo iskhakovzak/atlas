@@ -378,6 +378,19 @@ test('operator confirmation does not publish a card with other problems and leav
  assert.equal(doc.entries[0].draft.confirmedAt,undefined);assert.equal(doc.entries[0].published,undefined);
  assert.throws(()=>changeCatalog(doc,{kind:'confirm',ids:['missing']},now,tariff),/Товар не найден/);
 });
+test('operator confirmation cannot replace a store-managed stock observation',()=>{
+ const now=Date.now(),draft=importDraft(extracted,[],'США',now);
+ const doc=catalogDocumentSchema.parse({revision:0,collections:[],entries:[
+   {id:'store-kept',draft,autoManaged:true,published:draft},
+   {id:'manual',draft},
+ ]});
+ const report={published:0,skipped:[],skippedIds:[]};
+ const next=changeCatalog(doc,{kind:'confirm',ids:['store-kept','manual']},now,tariff,report);
+ assert.equal(report.published,1);
+ assert.deepEqual(report.skippedIds,['store-kept']);
+ assert.deepEqual(next.entries[0].published,draft);
+ assert.equal(next.entries[1].published.confirmedBy,'operator');
+});
 test('showcase position travels from the draft through edits to the public feed',()=>{
  const base=importDraft(extracted,[],'США',1000);
  let doc=catalogDocumentSchema.parse({revision:0,collections:[],entries:[{id:'lip',draft:base}]});

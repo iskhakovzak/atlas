@@ -1,26 +1,55 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {BadgeCheck,Check,ChevronDown,ExternalLink,EyeOff,FolderPlus,ImageIcon,Link2,Loader2,Package,RefreshCw,Send,Trash2} from 'lucide-react';
+import {PasteButton} from '@/components/paste-button';
 import type {CatalogBatchJob} from '@/lib/market/catalog-batch';
 import {catalogQueueVerdict} from '@/lib/market/catalog-queue-verdict';
 import {storeHost,storeReadability,type StoreHealth} from '@/lib/market/store-health';
-import {PasteButton} from "@/components/paste-button";
-import {useCallback,useEffect,useMemo,useState} from 'react';
-import {BadgeCheck,Check,ChevronDown,EyeOff,FolderPlus,ImageIcon,Link2,Loader2,RefreshCw,Send,Trash2} from 'lucide-react';
-import { toast } from '@/lib/market/toast';
-import {Modal} from './modal';
 import {useMarket} from '@/lib/market/store';
 import {pickLocale} from '@/lib/market/uz-cyrl';
-import {catalogCategories,catalogIssues,catalogRefreshDueAt,cleanGeneratedCatalogDescription,dueCatalogEntries,isBundledCatalogEntry,isWatchedCatalogEntry,type CatalogCollection,type CatalogDocument,type CatalogDraft,type CatalogEntry} from '@/lib/market/catalog-editor';
-import {chunkCatalogIds,parseCatalogImportQueue} from '@/lib/market/catalog-import-queue';
+import {
+  catalogCategories,catalogMaxCollections,catalogPublicationIssues,catalogRefreshDueAt,catalogRecheckBatches,
+  cleanGeneratedCatalogDescription,dueCatalogEntries,isBundledCatalogEntry,isManualCatalogSource,isWatchedCatalogEntry,
+  type CatalogCollection,type CatalogDocument,type CatalogDraft,type CatalogEntry,type CatalogRecheckOutcome,type CatalogRecheckPatch,
+} from '@/lib/market/catalog-editor';
+import {parseCatalogImportQueue,removeImportedCatalogLinks} from '@/lib/market/catalog-import-queue';
 import {dedupeSafeImages,safeImage} from '@/lib/importer/extract';
+import {isOrderableVariant} from '@/lib/importer/variant-normalization';
 import {isEbayStorefrontLink,type CatalogSaleJob} from '@/lib/market/catalog-sale';
+import {catalogAdminCopy} from './catalog-admin-copy';
+import {Modal} from './modal';
 
-type ImportOutcome={url:string;status:'saved'|'failed';manual?:boolean;id?:string;published?:boolean;note?:string;reason?:string;importFailureReason?:string};
-type Result={batchJob?:CatalogBatchJob;storeHealth?:StoreHealth;saleJob?:CatalogSaleJob;catalogFormat?:string;published?:number;skipped?:string[];document?:CatalogDocument;urls?:string[];importedId?:string;importNote?:string;results?:ImportOutcome[];recheckResults?:string[];refreshResult?:{selected:number;checked:number;available:number;soldOut:number;unknown:number;failed:number;skipped:number};error?:string};
-type ImportStatus='queued'|'importing'|'saved'|'review'|'failed';
-type ImportProgress={url:string;status:ImportStatus;detail?:string};
-const catalogAdminImportBatchSize=10;
-type CatalogScope='queue'|'customer'|'published'|'previous'|'all';
+type CatalogResult = {
+  document?:CatalogDocument;
+  recheckPatch?:CatalogRecheckPatch;
+  batchJob?:CatalogBatchJob;
+  saleJob?:CatalogSaleJob;
+  storeHealth?:StoreHealth;
+  published?:number;
+  skipped?:string[];
+  skippedIds?:string[];
+  urls?:string[];
+  recheckResults?:string[];
+  recheckOutcomes?:CatalogRecheckOutcome[];
+  refreshResult?:{selected:number;checked:number;available:number;soldOut:number;unknown:number;failed:number;skipped:number};
+  error?:string;
+};
+type CatalogPanel = 'products'|'imports'|'collections';
+type CatalogScope = 'queue'|'customer'|'published'|'previous'|'all';
+type CatalogFilter = 'any'|'published'|'draft'|'attention'|'stale'|'noImage'|'noVariants'|'edited';
+type BulkKind = 'publish'|'confirm'|'hide'|'delete-drafts';
+type PendingAction = {kind:Exclude<BulkKind,'publish'>;ids:string[];revision:number};
+type Editing<T> = {base:T;value:T};
+type Notice = {tone:'success'|'warning'|'error';message:string;details?:string[];entryId?:string};
+type RecheckProgress = {done:number;total:number;attention:number};
+type CatalogJob = CatalogBatchJob|CatalogSaleJob;
+type CatalogWords = typeof catalogAdminCopy.ru;
+const pageSize=24;
+const emptyCollection = {name:'',nameUz:'',nameEn:''};
+const collectionPerImportLimit=20, importLimit=500;
+const filterOptions:CatalogFilter[] = ['any','attention','stale','published','draft','noImage','noVariants','edited'];
+
 const collectionPresets=[
  {name:'Осенняя подборка',nameUz:'Kuzgi to‘plam',nameEn:'Autumn collection'},
  {name:'Готовый образ',nameUz:'Tayyor obraz',nameEn:'Complete outfit'},
@@ -37,156 +66,745 @@ const collectionCopy={
   modalTitle:'New collection',modalText:'Pick a ready option — the RU/UZ/EN names fill in by themselves. For your own name RU is enough; languages left empty show the Russian name.',presets:'Ready collections',field:'Name',saving:'Saving…',submit:'Create collection'},
 };
 type CollectionWords=typeof collectionCopy.ru;
-class CatalogRequestError extends Error{constructor(message:string,readonly status?:number){super(message)}}
-async function catalogRequest(command:unknown,revision:number){const r=await fetch('/api/catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,command})});let data:Result={};try{data=await r.json() as Result}catch{}if(!r.ok)throw new CatalogRequestError(data.error??'Не удалось сохранить каталог.',r.status);return data;}
-function hostLabel(url:string){try{return new URL(url).hostname.replace(/^www\./,'')}catch{return url.slice(0,72)}}
-function originLabel(origin:CatalogDocument['entries'][number]['origin']){return origin==='customer-link'?'Ссылка клиента':origin==='operator-import'?'Импорт админом':origin==='bundled'?'Стартовый каталог':'Ранее добавлен'}
 
-export function CatalogAdmin(){
- const [saleJob,setSaleJob]=useState<CatalogSaleJob|undefined>();
- const [batchJob,setBatchJob]=useState<CatalogBatchJob|undefined>();
- const [document,setDocument]=useState<CatalogDocument|null>(null),[urls,setUrls]=useState(''),[country,setCountry]=useState('США'),[collectionIds,setCollectionIds]=useState<string[]>([]),[busy,setBusy]=useState(''),[selected,setSelected]=useState<string[]>([]),[open,setOpen]=useState<string|null>(null),[importProgress,setImportProgress]=useState<ImportProgress[]>([]);
- const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[scope,setScope]=useState<CatalogScope>('queue'),[visibleCount,setVisibleCount]=useState(24),[deleteDraftIds,setDeleteDraftIds]=useState<string[]>([]),[refreshClock]=useState(()=>Date.now());
- const [newCollection,setNewCollection]=useState<{name:string;nameUz:string;nameEn:string}|null>(null);
- const {state}=useMarket(),lang=state.communication.language,cw=pickLocale(collectionCopy,lang);
- const [storeHealth,setStoreHealth]=useState<StoreHealth>({});
- const load=useCallback(async()=>{const r=await fetch('/api/catalog?admin=1',{cache:'no-store'}),data=await r.json() as Result;if(!r.ok||!data.document)throw Error(data.error??'Не удалось загрузить витрину.');setDocument(data.document);setSaleJob(data.saleJob);setBatchJob(data.batchJob);setStoreHealth(data.storeHealth??{});return data.document},[]);
- useEffect(()=>{void load().catch(error=>toast.error((error as Error).message))},[load]);
- const call=async(command:unknown,revision=document?.revision)=>{if(!document||revision===undefined)throw new Error('Каталог загружается.');const data=await catalogRequest(command,revision);if(data.document)setDocument(data.document);if(data.saleJob)setSaleJob(data.saleJob);if(data.batchJob)setBatchJob(data.batchJob);return data};
- useEffect(()=>{
-  if(!saleJob||saleJob.status!=='running'||busy)return;
-  const timer=window.setTimeout(async()=>{
-   setBusy('sale-step');
-   try{const data=await catalogRequest({kind:'sale-step',id:saleJob.id},0);setSaleJob(data.saleJob);if(data.saleJob?.status!=='running')await load();}
-   catch(error){setSaleJob(previous=>previous?{...previous,message:(error as Error).message,retryAt:Date.now()+((error as CatalogRequestError).status===429?61000:15000)}:previous);}
-   finally{setBusy('');}
-  },Math.max(2500,(saleJob.retryAt??0)-Date.now()));
-  return()=>window.clearTimeout(timer);
- },[saleJob,busy,load]);
- async function controlSale(resume:boolean){if(!saleJob)return;try{const data=await catalogRequest({kind:'sale-control',id:saleJob.id,resume},0);setSaleJob(data.saleJob);if(!resume)await load();}catch(error){toast.error((error as Error).message)}}
- useEffect(()=>{
-  if(!batchJob||batchJob.status!=='running'||busy)return;
-  const timer=window.setTimeout(async()=>{
-   setBusy('batch-step');
-   try{const data=await catalogRequest({kind:'batch-step',id:batchJob.id},0);if(data.batchJob)setBatchJob(data.batchJob);if(data.document)setDocument(data.document);}
-   catch(error){toast.error((error as Error).message);}
-   finally{setBusy('');}
-  },Math.max(2500,batchJob.leaseUntil-Date.now()));
-  return()=>window.clearTimeout(timer);
- },[batchJob,busy]);
- async function controlBatch(resume:boolean){if(!batchJob)return;try{const data=await catalogRequest({kind:'batch-control',id:batchJob.id,resume},0);setBatchJob(data.batchJob)}catch(error){toast.error((error as Error).message)}}
- async function importAll(){
-   const queue=parseCatalogImportQueue(urls).links;if(!queue.length||!document)return;
-   if(queue.length===1&&isEbayStorefrontLink(queue[0])){
-    setBusy('sale-start');setImportProgress([]);
-    try{await call({kind:'sale-start',url:queue[0],collectionIds,country});toast.success('Начали поиск скидок в витрине eBay. Товары будут добавляться автоматически.');}
-    catch(error){toast.error((error as Error).message)}finally{setBusy('')}return;
-   }
-   if(queue.length>500){toast.error('За один раз можно добавить до 500 ссылок.');return;}
-   setBusy('import');setImportProgress([]);
-   try{await call({kind:'batch-start',urls:queue,collectionIds,country});toast.success('Задание сохранено. С настроенным фоновым запуском обработка продолжится и после закрытия страницы.');}
-   catch(error){toast.error((error as Error).message)}finally{setBusy('')}
-
- }
- async function discover(){const {links}=parseCatalogImportQueue(urls);if(links.length!==1)return;setBusy('discover');try{const data=await call({kind:'discover',url:links[0]});setUrls((data.urls??[]).join('\n'));setImportProgress([]);toast.success(`Найдено ссылок: ${data.urls?.length??0}`)}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
- async function command(value:unknown,message:string){setBusy('save');try{const data=await call(value);const skipped=data.skipped??[];if(skipped.length){setSelected(current=>current.filter(id=>document?.entries.find(item=>item.id===id)&&!data.document?.entries.find(item=>item.id===id)?.published));toast.warning(`Опубликовано: ${data.published??0}. Не прошли проверку (${skipped.length}): ${skipped.slice(0,3).join('; ')}${skipped.length>3?'…':''} — откройте карточки, исправьте и повторите.`,{duration:12000})}else{setSelected([]);toast.success(message)}}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
- async function deleteDrafts(ids:string[]){if(!ids.length)return;setBusy('delete');try{await call({kind:'delete-drafts',ids});setSelected(current=>current.filter(id=>!ids.includes(id)));setDeleteDraftIds([]);toast.success(`Удалено черновиков: ${ids.length}`)}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
-  async function recheck(ids:string[]){
-   const queue=[...new Set(ids)];if(!queue.length||!document)return;
-   setBusy('recheck');let revision=document.revision,checked=0,attention=0;
-   try{
-    const chunks=chunkCatalogIds(queue);
-    for(let chunkIndex=0;chunkIndex<chunks.length;chunkIndex++){
-     const start=chunkIndex*10,chunk=chunks[chunkIndex];let complete=false;
-     for(let attempt=0;attempt<2&&!complete;attempt++){
-      try{
-       const result=await call({kind:'recheck',ids:chunk},revision);
-       revision=result.document?.revision??revision+1;
-       const failed=(result.recheckResults??[]).filter(line=>!line.endsWith(': проверено')).length;
-       checked+=chunk.length;attention+=failed;complete=true;
-      }catch(error){
-       const failure=error as CatalogRequestError;
-       if(failure.status===409&&attempt===0){try{revision=(await load()).revision;continue}catch{}}
-       setSelected(queue.slice(start));
-       toast.warning(`Проверено: ${checked}; требуют внимания: ${attention}. Не обработано: ${queue.length-start}. ${failure.message}`);
-       return;
-      }
-     }
-    }
-    setSelected([]);
-    if(attention)toast.warning(`Проверка завершена: ${checked}; требуют внимания: ${attention}. Откройте карточки для просмотра изменений.`);
-    else toast.success(`Проверены все выбранные товары: ${checked}`);
-   }finally{setBusy('')}
-  }
- async function refreshDue(){if(!document)return;setBusy('refresh-due');try{const data=await call({kind:'refresh-due'}),result=data.refreshResult;if(!result){toast.success('Проверка очереди завершена');return}if(result.soldOut)toast.warning(`Скрыто после подтверждения магазина: ${result.soldOut}`);else if(result.failed||result.unknown)toast.warning(`Проверено: ${result.checked}; требуют внимания: ${result.failed+result.unknown}`);else toast.success(result.checked?`Обновлено по источнику: ${result.checked}`:'Сейчас нет товаров для проверки')}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
- async function addCollection(){if(!newCollection?.name.trim()||!document)return;const id='collection-'+crypto.randomUUID();setBusy('save');try{await call({kind:'collection',collection:{id,name:newCollection.name.trim(),nameUz:newCollection.nameUz.trim(),nameEn:newCollection.nameEn.trim(),description:'',visible:true,position:document.collections.length}});setCollectionIds(ids=>[...ids,id]);setNewCollection(null);toast.success(cw.created)}catch(error){toast.error((error as Error).message)}finally{setBusy('')}}
- async function saveDraft(id:string,draft:CatalogDraft){await command({kind:'edit',id,draft},'Карточка сохранена')}
-  // Cards held back only by stock/freshness doubts: one click publishes them as "availability confirmed by the operator".
-  const soft=useMemo(()=>document?.entries.filter(e=>!e.published&&!e.autoManaged&&e.queueState==='queued'&&catalogIssues(e.draft).length>0&&catalogIssues(e.draft).every(issue=>['Обновите источник','Ошибка проверки магазина','Подтвердите доступный вариант'].includes(issue)||issue.startsWith('Цена:')||issue.startsWith('Доступные варианты')||issue.startsWith('Название в магазине')||issue.startsWith('Вес магазина')||issue.startsWith('Валюта:'))).map(e=>e.id)??[],[document]);
-  const ready=useMemo(()=>document?.entries.filter(e=>!e.autoManaged&&!catalogIssues(e.draft).length&&!e.published&&e.queueState==='queued').map(e=>e.id)??[],[document]);
- if(!document)return <section className="surface admin-section" role="status"><Loader2 className="spin"/> Загружаем витрину…</section>;
-  const newQueueCount=document.entries.filter(entry=>entry.queueState==='queued'&&!entry.published).length,customerQueueCount=document.entries.filter(entry=>entry.origin==='customer-link'&&!entry.published).length,publishedCount=document.entries.filter(entry=>!!entry.published).length,previousCount=document.entries.filter(entry=>!entry.published&&entry.queueState!=='queued').length;
-  const scopeEntries=document.entries.filter(entry=>scope==='queue'?entry.queueState==='queued'&&!entry.published:scope==='customer'?entry.origin==='customer-link'&&!entry.published:scope==='published'?!!entry.published:scope==='previous'?!entry.published&&entry.queueState!=='queued':true);
-  const dueEntryIds=new Set(dueCatalogEntries(document,refreshClock).map(entry=>entry.id));
- const filteredEntries=[...scopeEntries].filter(entry=>[entry.draft.name,entry.draft.brand,entry.draft.sourceUrl].join(' ').toLocaleLowerCase().includes(search.toLocaleLowerCase())).filter(entry=>filter==='all'||(filter==='stale'&&dueEntryIds.has(entry.id))||(filter==='published'&&!!entry.published)||(filter==='draft'&&!entry.published)||(filter==='attention'&&catalogIssues(entry.draft).length>0)||(filter==='no-image'&&!entry.draft.image)||(filter==='no-variants'&&!entry.draft.variants.some(v=>v.available))).sort((a,b)=>Number(Boolean(catalogIssues(b.draft).length))-Number(Boolean(catalogIssues(a.draft).length))||(b.createdAt??0)-(a.createdAt??0));
- const selectedManualIds=selected.filter(id=>!document.entries.find(entry=>entry.id===id)?.autoManaged);
- const matchingIds=filteredEntries.map(entry=>entry.id),allMatchingSelected=matchingIds.length>0&&matchingIds.every(id=>selected.includes(id)),selectedDraftIds=selected.filter(id=>{const entry=document.entries.find(item=>item.id===id);return !!entry&&!entry.published&&!isBundledCatalogEntry(id)});
-  const importQueue=parseCatalogImportQueue(urls),importBatch=importQueue.links,settledImports=importProgress.filter(item=>item.status!=='importing'&&item.status!=='queued').length,savedImports=importProgress.filter(item=>item.status==='saved'||item.status==='review').length;
-  const reports=(document.availabilityReports??[]).filter(report=>!report.resolvedAt);
- const due=dueCatalogEntries(document,refreshClock).length;
- return <section className="catalog-workspace">
-  <section className="surface catalog-importer"><div><span className="eyebrow">БЫСТРОЕ ДОБАВЛЕНИЕ</span><h2>Вставьте ссылки — товары попадут в каталог</h2><p>Ссылки на товары добавляются пачкой. Ссылка на витрину adidas на eBay (вся витрина или одна категория) — пройдём все страницы, найдём скидки и опубликуем товары с подтверждёнными вариантами.</p></div>
-   <div className="paste-field-head"><label htmlFor="catalog-import-urls">Ссылки товаров или коллекции</label><PasteButton targetId="catalog-import-urls" locale="ru" multiline disabled={!!busy} onPaste={text=>{setUrls(text);setImportProgress([])}}/></div>
-   <textarea id="catalog-import-urls" aria-label="Ссылки товаров или коллекции" disabled={busy==='import'} value={urls} onChange={e=>{setUrls(e.target.value);setImportProgress([])}} placeholder={'https://магазин.com/products/товар-1\nhttps://магазин.com/products/товар-2'}/>
-   {(()=>{
-    // How each pasted store has read lately (lib/market/store-health.ts): stores that fail now are seen before importing.
-    const hosts=[...new Set(importQueue.links.map(storeHost).filter(Boolean))];
-    const rows=hosts.map(host=>({host,state:storeReadability(storeHealth[host]),reason:storeHealth[host]?.reason,duration:storeHealth[host]?.averageDurationMs})).filter(row=>row.state!=='unknown');
-    if(!rows.length)return null;
-    const words={reads:'читается',partial:'читается частично',fails:'сейчас не читается',unknown:''};
-    return <ul className="catalog-store-health" aria-label="Как читаются эти магазины">{rows.map(row=><li key={row.host} data-state={row.state}><b>{row.host}</b> — {words[row.state]}{row.duration!==undefined?<small> · в среднем {(row.duration/1000).toFixed(1)} с на чтение</small>:null}{row.state!=='reads'&&row.reason?<small> · {row.reason.slice(0,90)}</small>:null}</li>)}</ul>;
-   })()}
-   <div className="catalog-import-queue-summary" aria-live="polite"><span>{importQueue.links.length} уникальных ссылок</span><span>По {catalogAdminImportBatchSize} ссылок в запросе</span>{importQueue.duplicates>0&&<span>Повторы пропущены: {importQueue.duplicates}</span>}{importQueue.invalid.length>0&&<span>Строк без ссылки: {importQueue.invalid.length}</span>}{importQueue.links.length>catalogAdminImportBatchSize&&<span>Следом автоматически: {importQueue.links.length-catalogAdminImportBatchSize}</span>}</div>
-   {importQueue.links.length>catalogAdminImportBatchSize&&<p className="catalog-import-hint">Все ссылки обрабатываются автоматически порциями по {catalogAdminImportBatchSize}. Неуспешные ссылки сохраняются в результатах.</p>}
-   {importProgress.length>0&&<div className="catalog-import-progress" aria-live="polite"><div className="catalog-import-progress-head"><strong>Импорт: {settledImports} из {importProgress.length}</strong><span>Обработано: {savedImports}</span></div><progress max={importProgress.length} value={settledImports}/><ul>{importProgress.map(item=><li key={item.url} className={`import-${item.status}`}><span>{hostLabel(item.url)}</span><small>{item.detail??(item.status==='importing'?'Читаем магазин…':item.status==='queued'?'В очереди':'')}</small></li>)}</ul></div>}
-   <details className="catalog-import-options"><summary>Страна и подборки — по умолчанию подбираются сами</summary><label>Страна отправки<input value={country} maxLength={80} onChange={e=>setCountry(e.target.value)}/></label><fieldset><legend>Подборки</legend><div>{document.collections.map(c=><label key={c.id}><input type="checkbox" checked={collectionIds.includes(c.id)} onChange={e=>setCollectionIds(e.target.checked?[...collectionIds,c.id]:collectionIds.filter(id=>id!==c.id))}/>{c.name}</label>)}<button type="button" className="text-button" onClick={()=>setNewCollection({name:'',nameUz:'',nameEn:''})}><FolderPlus size={16}/>Новая подборка</button></div></fieldset></details>
-   <div className="catalog-import-actions"><button className="btn primary" disabled={!!busy||!importBatch.length||saleJob?.status==='running'||!!batchJob&&batchJob.status!=='completed'} onClick={()=>void importAll()}>{busy==='import'?<Loader2 className="spin"/>:<Link2/>}{importQueue.links.length===1&&isEbayStorefrontLink(importQueue.links[0])?'Добавить все товары со скидкой':busy==='import'?`Читаем ${importBatch.length} магазинов…`:`Добавить в каталог (${importQueue.links.length})`}</button><button className="btn secondary" hidden={importQueue.links.length===1&&isEbayStorefrontLink(importQueue.links[0])} disabled={!!busy||importQueue.links.length!==1} onClick={()=>void discover()}><RefreshCw/>Найти товары на странице коллекции</button></div>
-   {batchJob&&<div className="catalog-import-progress" role="status" aria-live="polite"><div className="catalog-import-progress-head"><strong>{batchJob.status==='completed'?'Пакет обработан':batchJob.status==='paused'?'Импорт на паузе':'Пакетный импорт'}</strong><span>Обработано: {batchJob.results.length} из {batchJob.urls.length}</span></div><progress max={batchJob.urls.length} value={batchJob.results.length}/><p>Добавлено: {batchJob.results.filter(item=>item.status==='saved').length} · Не добавлено: {batchJob.results.filter(item=>item.status==='failed').length}</p><p className="micro">Прогресс сохранён. Если фоновый запуск настроен, обработка продолжится после закрытия страницы; при возвращении можно проверить результат.</p>{batchJob.status!=='completed'&&<button type="button" className="btn secondary" onClick={()=>void controlBatch(batchJob.status==='paused')}>{batchJob.status==='paused'?'Продолжить':'Приостановить'}</button>}{batchJob.results.some(item=>item.status==='failed')&&<ul>{batchJob.results.filter(item=>item.status==='failed').map((item,index)=><li key={index}><span>{hostLabel(item.url)}</span><small>{item.reason??'Не удалось добавить товар.'} — {item.url}</small></li>)}</ul>}</div>}
-   {saleJob&&<div className="catalog-import-progress" role="status" aria-live="polite"><div className="catalog-import-progress-head"><strong>{saleJob.status==='completed'?'Витрина обработана':saleJob.status==='paused'?'Импорт на паузе':'Импорт скидок eBay'}</strong><span>Опубликовано: {saleJob.published}</span></div>{saleJob.total===undefined&&saleJob.status!=='completed'?<progress/>:<progress max={saleJob.total??Math.max(saleJob.scanned,1)} value={saleJob.scanned}/>}<p>Просмотрено: {saleJob.scanned}{saleJob.total!==undefined?` из ${saleJob.total}`:''} · Со скидкой: {saleJob.matched} · Обработано: {saleJob.processed}</p><p>Ожидают данных магазина: {saleJob.review} · Пропущено после проверки: {saleJob.skipped}</p>{saleJob.message&&<p>{saleJob.message}{saleJob.status==='running'?' Повторим автоматически.':''}</p>}{saleJob.limited&&<p>Достигнут предел выдачи eBay. Обработаны не все товары — выберите более узкую категорию.</p>}<p className="micro">Проверяем товары небольшими пачками. Если фоновый запуск настроен, обработка продолжится после закрытия страницы; прогресс сохраняется.</p>{saleJob.status!=='completed'&&<button type="button" className="btn secondary" onClick={()=>void controlSale(saleJob.status==='paused')}>{saleJob.status==='paused'?'Продолжить автоматически':'Приостановить'}</button>}{saleJob.recent.length>0&&<ul>{saleJob.recent.map((item,index)=><li key={index}><span>{hostLabel(item.url)}</span><small>{item.message}</small></li>)}</ul>}</div>}
-  </section>
-  <section className="surface admin-section"><div className="admin-section-head"><div><h2>{cw.title}</h2><p>{cw.intro}</p></div><button className="btn secondary" onClick={()=>setNewCollection({name:'',nameUz:'',nameEn:''})}><FolderPlus/>{cw.create}</button></div>
-   <div className="catalog-collections">{document.collections.length?[...document.collections].sort((a,b)=>a.position-b.position).map(c=><CollectionRow key={`${c.id}:${document.revision}`} value={c} words={cw} disabled={!!busy} onSave={collection=>void command({kind:'collection',collection},cw.saved)}/>):<p className="micro">{cw.empty}</p>}</div>
-  </section>
-  <section className="surface admin-section"><div className="admin-section-head"><div><h2>Каталог и новые товары</h2><p>Новые ссылки клиентов и импорты админа разделены; старые и скрытые карточки остаются доступными для проверки. После публикации кнопка заказа автоматически доступна на каждой карточке; перед корзиной цена и вариант проверяются.</p></div><div className="catalog-bulk-actions"><button className="btn secondary" disabled={!!busy||!due} onClick={()=>void refreshDue()}>{busy==='refresh-due'?<Loader2 className="spin"/>:<RefreshCw/>}Обновить источники ({due})</button><button className="btn primary" disabled={!!busy||!ready.length} onClick={()=>void command({kind:'publish',ids:ready},`Опубликовано: ${ready.length}`)}><Send/>Опубликовать готовые ({ready.length})</button>{soft.length>0&&<button className="btn secondary" disabled={!!busy} title="Вы сами проверили наличие в магазинах: карточки публикуются с отметкой оператора. Без фото и цены не публикуются." onClick={()=>void command({kind:'confirm',ids:soft},`Опубликовано с подтверждением оператора: ${soft.length}`)}><BadgeCheck/>Наличие проверил — опубликовать ещё {soft.length}</button>}</div></div>
-   <p className="micro">Источники перепроверяются автоматически каждый час; товар скрывается, только если магазин подтвердил, что всё распродано.</p>
-   <nav className="catalog-scope-tabs" aria-label="Разделы каталога">
-    {[{id:'queue' as const,label:'Новые на проверку',count:newQueueCount},{id:'customer' as const,label:'Ссылки клиентов',count:customerQueueCount},{id:'published' as const,label:'В каталоге',count:publishedCount},{id:'previous' as const,label:'Старые и скрытые',count:previousCount},{id:'all' as const,label:'Все товары',count:document.entries.length}].map(tab=><button type="button" key={tab.id} className={scope===tab.id?'active':''} aria-pressed={scope===tab.id} onClick={()=>{setScope(tab.id);setSelected([]);setVisibleCount(24)}}>{tab.label}<span>{tab.count}</span></button>)}
-   </nav>
-   <div className="catalog-review-controls"><input type="search" aria-label="Поиск товаров" placeholder="Товар, бренд или магазин" value={search} onChange={e=>{setSearch(e.target.value);setSelected([]);setVisibleCount(24)}}/><select aria-label="Статус товаров" value={filter} onChange={e=>{setFilter(e.target.value);setSelected([]);setVisibleCount(24)}}><option value="all">Все статусы</option><option value="published">Опубликованы</option><option value="draft">Черновики</option><option value="attention">Требуют проверки</option><option value="stale">Просрочена проверка источника</option><option value="no-image">Без фото</option><option value="no-variants">Без доступных вариантов</option></select></div>
-   <div className="catalog-selection-toolbar"><span>{selected.length?`Выбрано: ${selected.length}`:`Найдено: ${filteredEntries.length}`}</span><button type="button" className="btn secondary" disabled={!matchingIds.length||!!busy} onClick={()=>setSelected(current=>allMatchingSelected?current.filter(id=>!matchingIds.includes(id)):[...new Set([...current,...matchingIds])])}>{allMatchingSelected?'Снять выделение':`Выбрать все найденные (${matchingIds.length})`}</button>{selected.length>0&&<><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void recheck(selected)}>{busy==='recheck'?<Loader2 className="spin"/>:<RefreshCw/>}{busy==='recheck'?'Проверяем всю выборку…':`Проверить всё выбранное (${selected.length})`}</button><button type="button" className="btn secondary" disabled={!!busy||!selectedManualIds.length} title="Вы сами проверили наличие в магазине: карточка публикуется с отметкой оператора без ответа магазина" onClick={()=>void command({kind:'confirm',ids:selectedManualIds},`Опубликовано с подтверждением оператора: ${selectedManualIds.length}`)}><BadgeCheck/>Подтвердить наличие и опубликовать ({selectedManualIds.length})</button><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void command({kind:'hide',ids:selected},'Карточки убраны из показа и сохранены')}><EyeOff/>Убрать из показа ({selected.length})</button>{selectedDraftIds.length>0&&<button type="button" className="btn catalog-delete-action" disabled={!!busy} onClick={()=>setDeleteDraftIds(selectedDraftIds)}><Trash2/>Удалить черновики ({selectedDraftIds.length})</button>}</>}{selected.length>0&&<button type="button" className="text-button" onClick={()=>setSelected([])}>Снять выбор</button>}</div>
-   <div className="catalog-drafts">{filteredEntries.slice(0,visibleCount).map(entry=>{const issues=catalogIssues(entry.draft),published=!!entry.published,entryReports=reports.filter(report=>report.productId===entry.id),expanded=open===entry.id,canDelete=!published&&!isBundledCatalogEntry(entry.id),status=issues.length?`Нужно проверить · ${issues.length}`:isWatchedCatalogEntry(entry)&&!published?'Скрыт: нет в наличии':entry.queueState==='archived'?'Скрыт':entry.queueState==='queued'?'Новая · очередь':published?'Опубликован':'Черновик';return <article id={`catalog-${entry.id}`} key={entry.id} className={`catalog-draft${expanded?' expanded':''}`}><label className="catalog-select"><input type="checkbox" aria-label={`Выбрать: ${entry.draft.name||'товар без названия'}`} checked={selected.includes(entry.id)} onChange={e=>setSelected(current=>e.target.checked?[...new Set([...current,entry.id])]:current.filter(id=>id!==entry.id))}/><span className={issues.length?'draft-review':published?'draft-live':entry.queueState==='queued'?'draft-new':'draft-ready'}>{issues.length?status:entryReports.length?`${entryReports.length} сообщений`:status}</span></label><button className="catalog-draft-summary" type="button" aria-expanded={expanded} aria-controls={`catalog-editor-${entry.id}`} onClick={()=>setOpen(expanded?null:entry.id)}>{entry.draft.image?<img src={entry.draft.image} alt="" loading="lazy"/>:<span><ImageIcon/></span>}<div><b>{entry.draft.name||'Без названия'}</b><small>{originLabel(entry.origin)} · {new URL(entry.draft.sourceUrl).hostname} · {entry.draft.price??'—'} {entry.draft.currency}</small><em>{catalogEntrySummary(entry,issues,entryReports)}</em>{entry.draft.confirmedAt!==undefined&&<span className="catalog-operator-confirmed"><BadgeCheck aria-hidden="true"/>{operatorConfirmedLabel(entry.draft.confirmedAt)}</span>}</div><ChevronDown className={expanded?'open':''}/></button>{(()=>{const details=entry.refresh?.lastError??entry.draft.lastCheckError??issues.join(' · ');if(!details)return null;const verdict=catalogQueueVerdict(details,entry.refresh?.status==='sold-out');if(!verdict.action||(verdict.action==='delete'&&!canDelete))return null;return <button type="button" className="btn secondary catalog-quick-action" disabled={!!busy} onClick={()=>{if(verdict.action==='recheck')void recheck([entry.id]);else if(verdict.action==='delete')setDeleteDraftIds([entry.id]);else setOpen(entry.id)}}>{verdict.label}</button>})()}{expanded&&<DraftEditor id={`catalog-editor-${entry.id}`} entry={entry} collections={document.collections} disabled={!!busy} canDelete={canDelete} onDelete={()=>setDeleteDraftIds([entry.id])} onSave={draft=>void saveDraft(entry.id,draft)} onPublish={()=>void command({kind:'publish',ids:[entry.id]},'Товар опубликован')} onConfirm={()=>void command({kind:'confirm',ids:[entry.id]},'Опубликовано с подтверждением оператора: 1')} onHide={()=>void command({kind:'hide',ids:[entry.id]},'Товар убран из каталога')}/>}</article>})}</div>
-   {!filteredEntries.length&&<p className="catalog-empty-state" role="status">{scope==='queue'&&!search&&filter==='all'?'В этом разделе пока нет карточек. Добавьте ссылки выше или выберите другой раздел.':`По вашему запросу товаров нет. Измените поиск или фильтр.`}</p>}
-   {filteredEntries.length>visibleCount&&<button className="btn secondary" onClick={()=>setVisibleCount(n=>n+24)}>Показать ещё</button>}
-  </section>
-  <Modal open={newCollection!==null} onClose={()=>setNewCollection(null)} title={cw.modalTitle} description={cw.modalText} locale={lang}>
-    <form className="collection-create-form" onSubmit={event=>{event.preventDefault();void addCollection()}}><fieldset className="collection-presets"><legend>{cw.presets}</legend><div>{collectionPresets.map(preset=><button key={preset.name} type="button" className="btn secondary" onClick={()=>setNewCollection(preset)}>{pickLocale({ru:preset.name,uz:preset.nameUz,en:preset.nameEn},lang)}</button>)}</div></fieldset>
-      <label>{cw.field} · RU<input autoFocus maxLength={100} required value={newCollection?.name??''} onChange={event=>setNewCollection(value=>value?{...value,name:event.target.value}:value)}/></label>
-      <label>{cw.field} · UZ<input maxLength={100} value={newCollection?.nameUz??''} onChange={event=>setNewCollection(value=>value?{...value,nameUz:event.target.value}:value)}/></label>
-      <label>{cw.field} · EN<input maxLength={100} value={newCollection?.nameEn??''} onChange={event=>setNewCollection(value=>value?{...value,nameEn:event.target.value}:value)}/></label>
-      <button className="btn primary" type="submit" disabled={!!busy||!newCollection?.name.trim()}>{busy?cw.saving:cw.submit}</button>
-    </form>
-  </Modal>
-  <Modal open={deleteDraftIds.length>0} onClose={()=>setDeleteDraftIds([])} title="Удалить черновики?" description="Удалённые черновики нельзя восстановить. Заказы и сохранённые снимки товаров не изменятся; опубликованные и встроенные карточки здесь не удаляются.">
-    <div className="catalog-delete-dialog-actions"><button className="btn secondary" type="button" onClick={()=>setDeleteDraftIds([])}>Отмена</button><button className="btn catalog-delete-action" type="button" disabled={!!busy} onClick={()=>void deleteDrafts(deleteDraftIds)}>{busy==='delete'?<Loader2 className="spin"/>:<Trash2/>}Удалить ({deleteDraftIds.length})</button></div>
-  </Modal>
- </section>
+class CatalogRequestError extends Error {
+  constructor(message:string,readonly status?:number){super(message)}
 }
-function catalogEntrySummary(entry:CatalogEntry,issues:string[],reports:NonNullable<CatalogDocument['availabilityReports']>){
- const error=entry.refresh?.lastError??entry.draft.lastCheckError;
- if(error||issues.length)return catalogQueueVerdict(error||issues.join(' · '),entry.refresh?.status==='sold-out').text;
- if(reports.length)return reports.map(report=>(report.answer==='unavailable'?'Нет в наличии':'Есть в наличии')+(report.variant?' · '+report.variant:'')+' · '+new Date(report.createdAt).toLocaleDateString('ru-RU')).join(' / ');
- if(entry.refresh?.lastSuccessAt)return `Источник проверен: ${new Date(entry.refresh.lastSuccessAt).toLocaleString('ru-RU')}`;
- return `${entry.createdAt?`Добавлен ${new Date(entry.createdAt).toLocaleDateString('ru-RU')} · `:''}${entry.draft.variants.filter(variant=>variant.available).length} вариантов · ${entry.draft.images.length} фото`;
+
+async function catalogResponse(response:Response):Promise<CatalogResult>{
+  const data=(await response.json().catch(()=>null)??{}) as CatalogResult;
+  if(!response.ok)throw new CatalogRequestError(data.error??'',response.status);
+  return data;
+}
+
+async function catalogRequest(command:unknown,revision:number,signal?:AbortSignal){
+  return catalogResponse(await fetch('/api/catalog',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,command}),signal,
+  }));
+}
+
+function hostLabel(url:string){
+  try{return new URL(url).hostname.replace(/^www\./,'')}
+  catch{return url.slice(0,72)}
+}
+
+function originLabel(origin:CatalogEntry['origin'],words:CatalogWords){
+  switch(origin){
+    case 'customer-link':return words.source.customer;
+    case 'operator-import':return words.source.operator;
+    case 'bundled':return words.source.bundled;
+    default:return words.source.legacy;
+  }
+}
+
+function matchesScope(entry:CatalogEntry,scope:CatalogScope){
+  switch(scope){
+    case 'queue':return entry.queueState==='queued'&&!entry.published;
+    case 'customer':return entry.origin==='customer-link'&&!entry.published;
+    case 'published':return Boolean(entry.published);
+    case 'previous':return !entry.published&&entry.queueState!=='queued';
+    case 'all':return true;
+  }
+}
+
+function sameValue<T>(left:T,right:T){
+  return left===right||JSON.stringify(left)===JSON.stringify(right);
+}
+
+function removeEdit<T>(previous:Map<string,Editing<T>>,id:string){
+  if(!previous.has(id))return previous;
+  const next=new Map(previous);
+  next.delete(id);
+  return next;
+}
+
+function changeEdit<T>(previous:Map<string,Editing<T>>,id:string,base:T,value:T,initial=base){
+  const saved=previous.get(id)?.base??base;
+  if(sameValue(value,initial)&&sameValue(saved,base))return removeEdit(previous,id);
+  return new Map(previous).set(id,{base:saved,value});
+}
+
+function rebaseDraft(edit:Editing<CatalogDraft>,latest:CatalogDraft){
+  const next={...latest};
+  const keys=Object.keys({...edit.base,...edit.value}) as Array<keyof CatalogDraft>;
+  for(const key of keys){
+    if(sameValue(edit.value[key],edit.base[key]))continue;
+    if(!sameValue(latest[key],edit.base[key])&&!sameValue(latest[key],edit.value[key]))return undefined;
+    Object.assign(next,{[key]:edit.value[key]});
+  }
+  return next;
+}
+
+function editorDraft(draft:CatalogDraft):CatalogDraft{
+  const description=cleanGeneratedCatalogDescription(draft.description);
+  return description===draft.description?draft:{...draft,description};
+}
+
+function messageOf(error:unknown,fallback:string){
+  return error instanceof Error&&error.message?error.message:fallback;
+}
+
+function keepLatestJob<T extends CatalogJob>(previous:T|undefined,next:T){
+  return previous&&previous.updatedAt>next.updatedAt?previous:next;
+}
+
+function useJobStep(job:CatalogJob|undefined,kind:'batch-step'|'sale-step',onResult:(result:CatalogResult)=>void,requestError:string){
+  const [failure,setFailure]=useState<{id:string;updatedAt:number;message:string;retryAt:number}|null>(null);
+  const issue=failure&&job?.id===failure.id&&job.updatedAt===failure.updatedAt?failure:null;
+  useEffect(()=>{
+    if(!job||job.status!=='running'||issue?.retryAt===Infinity)return;
+    const controller=new AbortController();
+    const wait=Math.max(2500,job.leaseUntil-Date.now(),(job.retryAt??0)-Date.now(),(issue?.retryAt??0)-Date.now());
+    const timer=window.setTimeout(async()=>{
+      try{
+        const result=await catalogRequest({kind,id:job.id,...(kind==='batch-step'?{jobOnly:true}:{})},0,controller.signal);
+        if(controller.signal.aborted)return;
+        if(!result.batchJob&&!result.saleJob)throw new CatalogRequestError(requestError,404);
+        setFailure(null);
+        onResult(result);
+      }catch(error){
+        if(controller.signal.aborted)return;
+        const status=error instanceof CatalogRequestError?error.status:undefined;
+        const delay=status===401||status===403||status===404?Infinity:status===429?61_000:15_000;
+        setFailure({id:job.id,updatedAt:job.updatedAt,message:messageOf(error,requestError),retryAt:Date.now()+delay});
+      }
+    },wait);
+    return ()=>{window.clearTimeout(timer);controller.abort()};
+  },[issue,job,kind,onResult,requestError]);
+  return {issue,clearFailure:()=>setFailure(null)};
+}
+
+export function CatalogAdmin({initialEntryId,onDirtyChange}:{initialEntryId?:string;onDirtyChange?:(dirty:boolean)=>void}){
+  const {state,pricing}=useMarket(),lang=state.communication.language,w=catalogAdminCopy[lang],cw=pickLocale(collectionCopy,lang);
+  const [panel,setPanel]=useState<CatalogPanel>('products');
+  const [document,setDocument]=useState<CatalogDocument|null>(null),latestDocument=useRef<CatalogDocument|null>(null);
+  const [loadError,setLoadError]=useState(''),[busy,setBusy]=useState('');
+  const activeAction=useRef('');
+  const [notice,setNotice]=useState<Notice|null>(null);
+  const [urls,setUrls]=useState(''),[country,setCountry]=useState('США'),[collectionIds,setCollectionIds]=useState<string[]>([]);
+  const [saleJob,setSaleJob]=useState<CatalogSaleJob>(),[batchJob,setBatchJob]=useState<CatalogBatchJob>();
+  const [storeHealth,setStoreHealth]=useState<StoreHealth>({});
+  const [scope,setScope]=useState<CatalogScope>(initialEntryId?'all':'queue'),[filter,setFilter]=useState<CatalogFilter>('any');
+  const [search,setSearch]=useState(initialEntryId??'');
+  const [visibleCount,setVisibleCount]=useState(pageSize),[refreshClock,setRefreshClock]=useState(()=>Date.now());
+  const [selected,setSelected]=useState<string[]>([]),[open,setOpen]=useState<string|null>(initialEntryId??null);
+  const [pendingAction,setPendingAction]=useState<PendingAction|null>(null);
+  const [recheckProgress,setRecheckProgress]=useState<RecheckProgress|null>(null);
+  const [newCollection,setNewCollection]=useState<typeof emptyCollection|null>(null);
+  const [collectionError,setCollectionError]=useState('');
+  const [draftEdits,setDraftEdits]=useState(new Map<string,Editing<CatalogDraft>>());
+  const [collectionEdits,setCollectionEdits]=useState(new Map<string,Editing<CatalogCollection>>());
+  const dirty=draftEdits.size>0||collectionEdits.size>0||Boolean(newCollection&&(newCollection.name.trim()||newCollection.nameUz.trim()||newCollection.nameEn.trim()));
+  useEffect(()=>{onDirtyChange?.(dirty)},[dirty,onDirtyChange]);
+
+  const applyResult=useCallback((data:CatalogResult)=>{
+    const previous=latestDocument.current;
+    const patch=data.recheckPatch;
+    let next=data.document;
+    if(!next&&patch&&previous?.revision===patch.fromRevision){
+      const updates=new Map(patch.entries.map(entry=>[entry.id,entry]));
+      next={...previous,revision:patch.revision,
+        entries:previous.entries.map(entry=>updates.get(entry.id)??entry),availabilityReports:patch.availabilityReports};
+    }
+    if(next&&(!previous||next.revision>previous.revision)){
+      latestDocument.current=next;
+      setDocument(next);
+    }
+    const batch=data.batchJob,sale=data.saleJob;
+    if(batch)setBatchJob(previous=>keepLatestJob(previous,batch));
+    if(sale)setSaleJob(previous=>keepLatestJob(previous,sale));
+    if(data.storeHealth)setStoreHealth(data.storeHealth);
+  },[]);
+
+  const load=useCallback((signal?:AbortSignal)=>fetch('/api/catalog?admin=1',{cache:'no-store',signal})
+    .then(catalogResponse).then(data=>{
+    if(!data.document)throw new Error(w.loadFailed);
+    if(!signal?.aborted){
+      applyResult(data);
+      setLoadError('');
+      setRefreshClock(Date.now());
+    }
+    return latestDocument.current??data.document;
+  }),[applyResult,w.loadFailed]);
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    void load(controller.signal).catch(error=>{
+      if(!controller.signal.aborted)setLoadError(messageOf(error,w.loadFailed));
+    });
+    const timer=window.setInterval(()=>setRefreshClock(Date.now()),60_000);
+    return ()=>{controller.abort();window.clearInterval(timer)};
+  },[load,w.loadFailed]);
+
+  const applyJobStep=useCallback((data:CatalogResult)=>{
+    applyResult(data);
+    if(data.batchJob?.status==='completed'||data.saleJob?.status==='completed'){
+      void load().catch(error=>setNotice({tone:'warning',message:messageOf(error,w.loadFailed)}));
+    }
+  },[applyResult,load,w.loadFailed]);
+  const batchPolling=useJobStep(batchJob,'batch-step',applyJobStep,w.saveFailed);
+  const salePolling=useJobStep(saleJob,'sale-step',applyJobStep,w.saveFailed);
+
+  function startAction(kind:string){
+    if(activeAction.current)return false;
+    activeAction.current=kind;
+    setBusy(kind);
+    setNotice(null);
+    return true;
+  }
+
+  function finishAction(){
+    activeAction.current='';
+    setBusy('');
+  }
+
+  async function fail(error:unknown,recoverRevision=false,entryId?:string){
+    if(recoverRevision&&error instanceof CatalogRequestError&&error.status===409){
+      try{await load();setNotice({tone:'warning',message:w.catalogChanged,entryId});return}
+      catch{}
+    }
+    setNotice({tone:'error',message:messageOf(error,w.saveFailed),entryId});
+  }
+
+  async function call(command:unknown,revision=latestDocument.current?.revision){
+    if(revision===undefined)throw new Error(w.loading);
+    const data=await catalogRequest(command,revision);
+    applyResult(data);
+    return data;
+  }
+
+  async function refreshList(){
+    if(!startAction('reload'))return;
+    try{
+      await load();
+      batchPolling.clearFailure();
+      salePolling.clearFailure();
+    }catch(error){
+      setLoadError(messageOf(error,w.loadFailed));
+      if(latestDocument.current)await fail(error);
+    }finally{finishAction()}
+  }
+
+  async function controlJob(kind:'batch-control'|'sale-control',job:CatalogJob,resume:boolean){
+    if(!startAction(kind))return;
+    try{
+      await call({kind,id:job.id,resume},0);
+      if(kind==='batch-control')batchPolling.clearFailure();
+      else salePolling.clearFailure();
+    }catch(error){await fail(error,true)}
+    finally{finishAction()}
+  }
+
+  const importQueue=useMemo(()=>parseCatalogImportQueue(urls),[urls]);
+  const saleLink=importQueue.links.length===1&&isEbayStorefrontLink(importQueue.links[0]);
+  const batchActive=Boolean(batchJob&&batchJob.status!=='completed'),saleActive=Boolean(saleJob&&saleJob.status!=='completed');
+  const importBlocked=saleLink?saleJob?.status==='running':batchActive;
+  const linksTooLong=importQueue.links.some(link=>link.length>3000);
+  const importCapacityExceeded=importQueue.links.length>importLimit||linksTooLong;
+
+  async function importAll(){
+    const submitted=importQueue.links;
+    if(!submitted.length||importBlocked||importCapacityExceeded||activeAction.current)return;
+    if(saleLink&&saleJob?.status==='paused'&&(saleJob.sourceUrl!==submitted[0]
+      ||saleJob.country!==country||!sameValue(saleJob.collectionIds,collectionIds))
+      &&!window.confirm(w.replaceEbay))return;
+    if(!startAction('import'))return;
+    try{
+      if(saleLink)await call({kind:'sale-start',url:submitted[0],collectionIds,country},0);
+      else await call({kind:'batch-start',urls:submitted,collectionIds,country},0);
+      setUrls(current=>removeImportedCatalogLinks(current,submitted));
+      setNotice({tone:'success',message:w.jobSaved});
+    }catch(error){await fail(error)}
+    finally{finishAction()}
+  }
+
+  async function discover(){
+    if(importQueue.links.length!==1||linksTooLong||!startAction('discover'))return;
+    try{
+      const data=await call({kind:'discover',url:importQueue.links[0]});
+      if(data.urls?.length)setUrls(data.urls.join('\n'));
+      setNotice({tone:data.urls?.length?'success':'warning',message:data.urls?.length?`${w.linksFound}: ${data.urls.length}`:w.noLinksFound});
+    }catch(error){await fail(error)}
+    finally{finishAction()}
+  }
+
+  async function runBulk(kind:BulkKind,ids:string[],revision:number){
+    if(!ids.length||!startAction(kind))return;
+    try{
+      const data=await call({kind,ids},revision),skipped=data.skipped??[];
+      if(kind==='delete-drafts'){
+        setDraftEdits(current=>{
+          const next=new Map(current);
+          ids.forEach(id=>next.delete(id));
+          return next;
+        });
+      }
+      const rejected=new Set(data.skippedIds??[]);
+      const touched=new Set(ids);
+      setSelected(current=>current.filter(id=>!touched.has(id)||rejected.has(id)));
+      setPendingAction(null);
+      const message=kind==='publish'||kind==='confirm'
+        ?`Опубликовано: ${data.published??ids.length-skipped.length}${skipped.length?` · Пропущено: ${skipped.length}`:''}`
+        :kind==='hide'?`Карточек в архиве: ${ids.length}`:`Удалено черновиков: ${ids.length}`;
+      setNotice({tone:skipped.length?'warning':'success',message,details:skipped});
+    }catch(error){
+      setPendingAction(null);
+      await fail(error,true);
+    }finally{finishAction()}
+  }
+
+  function openBulk(kind:PendingAction['kind'],ids:string[]){
+    const revision=document?.revision;
+    if(revision===undefined||!ids.length||activeAction.current)return;
+    setPendingAction({kind,ids,revision});
+  }
+
+  async function recheck(ids:string[],manageSelection=false){
+    const chunks=catalogRecheckBatches(ids);
+    if(!chunks.length||!startAction('recheck'))return;
+    const total=chunks.reduce((sum,chunk)=>sum+chunk.length,0);
+    const attentionIds:string[]=[],details:string[]=[];
+    let done=0,attention=0;
+    setRecheckProgress({done,total,attention});
+    try{
+      for(const chunk of chunks){
+        let data:CatalogResult;
+        try{data=await call({kind:'recheck',ids:chunk,patchOnly:true})}
+        catch(error){
+          if(!(error instanceof CatalogRequestError)||error.status!==409)throw error;
+          const refreshed=await load();
+          data=await call({kind:'recheck',ids:chunk,patchOnly:true},refreshed.revision);
+        }
+        const results=data.recheckOutcomes??chunk.map((id,index)=>{
+          const result=data.recheckResults?.[index];
+          return {id,status:result?.endsWith(': проверено')?'checked':'review',message:result};
+        });
+        for(const [index,outcome] of results.entries()){
+          if(outcome.status==='checked')continue;
+          attentionIds.push(outcome.id);
+          attention++;
+          const detail=data.recheckResults?.[index]??outcome.message;
+          if(detail)details.push(detail);
+        }
+        done+=chunk.length;
+        setRecheckProgress({done,total,attention});
+      }
+      if(manageSelection)setSelected(attentionIds);
+      setNotice({tone:attention?'warning':'success',message:`Обработано: ${done} из ${total} · Требуют внимания: ${attention}`,details});
+    }catch(error){
+      if(manageSelection)setSelected([...attentionIds,...chunks.flat().slice(done)]);
+      setNotice({tone:'warning',message:`Обработано: ${done} из ${total} · Осталось: ${total-done}. ${messageOf(error,w.saveFailed)}`,details});
+    }finally{setRecheckProgress(null);finishAction()}
+  }
+
+  async function refreshDue(){
+    if(!startAction('refresh-due'))return;
+    try{
+      const data=await call({kind:'refresh-due'}),result=data.refreshResult;
+      const message=result
+        ?`Проверено: ${result.checked} · В наличии: ${result.available} · Нет в наличии: ${result.soldOut} · Требуют внимания: ${result.unknown+result.failed}${result.skipped?` · Пропущено: ${result.skipped}`:''}`
+        :'Проверка источников завершена.';
+      setNotice({tone:result&&(result.unknown||result.failed)?'warning':'success',message});
+    }catch(error){await fail(error)}
+    finally{finishAction()}
+  }
+
+  async function saveDraft(entry:CatalogEntry,value:CatalogDraft){
+    const current=latestDocument.current?.entries.find(item=>item.id===entry.id);
+    const base=draftEdits.get(entry.id)?.base??entry.draft;
+    if(!current||!sameValue(base,current.draft)){
+      setNotice({tone:'warning',message:w.remoteEdit,entryId:entry.id});
+      return;
+    }
+    if(!startAction('edit'))return;
+    try{
+      await call({kind:'edit',id:entry.id,draft:value});
+      setDraftEdits(previous=>removeEdit(previous,entry.id));
+      setNotice({tone:'success',message:'Карточка сохранена',entryId:entry.id});
+    }catch(error){await fail(error,true,entry.id)}
+    finally{finishAction()}
+  }
+
+  async function saveCollection(collection:CatalogCollection){
+    const current=latestDocument.current?.collections.find(item=>item.id===collection.id);
+    const base=collectionEdits.get(collection.id)?.base;
+    if(!current||(base&&!sameValue(base,current))){
+      setNotice({tone:'warning',message:w.remoteCollection});
+      return;
+    }
+    if(!startAction('collection'))return;
+    try{
+      await call({kind:'collection',collection});
+      setCollectionEdits(previous=>removeEdit(previous,collection.id));
+      setNotice({tone:'success',message:cw.saved});
+    }catch(error){await fail(error,true)}
+    finally{finishAction()}
+  }
+
+  async function addCollection(){
+    if(!newCollection?.name.trim()||!document||document.collections.length>=catalogMaxCollections||!startAction('collection'))return;
+    setCollectionError('');
+    const id='collection-'+crypto.randomUUID();
+    try{
+      await call({kind:'collection',collection:{id,name:newCollection.name.trim(),nameUz:newCollection.nameUz.trim(),
+        nameEn:newCollection.nameEn.trim(),description:'',visible:true,position:document.collections.length}});
+      setCollectionIds(ids=>ids.length<collectionPerImportLimit?[...ids,id]:ids);
+      setNewCollection(null);
+      setNotice({tone:'success',message:cw.created});
+    }catch(error){
+      setCollectionError(messageOf(error,w.saveFailed));
+      if(error instanceof CatalogRequestError&&error.status===409)await fail(error,true);
+    }
+    finally{finishAction()}
+  }
+
+  const indexed=useMemo(()=>{
+    const scopes:CatalogScope[]=['queue','customer','published','previous','all'];
+    const counts:Record<CatalogScope,number>={queue:0,customer:0,published:0,previous:0,all:0};
+    const reportsById=new Map<string,NonNullable<CatalogDocument['availabilityReports']>>();
+    for(const report of document?.availabilityReports??[]){
+      if(report.resolvedAt)continue;
+      const reports=reportsById.get(report.productId);
+      if(reports)reports.push(report);
+      else reportsById.set(report.productId,[report]);
+    }
+    const rows=(document?.entries??[]).map(entry=>{
+      for(const scope of scopes)if(matchesScope(entry,scope))counts[scope]++;
+      const {draft}=entry;
+      const issues=catalogPublicationIssues(entry,'publish',refreshClock,pricing.rates);
+      return {
+        entry,issues,reports:reportsById.get(entry.id)??[],
+        due:isWatchedCatalogEntry(entry)&&!isManualCatalogSource(draft.sourceUrl)&&catalogRefreshDueAt(entry)<=refreshClock,
+        canConfirm:!entry.autoManaged&&!catalogPublicationIssues(entry,'confirm',refreshClock,pricing.rates).length,
+        canDelete:!entry.published&&!isBundledCatalogEntry(entry.id),
+        search:[entry.id,draft.name,draft.brand,draft.sourceUrl].join(' ').toLocaleLowerCase(),
+      };
+    });
+    rows.sort((a,b)=>Number(Boolean(b.issues.length||b.reports.length))-Number(Boolean(a.issues.length||a.reports.length))||(b.entry.createdAt??0)-(a.entry.createdAt??0));
+    return {rows,counts,refreshBatch:document?dueCatalogEntries(document,refreshClock).length:0};
+  },[document,pricing.rates,refreshClock]);
+
+  const editedFilter=filter==='edited'?draftEdits:null;
+  const filtered=useMemo(()=>{
+    const query=search.trim().toLocaleLowerCase();
+    const directEntry=indexed.rows.find(row=>row.entry.id===search.trim());
+    return indexed.rows.filter(row=>{
+      const {entry,issues,reports}=row;
+      const matches=directEntry?entry.id===directEntry.entry.id:row.search.includes(query);
+      if(!matchesScope(entry,scope)||!matches)return false;
+      switch(filter){
+        case 'published':return Boolean(entry.published);
+        case 'draft':return !entry.published;
+        case 'attention':return Boolean(issues.length||reports.length);
+        case 'stale':return row.due;
+        case 'noImage':return !entry.draft.image;
+        case 'noVariants':return !entry.draft.variants.some(isOrderableVariant);
+        case 'edited':return editedFilter?.has(entry.id);
+        default:return true;
+      }
+    });
+  },[indexed,scope,search,filter,editedFilter]);
+
+  const matchingIds=filtered.map(row=>row.entry.id);
+  const selection=new Set(selected);
+  const visibleSelection=filtered.filter(row=>selection.has(row.entry.id));
+  const selectedIds=visibleSelection.map(row=>row.entry.id);
+  const selectedConfirm=visibleSelection.filter(row=>row.canConfirm&&!draftEdits.has(row.entry.id)).map(row=>row.entry.id);
+  const selectedDelete=visibleSelection.filter(row=>row.canDelete).map(row=>row.entry.id);
+  const selectedHide=visibleSelection.filter(row=>row.entry.published||row.entry.queueState!=='archived').map(row=>row.entry.id);
+  const pendingRows=filtered.filter(({entry})=>!entry.published&&entry.queueState==='queued'&&!draftEdits.has(entry.id));
+  const publishable=pendingRows.filter(row=>!row.entry.autoManaged&&!row.issues.length).map(row=>row.entry.id);
+  const confirmable=pendingRows.filter(row=>row.canConfirm&&row.issues.length>0).map(row=>row.entry.id);
+  const allMatchingSelected=matchingIds.length>0&&selectedIds.length===matchingIds.length;
+  const shown=Math.min(visibleCount,filtered.length);
+  const hasFilters=Boolean(search.trim()||filter!=='any');
+  const hideGlobalNotice=Boolean(notice?.entryId===open&&panel==='products'
+    &&filtered.slice(0,shown).some(row=>row.entry.id===open));
+  const importStatus=batchJob?.status==='running'||saleJob?.status==='running'?w.importActive:batchActive||saleActive?w.importPaused:'';
+  const importError=batchPolling.issue?.message??salePolling.issue?.message;
+  const pendingTitle=pendingAction?.kind==='confirm'?w.confirmTitle:pendingAction?.kind==='hide'?w.hideTitle:w.deleteTitle;
+  const pendingHint=pendingAction?.kind==='confirm'?w.confirmHint:pendingAction?.kind==='hide'?w.hideHint:w.deleteHint;
+  const pendingLabel=pendingAction?.kind==='confirm'?w.confirm:pendingAction?.kind==='hide'?w.hide:w.delete;
+
+  if(!document)return <section className="surface admin-section catalog-load-state">
+    {loadError?<><p role="alert">{loadError}</p><button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void refreshList()}><RefreshCw className={busy?'spin':''}/>{busy?w.refreshing:w.retry}</button></>
+      :<p role="status"><Loader2 className="spin" aria-hidden="true"/>{w.loading}</p>}
+  </section>;
+
+  function resetList(){
+    setSelected([]);
+    setVisibleCount(pageSize);
+  }
+
+  function showProduct(id:string){
+    setPanel('products');
+    setScope('all');
+    setFilter('any');
+    setSearch(id);
+    resetList();
+    setOpen(id);
+  }
+
+  function openCollectionForm(){
+    setCollectionError('');
+    setNewCollection(emptyCollection);
+  }
+
+  return <section className="catalog-workspace">
+    <div className="catalog-workspace-toolbar">
+      <nav className="catalog-workspace-nav" aria-label={w.workspace}>
+        {([{id:'products',Icon:Package},{id:'imports',Icon:Link2},{id:'collections',Icon:FolderPlus}] as const).map(({id,Icon})=>
+          <button key={id} type="button" className={panel===id?'active':''} aria-pressed={panel===id}
+            aria-controls={`catalog-panel-${id}`} onClick={()=>setPanel(id)}>
+            <Icon size={17} aria-hidden="true"/>{w[id]}
+          </button>)}
+      </nav>
+      <button className="btn secondary catalog-reload" type="button" disabled={!!busy} onClick={()=>void refreshList()}
+        aria-label={busy==='reload'?w.refreshing:w.reload} title={w.reload}>
+        <RefreshCw className={busy==='reload'?'spin':''} size={16} aria-hidden="true"/><span>{busy==='reload'?w.refreshing:w.reload}</span>
+      </button>
+      {importStatus&&<button type="button" className="catalog-job-shortcut text-button" onClick={()=>setPanel('imports')}>
+        {importStatus===w.importActive&&<Loader2 size={15} className="spin" aria-hidden="true"/>}{importStatus}
+      </button>}
+    </div>
+
+    <div className="catalog-workspace-feedback" aria-live="polite" aria-atomic="false">
+      {notice&&!hideGlobalNotice&&<div className={`notice ${notice.tone==='success'?'':notice.tone}`}>
+        <p>{notice.message}</p>
+        {Boolean(notice.details?.length)&&<details><summary>{w.results} ({notice.details?.length})</summary>
+          <ul>{notice.details?.map((detail,index)=><li key={index}>{detail}</li>)}</ul>
+        </details>}
+      </div>}
+      {recheckProgress&&<div className="catalog-recheck-progress" role="status">
+        <label htmlFor="catalog-recheck-progress">Обработано: {recheckProgress.done} из {recheckProgress.total} · Требуют внимания: {recheckProgress.attention}</label>
+        <progress id="catalog-recheck-progress" max={recheckProgress.total} value={recheckProgress.done}/>
+      </div>}
+    </div>
+
+    <section id="catalog-panel-products" className="surface admin-section catalog-review" aria-labelledby="catalog-products-title" hidden={panel!=='products'}>
+      <h2 id="catalog-products-title" className="sr-only">{w.products}</h2>
+      <nav className="catalog-scope-tabs" aria-label={w.filter}>
+        {(['queue','customer','published','previous','all'] as const).map(tab=><button type="button" key={tab}
+          className={scope===tab?'active':''} aria-pressed={scope===tab} disabled={!!busy}
+          onClick={()=>{setScope(tab);resetList()}}>{w[tab]}<span>{indexed.counts[tab]}</span></button>)}
+      </nav>
+      <div className="catalog-review-controls">
+        <label><span>{w.search}</span><input type="search" placeholder={w.searchHint} value={search} disabled={!!busy}
+          onChange={event=>{setSearch(event.target.value);resetList()}}/></label>
+        <label><span>{w.filter}</span><select value={filter} disabled={!!busy}
+          onChange={event=>{setFilter(event.target.value as CatalogFilter);resetList()}}>
+          {filterOptions.map(option=><option key={option} value={option}>{w[option]}</option>)}
+        </select></label>
+        {hasFilters&&<button type="button" className="text-button" disabled={!!busy} onClick={()=>{setSearch('');setFilter('any');resetList()}}>
+          {w.resetFilters}
+        </button>}
+      </div>
+
+      {(indexed.refreshBatch>0||publishable.length>0||confirmable.length>0)&&<div className="catalog-bulk-actions">
+        {indexed.refreshBatch>0&&<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void refreshDue()}>
+          {busy==='refresh-due'?<Loader2 className="spin" aria-hidden="true"/>:<RefreshCw aria-hidden="true"/>}{w.refreshDue} ({indexed.refreshBatch})
+        </button>}
+        {publishable.length>0&&<button type="button" className="btn primary" disabled={!!busy}
+          onClick={()=>void runBulk('publish',publishable,document.revision)}>
+          <Send aria-hidden="true"/>{w.publishReady} ({publishable.length})
+        </button>}
+        {confirmable.length>0&&<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>openBulk('confirm',confirmable)}>
+          <BadgeCheck aria-hidden="true"/>{w.confirmReady} ({confirmable.length})
+        </button>}
+      </div>}
+
+      <div className="catalog-selection-toolbar">
+        <span aria-live="polite">{selectedIds.length?`${w.selected}: ${selectedIds.length} · `:''}{w.found}: {filtered.length}</span>
+        {matchingIds.length>0&&<button type="button" className="btn secondary" disabled={!!busy}
+          onClick={()=>setSelected(allMatchingSelected?[]:matchingIds)}>
+          {allMatchingSelected?w.clearSelection:`${w.selectMatching} (${matchingIds.length})`}
+        </button>}
+      </div>
+      {selectedIds.length>0&&<div className="catalog-selection-actions" role="group" aria-label={w.actions}>
+        <button type="button" className="btn secondary" disabled={!!busy} onClick={()=>void recheck(selectedIds,true)}>
+          {busy==='recheck'?<Loader2 className="spin" aria-hidden="true"/>:<RefreshCw aria-hidden="true"/>}{w.recheck} ({selectedIds.length})
+        </button>
+        {selectedConfirm.length>0&&<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>openBulk('confirm',selectedConfirm)}>
+          <BadgeCheck aria-hidden="true"/>{w.confirm} ({selectedConfirm.length})
+        </button>}
+        {selectedHide.length>0&&<button type="button" className="btn secondary" disabled={!!busy} onClick={()=>openBulk('hide',selectedHide)}>
+          <EyeOff aria-hidden="true"/>{w.hide} ({selectedHide.length})
+        </button>}
+        {selectedDelete.length>0&&<button type="button" className="btn catalog-delete-action" disabled={!!busy} onClick={()=>openBulk('delete-drafts',selectedDelete)}>
+          <Trash2 aria-hidden="true"/>{w.delete} ({selectedDelete.length})
+        </button>}
+        {!allMatchingSelected&&<button type="button" className="text-button" disabled={!!busy} onClick={()=>setSelected([])}>{w.clearSelection}</button>}
+      </div>}
+
+      <div className="catalog-drafts">
+        {filtered.slice(0,shown).map(({entry,issues,reports,canConfirm,canDelete})=>{
+          const {id,draft}=entry,expanded=open===id,edited=draftEdits.get(id);
+          const conflict=Boolean(edited&&expanded&&!sameValue(edited.base,draft));
+          const merged=edited&&conflict?rebaseDraft(edited,draft):undefined;
+          const visibleDraft=edited?.value??(expanded?editorDraft(draft):draft);
+          const status=entry.published?w.live:entry.autoHiddenAt?w.soldOut:entry.queueState==='archived'?w.hidden:issues.length?w.needsReview:entry.queueState==='queued'?w.inQueue:w.draftState;
+          const statusClass=entry.published?'draft-live':entry.autoHiddenAt||issues.length?'draft-review':entry.queueState==='queued'?'draft-new':'draft-ready';
+          const detail=entry.refresh?.lastError??draft.lastCheckError??issues.join(' · ');
+          const verdict=detail?catalogQueueVerdict(detail,entry.refresh?.status==='sold-out'):undefined;
+          const image=safeImage(draft.image,draft.sourceUrl);
+          return <article id={`catalog-${id}`} key={id} className={`catalog-draft${expanded?' expanded':''}`}>
+            <label className="catalog-select">
+              <input type="checkbox" aria-label={`${w.selected} — ${draft.name||w.unnamed}`} checked={selection.has(id)} disabled={!!busy}
+                onChange={event=>setSelected(current=>event.target.checked?[...current,id]:current.filter(item=>item!==id))}/>
+              <span className={statusClass}>{status}</span>
+            </label>
+            <button className="catalog-draft-summary" type="button" aria-expanded={expanded} aria-controls={expanded?`catalog-editor-${id}`:undefined}
+              onClick={()=>setOpen(expanded?null:id)}>
+              {image?<img src={image} alt="" loading="lazy"/>:<span aria-hidden="true"><ImageIcon/></span>}
+              <div>
+                <b>{draft.name||w.unnamed}</b>
+                <small className="catalog-card-store">{hostLabel(draft.sourceUrl)} · {originLabel(entry.origin,w)}</small>
+                <span className="catalog-card-price">{draft.price!==undefined&&draft.price>0
+                  ?`${draft.price} ${draft.currency||`· ${w.noCurrency}`}`:w.noPrice}</span>
+                {verdict&&<em>{verdict.text}</em>}
+                {reports.length>0&&<small>{w.reports}: {reports.length}</small>}
+                {edited&&<small className="catalog-edit-indicator">{w.unsaved}</small>}
+                {draft.confirmedAt!==undefined&&<span className="catalog-operator-confirmed"><BadgeCheck aria-hidden="true"/>{operatorConfirmedLabel(draft.confirmedAt)}</span>}
+              </div>
+              <ChevronDown className={expanded?'open':''} aria-hidden="true"/>
+            </button>
+            {verdict?.action&&!(verdict.action==='delete'&&!canDelete)&&<button type="button" className="btn secondary catalog-quick-action" disabled={!!busy}
+              onClick={()=>{
+                if(verdict.action==='recheck')void recheck([id]);
+                else if(verdict.action==='delete')openBulk('delete-drafts',[id]);
+                else setOpen(id);
+              }}>{verdict.label}</button>}
+            {expanded&&<DraftEditor id={`catalog-editor-${id}`} entry={entry} value={visibleDraft}
+              collections={document.collections} disabled={!!busy} dirty={Boolean(edited)} conflict={conflict} canDelete={canDelete}
+              canPublish={!issues.length} canConfirm={canConfirm} words={w} now={refreshClock} reports={reports}
+              feedback={notice?.entryId===id?notice:undefined}
+              onChange={value=>setDraftEdits(current=>changeEdit(current,id,draft,value,editorDraft(draft)))}
+              onReset={()=>setDraftEdits(current=>removeEdit(current,id))}
+              onRebase={merged?()=>setDraftEdits(current=>changeEdit(removeEdit(current,id),id,draft,merged,editorDraft(draft))):undefined}
+              onDelete={()=>openBulk('delete-drafts',[id])}
+              onSave={()=>void saveDraft(entry,visibleDraft)}
+              onPublish={()=>void runBulk('publish',[id],document.revision)}
+              onConfirm={()=>openBulk('confirm',[id])}
+              onHide={()=>openBulk('hide',[id])}/>}
+          </article>;
+        })}
+      </div>
+      {!shown&&<div className="catalog-empty-state">
+        <p>{hasFilters?w.noMatching:w.empty}</p>
+        {!hasFilters&&scope==='queue'&&<button type="button" className="btn secondary" onClick={()=>setPanel('imports')}><Link2 aria-hidden="true"/>{w.addLinks}</button>}
+      </div>}
+      {shown>0&&<div className="catalog-list-footer">
+        <span>{w.shown}: {shown} / {filtered.length}</span>
+        {shown<filtered.length&&<button type="button" className="btn secondary" onClick={()=>setVisibleCount(count=>count+pageSize)}>
+          {w.showMore} ({Math.min(pageSize,filtered.length-shown)})
+        </button>}
+      </div>}
+    </section>
+
+    <section id="catalog-panel-imports" className="surface catalog-importer" aria-labelledby="catalog-import-title" hidden={panel!=='imports'}>
+      <div className="catalog-import-intro">
+        <h2 id="catalog-import-title">{w.imports}</h2>
+        <p>{w.importIntro}</p>
+      </div>
+      {importError&&<div className="notice warning" role="status">{importError}</div>}
+      <div className="catalog-import-form">
+        <div className="paste-field-head">
+          <label htmlFor="catalog-import-urls">{w.importLinks}</label>
+          <PasteButton targetId="catalog-import-urls" locale={lang} multiline disabled={!!busy} onPaste={setUrls}/>
+        </div>
+        <textarea id="catalog-import-urls" aria-describedby="catalog-import-summary" aria-invalid={importCapacityExceeded||undefined}
+          disabled={!!busy} value={urls} onChange={event=>setUrls(event.target.value)}
+          placeholder={'https://shop.example/products/item-1\nhttps://shop.example/products/item-2'}/>
+        <div id="catalog-import-summary" className="catalog-import-queue-summary" aria-live="polite">
+          <span>{w.uniqueLinks}: {importQueue.links.length}</span>
+          {importQueue.duplicates>0&&<span>{w.duplicates}: {importQueue.duplicates}</span>}
+          {importQueue.invalid.length>0&&<span>{w.invalidLines}: {importQueue.invalid.length}</span>}
+        </div>
+        {importCapacityExceeded&&<p className="notice warning" role="alert">{w.importLimit}</p>}
+        <CatalogStoreHealth queue={importQueue.links} health={storeHealth}/>
+        <details className="catalog-import-options">
+          <summary>{w.importOptions}</summary>
+          <label>{w.dispatchCountry}<input value={country} maxLength={80} disabled={!!busy} onChange={event=>setCountry(event.target.value)}/></label>
+          <fieldset>
+            <legend>{w.collections}</legend>
+            <div>{document.collections.map(collection=><label key={collection.id}>
+              <input type="checkbox" checked={collectionIds.includes(collection.id)}
+                disabled={!!busy||collectionIds.length>=collectionPerImportLimit&&!collectionIds.includes(collection.id)}
+                onChange={event=>setCollectionIds(current=>event.target.checked?[...current,collection.id]:current.filter(id=>id!==collection.id))}/>
+              {collection.name}</label>)}
+              <button type="button" className="text-button" disabled={!!busy||document.collections.length>=catalogMaxCollections}
+                onClick={openCollectionForm}><FolderPlus size={16} aria-hidden="true"/>{cw.modalTitle}</button>
+            </div>
+          </fieldset>
+        </details>
+        <div className="catalog-import-actions">
+          <button type="button" className="btn primary" disabled={!!busy||!importQueue.links.length||importBlocked||importCapacityExceeded} onClick={()=>void importAll()}>
+            {busy==='import'?<Loader2 className="spin" aria-hidden="true"/>:<Link2 aria-hidden="true"/>}
+            {saleLink?w.startEbay:`${w.addLinks} (${importQueue.links.length})`}
+          </button>
+          {!saleLink&&<button type="button" className="btn secondary" disabled={!!busy||importQueue.links.length!==1||linksTooLong} onClick={()=>void discover()}>
+            {busy==='discover'?<Loader2 className="spin" aria-hidden="true"/>:<Package aria-hidden="true"/>}{w.discoverItems}
+          </button>}
+        </div>
+        {importBlocked&&<p className="micro">{w.finishImportFirst}</p>}
+      </div>
+      {batchJob&&<CatalogBatchProgress key={batchJob.id} job={batchJob} disabled={!!busy}
+        onControl={()=>void controlJob('batch-control',batchJob,batchJob.status==='paused')}
+        onRetry={failed=>setUrls(current=>{
+          const present=new Set(parseCatalogImportQueue(current).links);
+          return [current.trimEnd(),...failed.filter(link=>!present.has(link))].filter(Boolean).join('\n');
+        })}
+        onOpen={id=>{if(!latestDocument.current?.entries.some(entry=>entry.id===id))void refreshList();showProduct(id)}}/>}
+      {saleJob&&<CatalogSaleProgress job={saleJob} disabled={!!busy} onControl={()=>void controlJob('sale-control',saleJob,saleJob.status==='paused')}/>}
+    </section>
+
+    <section id="catalog-panel-collections" className="surface admin-section catalog-collection-panel" aria-labelledby="catalog-collections-title" hidden={panel!=='collections'}>
+      <div className="admin-section-head">
+        <div><h2 id="catalog-collections-title">{cw.title}</h2><p>{cw.intro}</p></div>
+        <button className="btn primary" type="button" disabled={!!busy||document.collections.length>=catalogMaxCollections} onClick={openCollectionForm}>
+          <FolderPlus aria-hidden="true"/>{cw.create}
+        </button>
+      </div>
+      <div className="catalog-collections">
+        {document.collections.length?[...document.collections].sort((a,b)=>a.position-b.position).map(collection=>{
+          const edit=collectionEdits.get(collection.id);
+          return <CollectionRow key={collection.id} value={edit?.value??collection} words={cw} workspace={w} disabled={!!busy}
+            dirty={Boolean(edit)} conflict={Boolean(edit&&!sameValue(edit.base,collection))}
+            onChange={value=>setCollectionEdits(current=>changeEdit(current,collection.id,collection,value))}
+            onReset={()=>setCollectionEdits(current=>removeEdit(current,collection.id))}
+            onSave={value=>void saveCollection(value)}/>;
+        }):<p className="micro">{cw.empty}</p>}
+      </div>
+    </section>
+
+    <Modal open={newCollection!==null} onClose={()=>{if(!busy)setNewCollection(null)}} title={cw.modalTitle} description={cw.modalText} locale={lang}>
+      <form className="collection-create-form" onSubmit={event=>{event.preventDefault();void addCollection()}}>
+        <fieldset className="collection-presets"><legend>{cw.presets}</legend><div>{collectionPresets.map(preset=>
+          <button key={preset.name} type="button" className="btn secondary" disabled={!!busy} onClick={()=>setNewCollection(preset)}>
+            {pickLocale({ru:preset.name,uz:preset.nameUz,en:preset.nameEn},lang)}
+          </button>)}</div></fieldset>
+        <label>{cw.field} · RU<input autoFocus maxLength={80} required disabled={!!busy} value={newCollection?.name??''}
+          onChange={event=>setNewCollection(value=>value?{...value,name:event.target.value}:value)}/></label>
+        <label>{cw.field} · UZ<input maxLength={80} disabled={!!busy} value={newCollection?.nameUz??''}
+          onChange={event=>setNewCollection(value=>value?{...value,nameUz:event.target.value}:value)}/></label>
+        <label>{cw.field} · EN<input maxLength={80} disabled={!!busy} value={newCollection?.nameEn??''}
+          onChange={event=>setNewCollection(value=>value?{...value,nameEn:event.target.value}:value)}/></label>
+        {collectionError&&<p className="notice error" role="alert">{collectionError}</p>}
+        <button className="btn primary" type="submit" disabled={!!busy||!newCollection?.name.trim()}>{busy?cw.saving:cw.submit}</button>
+      </form>
+    </Modal>
+
+    <Modal locale={lang} open={Boolean(pendingAction)} onClose={()=>{if(!busy)setPendingAction(null)}} title={pendingTitle} description={pendingHint}>
+      <p>{w.cardCount}: {pendingAction?.ids.length??0}</p>
+      <div className="catalog-delete-dialog-actions">
+        <button type="button" className="btn secondary" autoFocus disabled={!!busy} onClick={()=>setPendingAction(null)}>{w.cancel}</button>
+        <button type="button" className={`btn ${pendingAction?.kind==='delete-drafts'?'catalog-delete-action':'primary'}`} disabled={!!busy||!pendingAction}
+          onClick={()=>{if(pendingAction)void runBulk(pendingAction.kind,pendingAction.ids,pendingAction.revision)}}>
+          {busy&&<Loader2 className="spin" aria-hidden="true"/>}{pendingLabel}
+        </button>
+      </div>
+    </Modal>
+  </section>;
 }
 function catalogDate(value?:number){return typeof value==='number'&&Number.isFinite(value)?new Date(value).toLocaleString('ru-RU'):'Нет данных'}
 function operatorConfirmedLabel(confirmedAt:number){return `Наличие подтверждено оператором ${new Date(confirmedAt).toLocaleDateString('ru-RU')}`}
@@ -202,29 +820,216 @@ function CatalogRefreshDiagnostics({entry}:{entry:CatalogEntry}){
   {draft.confirmedAt!==undefined&&<p className="catalog-operator-confirmed"><BadgeCheck aria-hidden="true"/>{operatorConfirmedLabel(draft.confirmedAt)} · следующий успешный ответ магазина заменит эту отметку</p>}
  </section>
 }
-function CollectionRow({value,words,disabled,onSave}:{value:CatalogCollection;words:CollectionWords;disabled:boolean;onSave:(v:CatalogCollection)=>void}){const [draft,setDraft]=useState(value);return <article><span className="catalog-collection-name"><b aria-hidden="true">RU</b><input aria-label={words.name} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></span><span className="catalog-collection-name"><b aria-hidden="true">UZ</b><input aria-label={words.nameUz} placeholder="UZ" value={draft.nameUz} onChange={e=>setDraft({...draft,nameUz:e.target.value})}/></span><span className="catalog-collection-name"><b aria-hidden="true">EN</b><input aria-label={words.nameEn} placeholder="EN" value={draft.nameEn} onChange={e=>setDraft({...draft,nameEn:e.target.value})}/></span><label><input type="checkbox" checked={draft.visible} onChange={e=>setDraft({...draft,visible:e.target.checked})}/>{words.visible}</label><button className="btn secondary" disabled={disabled||draft.name.trim().length<1} onClick={()=>onSave(draft)}><Check/>{words.save}</button></article>}
-function DraftEditor({id,entry,collections,disabled,canDelete,onDelete,onSave,onPublish,onConfirm,onHide}:{id:string;entry:CatalogEntry;collections:CatalogCollection[];disabled:boolean;canDelete:boolean;onDelete:()=>void;onSave:(v:CatalogDraft)=>void;onPublish:()=>void;onConfirm:()=>void;onHide:()=>void}){
- const {draft}=entry;
- // The store keeps these cards current: the server keeps its price, photos and variants on save, so they are not editable here.
- const store=!!entry.autoManaged;
- const [value,setValue]=useState<CatalogDraft>(()=>({...draft,description:cleanGeneratedCatalogDescription(draft.description)})),issues=catalogIssues(value),gallery=dedupeSafeImages(value.images,value.sourceUrl);
- return <div id={id} className="catalog-editor">
-  <CatalogRefreshDiagnostics entry={entry}/>
-  <div className="two-fields"><label>Название<input value={value.name} onChange={e=>setValue({...value,name:e.target.value})}/></label><label>Цена<input type="number" min="0" step=".01" disabled={store} value={value.price??''} onChange={e=>setValue({...value,price:e.target.value?Number(e.target.value):undefined})}/></label></div>
-  <label>Главное фото<input type="url" disabled={store} value={value.image} onChange={e=>setValue({...value,image:e.target.value})}/></label>
-  {store&&<p className="catalog-variant-empty">Цена, фото и варианты обновляются из магазина автоматически. Лишний цвет или размер можно убрать ниже; чтобы править остальное вручную, уберите карточку из показа — она перестанет обновляться.</p>}
-  <VariantQuickRemove variants={value.variants} excluded={value.excludedOptions} store={store} onChange={(variants,excludedOptions)=>setValue({...value,variants,excludedOptions})}/>
-  <fieldset><legend>Подборки</legend><div>{collections.map(c=><label key={c.id}><input type="checkbox" checked={value.collectionIds.includes(c.id)} onChange={e=>setValue({...value,collectionIds:e.target.checked?[...value.collectionIds,c.id]:value.collectionIds.filter(id=>id!==c.id)})}/>{c.name}</label>)}</div></fieldset>
-  {issues.length>0&&<p className="catalog-issues">Перед публикацией: {issues.join(', ')}</p>}
-  <div className="catalog-editor-actions"><button className="btn secondary" disabled={disabled} onClick={()=>onSave(value)}><Check/>Сохранить</button><button className="btn primary" disabled={disabled||issues.length>0} onClick={onPublish}><Send/>Опубликовать</button><button className="btn secondary" disabled={disabled||entry.autoManaged} title="Вы сами проверили наличие в магазине: карточка публикуется с отметкой оператора" onClick={onConfirm}><BadgeCheck/>Наличие проверил — опубликовать</button><button className="text-button" disabled={disabled} onClick={onHide}><EyeOff/>Убрать из показа</button>{canDelete&&<button className="btn catalog-delete-action" disabled={disabled} onClick={onDelete}><Trash2/>Удалить</button>}</div>
-  <details className="catalog-editor-more"><summary>Дополнительно: бренд, вес, доставка, описание, варианты</summary>
-  <div className="two-fields"><label>Бренд<input value={value.brand} onChange={e=>setValue({...value,brand:e.target.value})}/></label><label>Категория<select value={value.category} onChange={e=>setValue({...value,category:e.target.value as CatalogDraft['category']})}>{catalogCategories.map(c=><option key={c}>{c}</option>)}</select></label><label>Страна<input value={value.country} onChange={e=>setValue({...value,country:e.target.value})}/></label><label>Валюта<input maxLength={3} disabled={store} value={value.currency} onChange={e=>setValue({...value,currency:e.target.value.toUpperCase()})}/></label><label>Цена до скидки<input type="number" min="0" step=".01" value={value.referencePrice??''} onChange={e=>setValue({...value,referencePrice:e.target.value?Number(e.target.value):undefined})}/></label><label>Вес с коробкой, кг<input type="number" min=".01" max="49.5" step=".01" value={value.boxedWeight} onChange={e=>setValue({...value,boxedWeight:Number(e.target.value)})}/></label><label title="Меньше — выше на витрине; пусто — без позиции, карточка идёт после позиционированных">Позиция на витрине<input type="number" inputMode="numeric" min="0" max="1000" step="1" placeholder="без позиции" value={value.rank??''} onChange={e=>setValue({...value,rank:e.target.value===''?undefined:Math.min(1000,Math.max(0,Math.trunc(Number(e.target.value))||0))})}/></label></div>
-  <div className="catalog-shipping-editor"><label>Доставка магазина до склада Atlas, USD<input type="number" min="0" max="10000" step=".01" value={value.sourceShippingUsd??10} onChange={e=>setValue({...value,sourceShippingUsd:e.target.value===''?0:Number(e.target.value)})}/></label><label className="catalog-shipping-estimate"><input type="checkbox" checked={value.sourceShippingEstimated!==false} onChange={e=>setValue({...value,sourceShippingEstimated:e.target.checked})}/>Предварительная сумма — оператор подтвердит её после заказа</label><small>Для подтверждённой бесплатной доставки укажите 0 и снимите отметку.</small></div>
-  {!!gallery.length&&<div className="catalog-photo-gallery"><strong>Фото со страницы магазина · {gallery.length}</strong><div>{gallery.map((image,index)=><img key={`${image}:${index}`} src={image} alt={`Фото товара ${index+1}`} loading="lazy"/>)}</div></div>}
-  <label>Описание<textarea value={value.description} onChange={e=>setValue({...value,description:e.target.value})}/></label>
-  <fieldset className="catalog-variant-lock" disabled={store}><CatalogVariantMatrix variants={value.variants} sourceUrl={value.sourceUrl} onChange={variants=>setValue({...value,variants})}/></fieldset>
-  </details>
- </div>
+function CatalogStoreHealth({queue,health}:{queue:string[];health:StoreHealth}){
+  const labels={reads:'читается',partial:'читается частично',fails:'сейчас не читается',unknown:''};
+  const hosts=[...new Set(queue.map(storeHost).filter(Boolean))];
+  const rows=hosts.map(host=>({host,state:storeReadability(health[host]),duration:health[host]?.averageDurationMs,reason:health[host]?.reason}))
+    .filter(row=>row.state!=='unknown');
+  if(!rows.length)return null;
+  return <ul className="catalog-store-health" aria-label="Недавние ответы магазинов">
+    {rows.map(row=><li key={row.host} data-state={row.state}><b>{row.host}</b> · {labels[row.state]}
+      {row.duration!==undefined&&<small> · в среднем {(row.duration/1000).toFixed(1)} с</small>}
+      {row.state!=='reads'&&row.reason&&<small> · {row.reason.slice(0,90)}</small>}
+    </li>)}
+  </ul>;
+}
+
+function CatalogBatchProgress({job,disabled,onControl,onRetry,onOpen}:{
+  job:CatalogBatchJob;disabled:boolean;onControl:()=>void;onRetry:(urls:string[])=>void;onOpen:(id:string)=>void;
+}){
+  const [showAll,setShowAll]=useState(false),[limit,setLimit]=useState(pageSize);
+  const attention=job.results.filter(item=>item.status==='failed'||!item.published);
+  const failed=attention.filter(item=>item.status==='failed');
+  const results=showAll?job.results:attention;
+  const title=job.status==='completed'?'Пакет обработан':job.status==='paused'?'Импорт на паузе':'Пакетный импорт';
+  return <section className="catalog-import-progress" aria-labelledby="catalog-batch-title">
+    <div className="catalog-import-progress-head">
+      <h3 id="catalog-batch-title">{title}</h3><span aria-live="polite">Обработано: {job.results.length} из {job.urls.length}</span>
+    </div>
+    <progress aria-label="Ход пакетного импорта" max={job.urls.length||1} value={job.results.length}/>
+    <p>Опубликовано: {job.results.length-attention.length} · На проверку: {attention.length-failed.length} · Ошибки: {failed.length}</p>
+    {job.message&&<p className="notice warning" role="status">{job.message}{job.status==='running'?' Повторим автоматически.':''}</p>}
+    {job.status!=='completed'&&<p className="micro">Прогресс сохранён. После закрытия страницы задание продолжится, если фоновый запуск настроен.</p>}
+    <div className="catalog-job-actions">
+      {job.status!=='completed'&&<button type="button" className="btn secondary" disabled={disabled} onClick={onControl}>
+        {job.status==='paused'?'Продолжить':'Приостановить'}
+      </button>}
+      {job.status==='completed'&&failed.length>0&&<button type="button" className="btn secondary" disabled={disabled} onClick={()=>onRetry(failed.map(item=>item.url))}>
+        Вернуть ссылки с ошибками в форму ({failed.length})
+      </button>}
+    </div>
+    {job.results.length>0&&<details className="catalog-job-results">
+      <summary>Результаты импорта ({job.results.length})</summary>
+      <label><input type="checkbox" checked={showAll} onChange={event=>{setShowAll(event.target.checked);setLimit(pageSize)}}/>Показать успешные импорты</label>
+      {!results.length&&<p className="micro">Все обработанные карточки опубликованы.</p>}
+      <ul>{results.slice(0,limit).map(item=><li key={item.url} className={item.status==='failed'?'import-failed':item.published?'import-saved':'import-review'}>
+        <div className="catalog-job-result">
+          <strong>{item.status==='failed'?'Ошибка':item.published?'Опубликован':'На проверку'} · {hostLabel(item.url)}</strong>
+          <small>{item.url}</small>
+          {(item.reason||item.note)&&<p>{item.reason??item.note}</p>}
+        </div>
+        {item.id&&<button className="text-button" type="button" disabled={disabled} onClick={()=>onOpen(item.id!)}>Карточка</button>}
+      </li>)}</ul>
+      {limit<results.length&&<button type="button" className="btn secondary" onClick={()=>setLimit(n=>n+pageSize)}>Показать ещё</button>}
+    </details>}
+  </section>;
+}
+
+function CatalogSaleProgress({job,disabled,onControl}:{job:CatalogSaleJob;disabled:boolean;onControl:()=>void}){
+  const title=job.status==='completed'?'Витрина eBay обработана':job.status==='paused'?'Импорт eBay на паузе':'Импорт скидок eBay';
+  return <section className="catalog-import-progress" aria-labelledby="catalog-sale-title">
+    <div className="catalog-import-progress-head"><h3 id="catalog-sale-title">{title}</h3><span aria-live="polite">Опубликовано: {job.published}</span></div>
+    {job.total===undefined&&job.status!=='completed'
+      ?<progress aria-label="Ход импорта eBay"/>
+      :<progress aria-label="Ход импорта eBay" max={Math.max(job.total??0,job.scanned,1)} value={job.scanned}/>}
+    <p>Просмотрено: {job.scanned}{job.total!==undefined?` из ${job.total}`:''} · Со скидкой: {job.matched} · Обработано: {job.processed}</p>
+    <p>На проверку: {job.review} · Пропущено: {job.skipped}{job.failed>0?` · Ошибок при попытках: ${job.failed}`:''}</p>
+    {job.message&&<p className="notice warning" role="status">{job.message}{job.status==='running'?' Повторим автоматически.':''}</p>}
+    {job.limited&&<p className="notice warning">Достигнут лимит обработки витрины. Для остальных товаров выберите более узкую категорию.</p>}
+    {job.status!=='completed'&&<div className="catalog-job-actions">
+      <button type="button" className="btn secondary" disabled={disabled} onClick={onControl}>{job.status==='paused'?'Продолжить':'Приостановить'}</button>
+    </div>}
+    {job.recent.length>0&&<details className="catalog-job-results">
+      <summary>Последние результаты ({job.recent.length})</summary>
+      <ul>{job.recent.map((item,index)=><li key={`${item.url}:${index}`}><div className="catalog-job-result"><strong>{hostLabel(item.url)}</strong><p>{item.message}</p></div></li>)}</ul>
+    </details>}
+  </section>;
+}
+
+function CollectionRow({value,words,workspace,disabled,dirty,conflict,onChange,onReset,onSave}:{
+  value:CatalogCollection;words:CollectionWords;workspace:CatalogWords;disabled:boolean;dirty:boolean;conflict:boolean;
+  onChange:(v:CatalogCollection)=>void;onReset:()=>void;onSave:(v:CatalogCollection)=>void;
+}){
+  return <article className="catalog-collection-row">
+    <label className="catalog-collection-name"><b aria-hidden="true">RU</b><input aria-label={words.name} maxLength={80} disabled={disabled}
+      value={value.name} onChange={event=>onChange({...value,name:event.target.value})}/></label>
+    <label className="catalog-collection-name"><b aria-hidden="true">UZ</b><input aria-label={words.nameUz} maxLength={80} disabled={disabled}
+      value={value.nameUz} onChange={event=>onChange({...value,nameUz:event.target.value})}/></label>
+    <label className="catalog-collection-name"><b aria-hidden="true">EN</b><input aria-label={words.nameEn} maxLength={80} disabled={disabled}
+      value={value.nameEn} onChange={event=>onChange({...value,nameEn:event.target.value})}/></label>
+    <label><input type="checkbox" checked={value.visible} disabled={disabled} onChange={event=>onChange({...value,visible:event.target.checked})}/>{words.visible}</label>
+    <button type="button" className="btn secondary" disabled={disabled||!dirty||conflict||!value.name.trim()}
+      onClick={()=>onSave({...value,name:value.name.trim(),nameUz:value.nameUz.trim(),nameEn:value.nameEn.trim()})}>
+      <Check aria-hidden="true"/>{words.save}
+    </button>
+    {conflict&&<div className="notice warning catalog-collection-conflict" role="status">
+      <p>{workspace.remoteCollection}</p>
+      <button type="button" className="btn secondary" disabled={disabled} onClick={onReset}>{workspace.loadSaved}</button>
+    </div>}
+  </article>;
+}
+
+function DraftEditor({id,entry,value,collections,disabled,dirty,conflict,canDelete,canPublish,canConfirm,words,now,reports,feedback,onChange,onReset,onRebase,onDelete,onSave,onPublish,onConfirm,onHide}:{
+  id:string;entry:CatalogEntry;value:CatalogDraft;collections:CatalogCollection[];disabled:boolean;dirty:boolean;conflict:boolean;
+  canDelete:boolean;canPublish:boolean;canConfirm:boolean;words:CatalogWords;now:number;
+  reports:NonNullable<CatalogDocument['availabilityReports']>;feedback?:Notice;
+  onChange:(value:CatalogDraft)=>void;onReset:()=>void;onRebase?:()=>void;onDelete:()=>void;onSave:()=>void;
+  onPublish:()=>void;onConfirm:()=>void;onHide:()=>void;
+}){
+  const {pricing}=useMarket(),store=Boolean(entry.autoManaged);
+  const issues=catalogPublicationIssues({draft:value,autoManaged:entry.autoManaged},'publish',now,pricing.rates);
+  const gallery=dedupeSafeImages(value.images,value.sourceUrl);
+  return <div id={id} className="catalog-editor">
+    <div className="catalog-editor-overview">
+      {/^https:\/\//i.test(entry.draft.sourceUrl)&&<a className="text-link" href={entry.draft.sourceUrl} target="_blank" rel="noreferrer">
+        <ExternalLink size={15} aria-hidden="true"/>{words.openStore} · {hostLabel(entry.draft.sourceUrl)}
+      </a>}
+      {dirty&&<span className="catalog-edit-indicator">{words.unsaved}</span>}
+    </div>
+    {conflict&&<div className="notice warning catalog-editor-conflict" role="status">
+      <p>{words.remoteEdit}</p>
+      {onRebase&&<button type="button" className="btn secondary" disabled={disabled} onClick={onRebase}>{words.mergeEdits}</button>}
+      <button type="button" className="btn secondary" disabled={disabled} onClick={onReset}>{words.loadSaved}</button>
+    </div>}
+    <fieldset className="catalog-draft-fields" disabled={disabled}>
+      <div className="two-fields catalog-title-price">
+        <label>Название<input maxLength={140} value={value.name} onChange={event=>onChange({...value,name:event.target.value})}/></label>
+        <label>Цена{value.currency?` · ${value.currency}`:''}<input type="number" min="0" step=".01" disabled={store}
+          value={value.price??''} onChange={event=>onChange({...value,price:event.target.value?Number(event.target.value):undefined})}/></label>
+      </div>
+      <label>Главное фото<input type="url" maxLength={3000} disabled={store} value={value.image}
+        onChange={event=>onChange({...value,image:event.target.value})}/></label>
+      {store&&<p className="micro">Цену, фото и варианты обновляет магазин. Чтобы изменить эти поля, переведите карточку в архив. Цвет или размер можно убрать ниже.</p>}
+      <VariantQuickRemove variants={value.variants} excluded={value.excludedOptions} store={store}
+        onChange={(variants,excludedOptions)=>onChange({...value,variants,excludedOptions})}/>
+      {collections.length>0&&<fieldset>
+        <legend>{words.collections}</legend>
+        <div>{collections.map(collection=>{
+          const checked=value.collectionIds.includes(collection.id);
+          return <label key={collection.id}><input type="checkbox" checked={checked}
+            disabled={value.collectionIds.length>=collectionPerImportLimit&&!checked}
+            onChange={event=>onChange({...value,collectionIds:event.target.checked?[...value.collectionIds,collection.id]:value.collectionIds.filter(id=>id!==collection.id)})}/>
+            {collection.name}</label>;
+        })}</div>
+      </fieldset>}
+      <details className="catalog-editor-more catalog-editor-diagnostics">
+        <summary>История и диагностика проверки</summary>
+        <CatalogRefreshDiagnostics entry={entry}/>
+      </details>
+      {reports.length>0&&<details className="catalog-editor-more">
+        <summary>{words.reports} ({reports.length})</summary>
+        <ul className="catalog-editor-reports">{reports.map(report=><li key={report.id}>
+          {report.answer==='unavailable'?'Нет в наличии':'Есть в наличии'}{report.variant?` · ${report.variant}`:''} · {catalogDate(report.createdAt)}
+        </li>)}</ul>
+      </details>}
+      <details className="catalog-editor-more">
+        <summary>Бренд, вес, доставка, описание и варианты</summary>
+        <div className="two-fields">
+          <label>Бренд<input maxLength={100} value={value.brand} onChange={event=>onChange({...value,brand:event.target.value})}/></label>
+          <label>Категория<select value={value.category} onChange={event=>onChange({...value,category:event.target.value as CatalogDraft['category']})}>
+            {catalogCategories.map(category=><option key={category}>{category}</option>)}</select></label>
+          <label>Страна<input maxLength={80} value={value.country} onChange={event=>onChange({...value,country:event.target.value})}/></label>
+          <label>Валюта<input maxLength={3} disabled={store} value={value.currency}
+            onChange={event=>onChange({...value,currency:event.target.value.toUpperCase()})}/></label>
+          <label>Цена до скидки<input type="number" min=".01" step=".01" value={value.referencePrice??''}
+            onChange={event=>onChange({...value,referencePrice:event.target.value?Number(event.target.value):undefined})}/></label>
+          <label>Вес с коробкой, кг<input type="number" min=".01" max="49.5" step=".01" value={value.boxedWeight||''}
+            onChange={event=>onChange({...value,boxedWeight:Number(event.target.value)})}/></label>
+          <label title="Меньшее число поднимает карточку на витрине">Позиция на витрине<input type="number" inputMode="numeric" min="0" max="1000" step="1"
+            placeholder="Без позиции" value={value.rank??''}
+            onChange={event=>onChange({...value,rank:event.target.value===''?undefined:Math.min(1000,Math.max(0,Math.trunc(Number(event.target.value))||0))})}/></label>
+        </div>
+        <div className="catalog-shipping-editor">
+          <label>Данные магазина о доставке до склада, USD<input type="number" min="0" max="10000" step=".01"
+            value={value.sourceShippingUsd??''} placeholder="10" onChange={event=>onChange({...value,
+              sourceShippingUsd:event.target.value===''?undefined:Number(event.target.value),
+              sourceShippingEstimated:event.target.value===''?true:value.sourceShippingEstimated,
+            })}/></label>
+          <label className="catalog-shipping-estimate"><input type="checkbox" checked={value.sourceShippingEstimated!==false}
+            disabled={value.sourceShippingUsd===undefined}
+            onChange={event=>onChange({...value,sourceShippingEstimated:event.target.checked})}/>Сумма не подтверждена магазином</label>
+          <small>Новые заказы рассчитываются по действующему тарифу доставки от магазина до склада.</small>
+        </div>
+        {gallery.length>0&&<div className="catalog-photo-gallery"><strong>Фото магазина · {gallery.length}</strong><div>
+          {gallery.map((image,index)=><img key={image} src={image} alt={`Фото товара ${index+1}`} loading="lazy"/>)}</div></div>}
+        <label>Описание<textarea maxLength={600} value={value.description} onChange={event=>onChange({...value,description:event.target.value})}/></label>
+        <fieldset className="catalog-variant-lock" disabled={store}>
+          <CatalogVariantMatrix variants={value.variants} sourceUrl={value.sourceUrl} onChange={variants=>onChange({...value,variants})}/>
+        </fieldset>
+      </details>
+    </fieldset>
+    {issues.length>0&&<p className="catalog-issues">Перед публикацией: {issues.join(', ')}</p>}
+    {dirty&&!conflict&&<p className="micro">{words.saveFirst}</p>}
+    {feedback&&<p className={`notice catalog-editor-feedback ${feedback.tone==='success'?'':feedback.tone}`} role="status">{feedback.message}</p>}
+    <div className="catalog-editor-actions">
+      <button type="button" className="btn secondary" disabled={disabled||conflict||value.boxedWeight<=0||value.boxedWeight>49.5} onClick={onSave}>
+        <Check aria-hidden="true"/>Сохранить
+      </button>
+      <button type="button" className="btn primary" disabled={disabled||dirty||!canPublish} onClick={onPublish}>
+        <Send aria-hidden="true"/>{entry.published?'Обновить на витрине':'Опубликовать'}
+      </button>
+      {canConfirm&&<button type="button" className="btn secondary" disabled={disabled||dirty} onClick={onConfirm}>
+        <BadgeCheck aria-hidden="true"/>{words.confirm}
+      </button>}
+      {(entry.published||entry.queueState!=='archived')&&<button type="button" className="btn secondary" disabled={disabled} onClick={onHide}>
+        <EyeOff aria-hidden="true"/>{words.hide}
+      </button>}
+      {canDelete&&<button type="button" className="btn catalog-delete-action" disabled={disabled} onClick={onDelete}>
+        <Trash2 aria-hidden="true"/>Удалить
+      </button>}
+      {dirty&&!conflict&&<button type="button" className="text-button" disabled={disabled} onClick={onReset}>Отменить правки</button>}
+    </div>
+  </div>;
 }
 /**
  * Colors and sizes found on the store page as chips: one tap on × takes every variant of that color or size off the card.
@@ -248,6 +1053,6 @@ function CatalogVariantMatrix({variants,sourceUrl,onChange}:{variants:CatalogDra
  const update=(index:number,change:Partial<CatalogDraft['variants'][number]>)=>onChange(variants.map((item,itemIndex)=>itemIndex===index?{...item,...change}:item));
  return <section className="catalog-variant-panel" aria-label="Варианты товара">
   <header><div><h3>Размеры, цвета и цены магазина</h3><p>{variants.length} вариантов{colors.size?` · ${colors.size} цветов`:''}{sizes.size?` · ${sizes.size} размеров`:''}</p></div><button type="button" className="btn secondary" disabled={variants.length>=250} onClick={()=>onChange([...variants,{id:crypto.randomUUID(),label:'',available:false,availabilityKnown:false}])}>Добавить вариант</button></header>
-  {!variants.length?<p className="catalog-variant-empty">Магазин не отдал варианты. Добавьте проверенный вариант перед публикацией.</p>:<div className="catalog-variant-scroll"><table className="catalog-variant-table"><thead><tr><th>Фото</th><th>Вариант</th><th>Цвет</th><th>Размер</th><th>Цена</th><th>Наличие</th><th></th></tr></thead><tbody>{variants.map((item,index)=>{const image=safeImage(item.image,sourceUrl),availability=item.availabilityKnown===false?'unknown':item.available?'available':'unavailable';return <tr key={item.id??`${item.label}:${index}`}><td>{image?<img src={image} alt="" loading="lazy"/>:<span className="catalog-variant-no-image">—</span>}</td><td><input aria-label={`Название варианта ${index+1}`} value={item.label} onChange={event=>update(index,{label:event.target.value})}/>{item.id&&<small>Артикул варианта: {item.id}</small>}</td><td><input aria-label={`Цвет варианта ${index+1}`} value={item.color??''} onChange={event=>update(index,{color:event.target.value||undefined})}/></td><td><input aria-label={`Размер варианта ${index+1}`} value={item.size??''} onChange={event=>update(index,{size:event.target.value||undefined})}/></td><td><input aria-label={`Цена варианта ${index+1}`} type="number" min="0" step=".01" value={item.price??''} onChange={event=>update(index,{price:event.target.value?Number(event.target.value):undefined})}/></td><td><select aria-label={`Наличие варианта ${index+1}`} value={availability} onChange={event=>{const status=event.target.value;update(index,status==='unknown'?{available:true,availabilityKnown:false}:status==='available'?{available:true,availabilityKnown:true}:{available:false,availabilityKnown:true})}}><option value="unknown">Уточним перед выкупом</option><option value="available">Есть в наличии</option><option value="unavailable">Нет в наличии</option></select></td><td><button type="button" className="text-button" aria-label={`Удалить вариант ${index+1}`} onClick={()=>onChange(variants.filter((_,itemIndex)=>itemIndex!==index))}>Удалить</button></td></tr>})}</tbody></table></div>}
+  {!variants.length?<p className="catalog-variant-empty">Магазин не отдал варианты. Добавьте проверенный вариант перед публикацией.</p>:<div className="catalog-variant-scroll" role="region" aria-label="Таблица вариантов" tabIndex={0}><table className="catalog-variant-table"><thead><tr><th>Фото</th><th>Вариант</th><th>Цвет</th><th>Размер</th><th>Цена</th><th>Наличие</th><th></th></tr></thead><tbody>{variants.map((item,index)=>{const image=safeImage(item.image,sourceUrl),availability=item.availabilityKnown===false?'unknown':item.available?'available':'unavailable';return <tr key={item.id??`${item.label}:${index}`}><td>{image?<img src={image} alt="" loading="lazy"/>:<span className="catalog-variant-no-image">—</span>}</td><td><input aria-label={`Название варианта ${index+1}`} value={item.label} onChange={event=>update(index,{label:event.target.value})}/>{item.id&&<small>Артикул варианта: {item.id}</small>}</td><td><input aria-label={`Цвет варианта ${index+1}`} value={item.color??''} onChange={event=>update(index,{color:event.target.value||undefined})}/></td><td><input aria-label={`Размер варианта ${index+1}`} value={item.size??''} onChange={event=>update(index,{size:event.target.value||undefined})}/></td><td><input aria-label={`Цена варианта ${index+1}`} type="number" min="0" step=".01" value={item.price??''} onChange={event=>update(index,{price:event.target.value?Number(event.target.value):undefined})}/></td><td><select aria-label={`Наличие варианта ${index+1}`} value={availability} onChange={event=>{const status=event.target.value;update(index,status==='unknown'?{available:true,availabilityKnown:false}:status==='available'?{available:true,availabilityKnown:true}:{available:false,availabilityKnown:true})}}><option value="unknown">Уточним перед выкупом</option><option value="available">Есть в наличии</option><option value="unavailable">Нет в наличии</option></select></td><td><button type="button" className="text-button" aria-label={`Удалить вариант ${index+1}`} onClick={()=>onChange(variants.filter((_,itemIndex)=>itemIndex!==index))}>Удалить</button></td></tr>})}</tbody></table></div>}
  </section>
 }

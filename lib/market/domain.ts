@@ -794,6 +794,7 @@ const paymentSchema = z.object({
   status: z.enum(["pending", "paid", "refunded"]),
   method: z.enum(["payment-link", "balance"]),
   amount: amount,
+  onReceipt: z.literal(true).optional(),
   createdAt: amount,
   updatedAt: amount,
 });
@@ -1450,13 +1451,28 @@ export function declineWarehouseService(state: State, id: string, requestId: str
     throw Error("Сначала обработайте ожидающее согласование услуги.");
   const note = reason.trim();
   if (note.length < 2 || note.length > 500) throw Error("Укажите причину недоступности услуги.");
-  const refund = prepaid ? request.quotedAmount ?? 0 : 0;
+  // A checkout service on a receipt bill is deducted from the amount still due.
+  // If a different line of that parcel was already paid, release only that line's funded share.
+  const affected = (request.parcelOrderIds ?? [id]).flatMap((orderId) => state.orders.filter((item) => item.id === orderId));
+  const receipt = affected.some(isPaymentDueOnReceipt);
+  const credited = !prepaid ? [] : receipt
+    ? affected.flatMap((item) => {
+        if (isPaymentDueOnReceipt(item)) return [];
+        const value = Math.min(checkoutServiceShare(item, request, id), cancelRefundAmount(state, item));
+        return value ? [{ orderId: item.id, amount: value }] : [];
+      })
+    : request.quotedAmount ? [{ orderId: id, amount: request.quotedAmount }] : [];
+  const refund = credited.reduce((sum, credit) => sum + credit.amount, 0);
   const next = replace(state, {
     ...order,
     warehouseServiceRequests: (order.warehouseServiceRequests ?? []).map((item) => item.id === requestId ? { ...item, status: "declined" as const } : item),
     history: [...order.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}${refund ? `. Оплата услуги ${money(refund)} возвращена на баланс Atlas.` : ""}`, code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } }],
   });
-  if (refund) next.entries = [...next.entries, { id: "service-refund:" + requestId, orderId: id, at: now, amount: refund, debit: "warehouse-services", credit: "customer-credit", description: `Возврат оплаты услуги «${request.title.ru}»: склад не смог её выполнить` }];
+  if (refund) next.entries = [...next.entries, ...credited.map((credit) => ({
+    id: "service-refund:" + requestId + (receipt ? ":" + credit.orderId : ""),
+    ...credit, at: now, debit: "warehouse-services", credit: "customer-credit",
+    description: `Возврат оплаты услуги «${request.title.ru}»: склад не смог её выполнить`,
+  }))];
   return withNotification(next, "Услуга недоступна", `${request.title.ru}: ${note}${refund ? ` Возвращено на баланс: ${money(refund)}.` : ""}`.slice(0, 300), id, now, { code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } });
 }
 
@@ -2274,8 +2290,9 @@ export function checkoutCart(
  * whose saved recipient has no passport linked to it. The notice (withPassportRequests), «Требует действия» and the
  * header line (profile-strip.ts missingPassports) all read it, so they never disagree.
  */
-export function needsPassport(order: Pick<Order, "cancelled" | "identity" | "status" | "deliveryProfileId" | "payment">): boolean {
-  return !order.cancelled && !order.identity && order.status < 5 && Boolean(order.deliveryProfileId) && order.payment?.status === "paid";
+export function needsPassport(order: Pick<Order, "cancelled" | "identity" | "status" | "deliveryProfileId" | "payment" | "manualCheckout">): boolean {
+  return !order.cancelled && !order.identity && order.status < 5 && Boolean(order.deliveryProfileId) &&
+    (order.payment?.status === "paid" || isPaymentDueOnReceipt(order));
 }
 export function withPassportRequests(state: State, orderIds: readonly string[], now = Date.now()): State {
   const identities = state.identityProfiles ?? (state.identityProfile ? [state.identityProfile] : []);
@@ -2345,6 +2362,100 @@ export function pendingBatchPayments(state: Pick<State, "orders">, batchId: stri
   return state.orders.filter((order) => order.batchId === batchId && !order.cancelled && order.payment?.status === "pending");
 }
 
+export function isPaymentDueOnReceipt(order: Pick<Order, "cancelled" | "manualCheckout" | "payment">): boolean {
+  return !order.cancelled && order.manualCheckout === true &&
+    order.payment?.status === "pending" && order.payment.onReceipt === true;
+}
+
+function checkoutServiceShare(order: Order, request: WarehouseServiceRequest, holderId: string): number {
+  if (!request.parcelOrderIds?.length) return holderId === order.id ? request.quotedAmount ?? 0 : 0;
+  if (!request.parcelOrderIds.includes(order.id)) return 0;
+  return (order.quote.parcelServiceFees ?? []).filter((fee) => fee.id === request.serviceId).reduce((sum, fee) => sum + fee.amount, 0);
+}
+
+function declinedCheckoutServices(state: Pick<State, "orders">, order: Order): number {
+  let amount = 0;
+  for (const holder of state.orders) {
+    if (holder.batchId !== order.batchId) continue;
+    for (const request of holder.warehouseServiceRequests ?? []) {
+      if (!request.prepaid || request.status !== "declined") continue;
+      amount += checkoutServiceShare(order, request, holder.id);
+    }
+  }
+  return amount;
+}
+
+/** Outstanding receipt bill from the saved checkout, approved changes and settlements. Paid separate invoices stay separate. */
+function receiptNetDue(state: Pick<State, "orders" | "entries">, order: Order): number {
+  const shipping = order.settlement, store = order.storeShippingSettlement, customs = order.customsSettlement;
+  const extras = (order.extraApproved ? shipping?.extra ?? 0 : 0) +
+    (order.customsExtraApproved ? customs?.extra ?? 0 : 0);
+  const storeDue = store?.held
+    ? (store.extra && !order.storeShippingExtraApproved ? store.estimated : store.actual)
+    : (order.storeShippingExtraApproved ? store?.extra ?? 0 : 0) - (store?.refund ?? 0);
+  const reductions = (shipping ? Math.max(0, order.quote.shipping + order.quote.reserve - shipping.shipping) : 0) +
+    (customs ? Math.max(0, customs.estimated - customs.actual) : 0) + declinedCheckoutServices(state, order);
+  // Older store shipping can have been refunded out of the balance before COD was selected.
+  const credited = state.entries.reduce((sum, entry) => entry.orderId === order.id && entry.credit === "customer-credit" &&
+    ["store-shipping-reserve", "shipping-reserve", "customs-duty-prepaid", "warehouse-services"].includes(entry.debit) ? sum + entry.amount : sum, 0);
+  return (order.payment?.amount ?? 0) + approvedAdjustments(order) + extras + storeDue - reductions + credited;
+}
+
+export function pendingBatchPaymentAmount(state: Pick<State, "orders" | "entries">, batchId: string): number {
+  return pendingBatchPayments(state, batchId).reduce((sum, order) => sum +
+    (isPaymentDueOnReceipt(order) ? Math.max(0, receiptNetDue(state, order)) : order.payment!.amount), 0);
+}
+
+export function canSetBatchPaymentOnReceipt(state: Pick<State, "orders" | "entries">, batchId: string, enabled = true): boolean {
+  const lines = pendingBatchPayments(state, batchId);
+  if (!lines.length || lines.some((order) => !order.manualCheckout) ||
+      state.orders.some((order) => order.batchId === batchId && !order.cancelled && order.status !== 0)) return false;
+  if (enabled) return lines.some((order) => !isPaymentDueOnReceipt(order)) && lines.some((order) => order.payment!.amount > 0);
+  // Restore the original prepayment terms only while their amount still matches the current receipt bill.
+  return lines.every((order) => isPaymentDueOnReceipt(order) && receiptNetDue(state, order) === order.payment!.amount);
+}
+
+export function setBatchPaymentOnReceipt(
+  state: State, id: string, batchId: string, expectedAmount: number, enabled = true, now = Date.now(),
+): State {
+  const order = getOrder(state, id);
+  const lines = pendingBatchPayments(state, batchId);
+  if (order.batchId !== batchId || !order.manualCheckout || !lines.some((line) => line.id === id))
+    throw Error("Активная заявка с ожидающей оплатой не найдена.");
+  if (pendingBatchPaymentAmount(state, batchId) !== expectedAmount) throw Error("Сумма изменилась. Проверьте расчёт.");
+  if (lines.every((line) => isPaymentDueOnReceipt(line) === enabled)) return state;
+  if (!canSetBatchPaymentOnReceipt(state, batchId, enabled))
+    throw Error("Условия оплаты можно изменить до выкупа. Проверьте этап и согласованные суммы заявки.");
+  const pending = new Set(lines.map((line) => line.id));
+  const text = enabled ? "Оператор согласовал оплату при получении." : "Оператор восстановил оплату до выкупа.";
+  const code = enabled ? "payment-on-receipt" : "payment-prepayment-required";
+  const next = {
+    ...state,
+    orders: state.orders.map((line) => pending.has(line.id) ? {
+      ...line,
+      payment: { ...line.payment!, onReceipt: enabled ? true as const : undefined, updatedAt: now },
+      history: [...line.history, { at: now, text, code }],
+    } : line),
+  };
+  return enabled ? withPassportRequests(next, lines.map((line) => line.id), now) : next;
+}
+
+function hasUnresolvedOrderRequirements(order: Order): boolean {
+  return Boolean((order.settlement?.extra && !order.extraApproved) ||
+    awaitsStoreShipping(order) || (order.storeShippingSettlement?.extra && !order.storeShippingExtraApproved) ||
+    (order.status === 4 && hasCustomsPrepayment(order.quote) && (!order.customsSettlement || (order.customsSettlement.extra && !order.customsExtraApproved))) ||
+    (order.changeRequests ?? []).some((request) => request.status === "pending") ||
+    pendingExtraCharge(order) ||
+    (order.status >= 2 && (order.warehouseServiceRequests ?? []).some((request) => ["requested", "quoted", "approved"].includes(request.status))));
+}
+
+export function canRecordManualBatchPayment(state: Pick<State, "orders">, batchId: string): boolean {
+  const lines = pendingBatchPayments(state, batchId);
+  return !!lines.length && lines.every((order) => order.manualCheckout &&
+    (!isPaymentDueOnReceipt(order) ||
+      (order.status === 4 && order.transitStage === "tashkent" && !hasUnresolvedOrderRequirements(order))));
+}
+
 /**
  * One payment for a whole checkout (since 10 October 2026): every line still waiting is marked at once, with the
  * total the customer saw. Each line keeps its own history and ledger entry (the books are per order); the customer
@@ -2364,31 +2475,41 @@ export function confirmDemoBatchPayment(
   }
   if (lines.some(order => Boolean(order.manualCheckout) !== recordedByOperator))
     throw codedError("err_101", "По этой заявке оплату сверяет оператор Atlas в Telegram.");
-  const total = lines.reduce((sum, order) => sum + order.payment!.amount, 0);
+  const total = pendingBatchPaymentAmount(state, batchId);
   if (total !== expectedAmount) throw Error("Сумма изменилась. Проверьте расчёт.");
+  if (recordedByOperator && !canRecordManualBatchPayment(state, batchId))
+    throw Error("Оплату при получении можно отметить после прибытия всех неоплаченных товаров в Ташкент и закрытия согласований.");
   let next = state;
   for (const order of lines) {
     const o = getOrder(next, order.id);
+    const receipt = isPaymentDueOnReceipt(o);
+    const due = receipt ? receiptNetDue(state, o) : o.payment!.amount;
+    const paid = Math.max(0, due);
     next = replace(next, {
       ...o,
-      payment: { ...o.payment!, status: "paid", updatedAt: now },
+      payment: { ...o.payment!, amount: paid, status: "paid", updatedAt: now },
       history: [
         ...o.history,
         { at: now, text: recordedByOperator ? "Оператор Atlas записал отметку об оплате." : "Статус оплаты отмечен в Atlas. Платёжный провайдер не подтвердил списание.", code: recordedByOperator ? "payment-manual-recorded" : "payment-recorded" },
       ],
     });
-    next.entries = [
+    if (!receipt || paid) next.entries = [
       ...next.entries,
       {
         id: (recordedByOperator ? "manual-payment:" : "demo-payment:") + o.id,
         orderId: o.id,
         at: now,
-        amount: o.payment!.amount,
+        amount: paid,
         debit: recordedByOperator ? "operator-payment-record" : "demo-provider",
         credit: "order-funds",
         description: recordedByOperator ? "Оператор записал отметку об оплате" : "Статус оплаты записан в Atlas; провайдер не подключён",
       },
     ];
+    const excess = receipt ? Math.min(Math.max(0, -due), cancelRefundAmount(state, o)) : 0;
+    if (excess) next.entries = [...next.entries, {
+      id: "receipt-balance-return:" + o.id, orderId: o.id, at: now, amount: excess,
+      debit: "order-funds", credit: "customer-credit", description: "Возврат остатка ранее учтённой оплаты по расчёту при получении",
+    }];
   }
   return withPassportRequests(withNotification(
     next,
@@ -2699,7 +2820,7 @@ export function confirmStoreShipping(
     extra: Math.max(0, -diff),
   };
   // Older orders paid the estimate inside the order sum: only money actually recorded for the order goes back.
-  const credited = Math.min(settlement.refund, cancelRefundAmount(state, o));
+  const credited = isPaymentDueOnReceipt(o) ? 0 : Math.min(settlement.refund, cancelRefundAmount(state, o));
   const next = replace(state, {
     ...o,
     storeShippingSettlement: settlement,
@@ -2756,10 +2877,10 @@ export function confirmStoreShipping(
   );
 }
 
-/** Settlements are made once. A pending or refunded payment cannot fund a duty refund. */
-export function canConfirmCustomsDuty(order: Pick<Order, "cancelled" | "quote" | "customsSettlement" | "payment">) {
+/** Settle once. A receipt bill takes the actual duty in its final amount. */
+export function canConfirmCustomsDuty(order: Pick<Order, "cancelled" | "quote" | "customsSettlement" | "payment" | "manualCheckout">) {
   return !order.cancelled && hasCustomsPrepayment(order.quote) && !order.customsSettlement &&
-    order.payment?.status !== "pending" && order.payment?.status !== "refunded";
+    (isPaymentDueOnReceipt(order) || (order.payment?.status !== "pending" && order.payment?.status !== "refunded"));
 }
 
 /** The operator records the assessment; only an advance recorded for this order can be credited back. */
@@ -2772,10 +2893,11 @@ export function confirmCustomsDuty(state: State, id: string, actualUsd: number, 
     throw Error("Укажите начисленную пошлину в USD.");
   const estimated = o.quote.customsDuty ?? 0;
   const actual = Math.ceil(actualUsd * (o.quote.fx ?? tariff.fx));
-  const refund = Math.min(Math.max(0, estimated - actual), cancelRefundAmount(state, o));
+  const receipt = isPaymentDueOnReceipt(o);
+  const refund = receipt ? 0 : Math.min(Math.max(0, estimated - actual), cancelRefundAmount(state, o));
   const settlement: CustomsSettlement = { estimated, actual, actualUsd, refund, extra: Math.max(0, actual - estimated), at: now };
   const text = settlement.extra
-    ? `Таможня начислила пошлину ${money(actual)}. Это больше предоплаты ${money(estimated)}: нужно согласие покупателя на разницу ${money(settlement.extra)}.`
+    ? `Таможня начислила пошлину ${money(actual)}. Сумма в расчёте ${money(estimated)}. Нужно согласие покупателя на разницу ${money(settlement.extra)}.`
     : `Начисление пошлины ${money(actual)} учтено в Atlas.` + (refund ? ` На внутренний баланс зачислено ${money(refund)}.` : "");
   const params = { actual, estimated, extra: settlement.extra, refund: settlement.refund };
   const next = replace(state, { ...o, customsSettlement: settlement, history: [...o.history, { at: now, text, code: settlement.extra ? "customs-duty-over" : "customs-duty-paid", params }] });
@@ -2784,7 +2906,7 @@ export function confirmCustomsDuty(state: State, id: string, actualUsd: number, 
   return withNotification(
     next,
     settlement.extra ? "Нужно согласовать пошлину" : "Начисление пошлины учтено",
-    settlement.extra ? "Таможня начислила больше предоплаты. Откройте заказ и подтвердите доплату." : refund ? "Часть предоплаты пошлины учтена на внутреннем балансе Atlas." : "Сумма начисления сохранена в заказе.",
+    settlement.extra ? "Таможня начислила больше суммы в расчёте. Откройте заказ и подтвердите доплату." : refund ? "Часть предоплаты пошлины учтена на внутреннем балансе Atlas." : "Сумма начисления сохранена в заказе.",
     id,
     now,
     { code: settlement.extra ? "customs-duty-over" : settlement.refund ? "customs-duty-refund" : "customs-duty-match", params },
@@ -2831,7 +2953,7 @@ export function approveStoreShippingExtra(
 /** The operator issues an extra invoice on a paid order: an amount in USD at the order's rate and the reason. */
 export function requestExtraCharge(state: State, id: string, amountUsd: number, reason: string, now = Date.now(), goods = true): State {
   const o = getOrder(state, id);
-  if (o.cancelled || o.status >= 5 || o.payment?.status !== "paid")
+  if (o.cancelled || o.status >= 5 || (o.payment?.status !== "paid" && !isPaymentDueOnReceipt(o)))
     throw Error("Доплату можно выставить только по оплаченному активному заказу.");
   if (pendingExtraCharge(o)) throw Error("По заказу уже ждёт доплата. Отмените её или дождитесь оплаты.");
   if ((o.extraCharges ?? []).length >= 20) throw Error("По заказу слишком много счетов на доплату.");
@@ -3045,21 +3167,15 @@ export function advanceOrder(
   // "В пути" → "Таможня" → "В Ташкенте": the whole parcel moves on, the order stays at status 4.
   if (!o.cancelled && o.status === 4 && o.transitStage !== "tashkent")
     return advanceTransit(state, o, o.transitStage === "customs" ? "tashkent" : "customs", now);
+  if (!o.cancelled && o.status === 4 && o.payment && o.payment.status !== "paid")
+    throw Error("Перед выдачей отметьте получение оплаты.");
   if (
     o.cancelled ||
     o.status >= 5 ||
     o.status === 2 ||
-    (o.status === 0 && o.payment?.status === "pending") ||
+    (o.status === 0 && o.payment?.status === "pending" && !isPaymentDueOnReceipt(o)) ||
     (o.status === 3 && !o.parcel) ||
-    (o.settlement?.extra && !o.extraApproved) ||
-    awaitsStoreShipping(o) ||
-    (o.storeShippingSettlement?.extra && !o.storeShippingExtraApproved)
-    // Atlas pays customs for this order: the actual duty is settled before the order is marked delivered.
-    || (o.status === 4 && hasCustomsPrepayment(o.quote) && (!o.customsSettlement || Boolean(o.customsSettlement.extra && !o.customsExtraApproved)))
-    || (o.changeRequests ?? []).some((request) => request.status === "pending")
-    // An extra invoice waits for the customer: the operator moves the order on after it is paid or withdrawn.
-    || Boolean(pendingExtraCharge(o))
-    || (o.status >= 2 && (o.warehouseServiceRequests ?? []).some((request) => ["requested", "quoted", "approved"].includes(request.status)))
+    hasUnresolvedOrderRequirements(o)
   )
     throw Error("Этот переход пока недоступен.");
   if (o.status === 3 && !o.settlement)
@@ -3186,7 +3302,8 @@ function assertReadyToWeigh(o: Order) {
   ) throw Error("Сначала согласуйте с покупателем решение по проблеме на складе.");
 }
 /** Records one order's weighing: status, parcel event, history, the refund entry and the customer notification. */
-function recordWeighing(state: State, o: Order, s: Settlement, now: number): State {
+function recordWeighing(state: State, o: Order, settlement: Settlement, now: number): State {
+  const s = isPaymentDueOnReceipt(o) ? { ...settlement, refund: 0 } : settlement;
   const next = replace(state, {
     ...o,
     settlement: s,
@@ -3207,7 +3324,9 @@ function recordWeighing(state: State, o: Order, s: Settlement, now: number): Sta
         text: s.extra
           ? "Взвешивание завершено. Требуется согласование доплаты " +
             money(s.extra)
-          : "Взвешивание завершено. Возврат остатка: " + money(s.refund),
+          : s.refund
+            ? "Взвешивание завершено. Возврат остатка: " + money(s.refund)
+            : "Взвешивание завершено. Стоимость учтена в расчёте.",
         ...(s.extra ? { code: "parcel-extra", params: { extra: s.extra } } : { code: "parcel-weighed", params: { refund: s.refund } }),
       },
     ],

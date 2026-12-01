@@ -33,7 +33,7 @@ function beforeCatalogWrite(h, update) {
   };
 }
 
-function mockStore(t) {
+function mockStore(t, fixture = {stock:'available'}) {
   const requests = [];
   t.mock.method(globalThis,'fetch',async input => {
     const url = input instanceof Request ? input.url : String(input);
@@ -44,7 +44,7 @@ function mockStore(t) {
       vendor:'HOKA',
       options:[{name:'Size'}],
       images:[image],
-      variants:[{id:1,title:'8',option1:'8',price:4200,available:true}],
+      variants:[{id:1,title:'8',option1:'8',price:4200,...(fixture.stock==='unknown'?{}:{available:fixture.stock==='available'})}],
     });
     assert.equal(url,sourceUrl);
     return new Response('<html><head><meta property="og:title" content="Fixture Hoka shoes"><script src="https://cdn.shopify.com/s/files/theme.js"></script><script>Shopify.shop = "hoka-us.myshopify.com"; Shopify.currency = {"active":"USD","rate":"1.0"};</script></head></html>',{
@@ -52,6 +52,14 @@ function mockStore(t) {
     });
   });
   return requests;
+}
+
+function productDraft(extra = {}) {
+  return importDraft({
+    sourceUrl,title:'Fixture Hoka shoes',image,images:[image],currency:'USD',price:35,warnings:[],
+    variantsComplete:true,variants:[{id:'1',label:'8',price:35,available:true,availabilityKnown:true,image}],
+    ...extra,
+  },[],'США',Date.now()-1000);
 }
 
 test('a claimed batch saves on the latest head and keeps one result per input without rereading duplicate links',async t => {
@@ -115,6 +123,29 @@ test('an overlapping refresh cannot restore a listing with a newer sold-out obse
   assert.equal(document.entries[0].published,undefined);
 });
 
+test('a compact batch step returns progress while the catalog remains readable separately',async t => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  storeCatalog(h,emptyCatalog);
+  storePricing(h);
+  mockStore(t);
+  const {GET,POST} = await h.route('app/api/catalog/route.ts'),cookie = h.signIn(owner);
+  const send = command => h.call(POST,{url:'/api/catalog',method:'POST',cookie,body:{revision:1,command}});
+  const start = await send({kind:'batch-start',urls:[sourceUrl],country:'США',collectionIds:[]});
+  const {batchJob} = await start.json();
+  const response = await send({kind:'batch-step',id:batchJob.id,jobOnly:true});
+  assert.equal(response.status,200);
+  const progress = await response.json();
+  assert.equal(progress.document,undefined);
+  assert.equal(progress.batchJob.status,'completed');
+  assert.equal(progress.results[0].status,'saved');
+  const loaded = await h.call(GET,{url:'/api/catalog?admin=1',cookie});
+  const {document} = await loaded.json();
+  assert.equal(document.revision,2);
+  assert.equal(document.entries[0].id,progress.results[0].id);
+  assert.equal(document.entries[0].published.price,42);
+});
+
 test('batch progress survives an operator pausing the job during finalization',async t => {
   const h = routeHarness();
   t.after(() => h.db.sqlite.close());
@@ -154,4 +185,141 @@ test('admin short-link resolution validates HTTPS before trying a redirect',asyn
   const request = t.mock.method(globalThis,'fetch',async () => { throw new Error('Unexpected fetch'); });
   await assert.rejects(storePageUrl('http://a.co/example'),/HTTPS/);
   assert.equal(request.mock.callCount(),0);
+});
+
+test('a partial recheck keeps the edited price, published card and unresolved customer report',async t => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  const draft = productDraft(),entry = {id:'fixture',draft,published:draft,queueState:'published'};
+  const report = {id:'report',productId:entry.id,sourceUrl,answer:'unavailable',reporterId:'buyer',createdAt:Date.now()-500};
+  storeCatalog(h,{...emptyCatalog,entries:[entry],availabilityReports:[report]});
+  storePricing(h);
+  const fixture = {stock:'unknown'};
+  mockStore(t,fixture);
+  const {GET,POST} = await h.route('app/api/catalog/route.ts'),cookie = h.signIn(owner);
+  const recheck = (revision,patchOnly) => h.call(POST,{url:'/api/catalog',method:'POST',cookie,body:{
+    revision,command:{kind:'recheck',ids:['fixture'],patchOnly},
+  }});
+
+  const response = await recheck(1,true);
+  assert.equal(response.status,200);
+  const partial = await response.json();
+  assert.equal(partial.document,undefined);
+  assert.equal(partial.recheckPatch.fromRevision,1);
+  assert.equal(partial.recheckPatch.revision,2);
+  assert.equal(partial.recheckOutcomes[0].status,'review');
+  assert.doesNotMatch(partial.recheckResults[0],/: проверено$/);
+  assert.equal(partial.recheckPatch.entries[0].draft.price,35);
+  assert.equal(partial.recheckPatch.entries[0].draft.variants[0].availabilityKnown,true);
+  assert.equal(partial.recheckPatch.entries[0].refresh.status,'unknown');
+  assert.deepEqual(partial.recheckPatch.availabilityReports,[report]);
+  const loaded = await h.call(GET,{url:'/api/catalog?admin=1',cookie});
+  const saved = (await loaded.json()).document;
+  assert.equal(saved.entries[0].published.price,35);
+  assert.deepEqual(saved.availabilityReports,[report]);
+
+  fixture.stock='sold-out';
+  const complete = await recheck(2,false);
+  assert.equal(complete.status,200);
+  const {document,recheckOutcomes} = await complete.json();
+  assert.equal(recheckOutcomes[0].status,'sold-out');
+  assert.equal(document.revision,3);
+  assert.equal(document.entries[0].published,undefined);
+  assert.equal(document.entries[0].autoHideReason,'source-sold-out');
+  assert.ok(document.availabilityReports[0].resolvedAt);
+});
+
+test('a recheck updates only selected IDs, never rewrites an unselected matching source and reads each URL once',async t => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  const draft = productDraft();
+  const entries = ['unselected','first','second'].map(id=>({id,draft,published:draft,queueState:'published',autoManaged:true}));
+  storeCatalog(h,{...emptyCatalog,entries});
+  storePricing(h);
+  const requests = mockStore(t);
+  const {POST} = await h.route('app/api/catalog/route.ts'),cookie = h.signIn(owner);
+  const recheck = (ids,revision) => h.call(POST,{url:'/api/catalog',method:'POST',cookie,body:{revision,command:{kind:'recheck',ids}}});
+  const response = await recheck(['first','missing','first','second'],1);
+  assert.equal(response.status,200);
+  const {document,recheckOutcomes} = await response.json();
+  assert.deepEqual(requests,[sourceUrl,sourceUrl+'.js']);
+  assert.deepEqual(recheckOutcomes.map(outcome=>outcome.id),['first','missing','second']);
+  assert.equal(recheckOutcomes[1].status,'missing');
+  assert.deepEqual(document.entries.map(entry=>[entry.id,entry.draft.price]),[['unselected',35],['first',42],['second',42]]);
+  assert.equal(document.revision,2);
+
+  const missing = await recheck(['missing'],2);
+  assert.equal((await missing.json()).document.revision,2);
+  assert.equal(h.db.sqlite.prepare("SELECT count(*) AS n FROM market_audit_events WHERE action='catalog.recheck'").get().n,1);
+});
+
+test('a long recheck cannot overwrite a card edited during the merchant request',async t => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  const draft = productDraft(),entries = [{id:'fixture',draft,published:draft}];
+  storeCatalog(h,{...emptyCatalog,entries});
+  storePricing(h);
+  mockStore(t);
+  beforeCatalogWrite(h,() => storeCatalog(h,{...emptyCatalog,revision:2,entries:[{
+    ...entries[0],draft:{...draft,name:'Edited in another tab'},
+  }]}));
+  const {GET,POST} = await h.route('app/api/catalog/route.ts'),cookie = h.signIn(owner);
+  const response = await h.call(POST,{url:'/api/catalog',method:'POST',cookie,body:{
+    revision:1,command:{kind:'recheck',ids:['fixture'],patchOnly:true},
+  }});
+  assert.equal(response.status,409);
+  const loaded = await h.call(GET,{url:'/api/catalog?admin=1',cookie});
+  const {document} = await loaded.json();
+  assert.equal(document.entries[0].draft.name,'Edited in another tab');
+  assert.equal(document.entries[0].draft.price,35);
+  assert.equal(h.db.sqlite.prepare("SELECT count(*) AS n FROM market_audit_events WHERE action='catalog.recheck'").get().n,0);
+});
+
+test('bulk publishing accepts more than 100 cards and names rejected IDs without counting duplicates',async t => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  const draft = productDraft();
+  const entries = Array.from({length:101},(_,index)=>({id:`product-${index}`,draft,queueState:'queued'}));
+  entries.push({id:'incomplete',draft:{...draft,image:''},queueState:'queued'});
+  storeCatalog(h,{...emptyCatalog,entries});
+  storePricing(h);
+  const {GET,POST} = await h.route('app/api/catalog/route.ts'),cookie = h.signIn(owner);
+  const body = {revision:1,command:{kind:'publish',ids:[...entries.map(entry=>entry.id),entries[0].id]}};
+  const crossSite = await h.call(POST,{url:'/api/catalog',method:'POST',cookie,body,origin:'https://other.example'});
+  assert.equal(crossSite.status,403);
+  const response = await h.call(POST,{url:'/api/catalog',method:'POST',cookie,body});
+  assert.equal(response.status,200);
+  const {published,skipped,skippedIds} = await response.json();
+  assert.equal(published,101);
+  assert.deepEqual(skippedIds,['incomplete']);
+  assert.match(skipped[0],/Фото/);
+  const loaded = await h.call(GET,{url:'/api/catalog?admin=1',cookie});
+  const {document} = await loaded.json();
+  assert.equal(document.revision,2);
+  assert.equal(document.entries.filter(entry=>entry.published).length,101);
+  assert.equal(h.db.sqlite.prepare("SELECT count(*) AS n FROM market_audit_events WHERE action='catalog.publish'").get().n,1);
+});
+
+test('manual due checks share the scheduled lease and use the current revision',async t => {
+  const h = routeHarness();
+  t.after(() => h.db.sqlite.close());
+  storeCatalog(h,{...emptyCatalog,revision:5});
+  const {POST} = await h.route('app/api/catalog/route.ts'),cookie = h.signIn(owner);
+  const {acquireCatalogRefreshLease} = await h.route('lib/market/catalog-refresh.ts');
+  const refresh = (language='ru') => h.call(POST,{url:'/api/catalog',method:'POST',cookie,headers:{'Accept-Language':language},body:{revision:1,command:{kind:'refresh-due'}}});
+  const unlock = await acquireCatalogRefreshLease();
+  const busy = await refresh();
+  assert.equal(busy.status,409);
+  const detail = await busy.json();
+  assert.equal(detail.errorCode,'err_102');
+  assert.match(detail.error,/уже выполняется/);
+  assert.match((await (await refresh('uz')).json()).error,/tekshiruvi davom etmoqda/);
+  await unlock();
+  const ready = await refresh();
+  assert.equal(ready.status,200);
+  const {document,refreshResult} = await ready.json();
+  assert.equal(document.revision,5);
+  assert.equal(refreshResult.selected,0);
+  const release = await acquireCatalogRefreshLease();
+  await release();
 });

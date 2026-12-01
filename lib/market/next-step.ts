@@ -1,4 +1,4 @@
-import type { Order, Product, State } from './domain.ts';
+import { isPaymentDueOnReceipt, type Order, type Product, type State } from './domain.ts';
 import type { OrderGroup } from './order-groups.ts';
 import { orderAttention } from './notice-panel.ts';
 import { profileActions, type ProfileAction, type ProfileActionKind } from './parcels.ts';
@@ -15,7 +15,7 @@ export function pendingApprovalOf(orders: readonly Order[]): Order | undefined {
 /** The checkout whose one payment is still to record (its amount, not one line's share) and its first unpaid line. */
 export function pendingPaymentOf(groups: readonly OrderGroup[]): { group: OrderGroup; order: Order } | undefined {
   const group = groups.find(item => item.payment);
-  const order = group?.orders.find(item => !item.cancelled && item.payment?.status === 'pending');
+  const order = group?.orders.find(item => !item.cancelled && item.payment?.status === 'pending' && !isPaymentDueOnReceipt(item));
   return group && order ? { group, order } : undefined;
 }
 

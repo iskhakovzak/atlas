@@ -1,7 +1,5 @@
-// The operator's order queue: which tab an order belongs to, how search matches it, and the trimmed account the
-// browser gets with each order. Shared by the server (GET /api/operations?queue=1) and app/order-workspace.tsx,
-// so both sides sort and filter orders the same way.
-import {awaitsStoreShipping,blank,canConfirmCustomsDuty,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
+// Order queue rules and the trimmed account sent to the browser by GET /api/operations?queue=1.
+import {awaitsStoreShipping,blank,canConfirmCustomsDuty,deliveryAddressLine,isPaymentDueOnReceipt,orderNeedsOperatorAttention,parcelOrders,pendingExtraCharge,type Order,type State} from './domain.ts';
 
 export const operatorQueueTabs=['active','attention','done','refunds'] as const;
 export type OperatorQueueTab=typeof operatorQueueTabs[number];
@@ -34,14 +32,14 @@ export function queueTabTotals(accounts:readonly {state:Pick<State,'orders'|'ent
 }
 
 /** The operator's own moves (`yours`) and the ones that wait for the customer (`waiting`), as the queue row names them. */
-export type OperatorStepKey='decision'|'payment'|'weighTogether'|'problem'|'storeShipping'|'buyout'|'receive'|'inspect'|'service'|'weigh'|'tracking'|'ship'|'toCustoms'|'toTashkent'|'customs'|'deliver';
+export type OperatorStepKey='decision'|'payment'|'receiptPayment'|'weighTogether'|'problem'|'storeShipping'|'buyout'|'receive'|'inspect'|'service'|'weigh'|'tracking'|'ship'|'toCustoms'|'toTashkent'|'customs'|'deliver';
 export type OperatorNextStep={kind:'yours'|'waiting';key:OperatorStepKey;leadId?:string};
 /**
  * Whose move an order waits for and which one: the same checks, in the same order, as the operator's main button
  * (app/order-workspace.tsx) and advanceOrder / readyToWeigh in domain.ts — no rules of its own. `weighLeadId` is the
  * order a store parcel is weighed from (order-workspace weighLead). Null when nothing is left to do.
  */
-export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):OperatorNextStep|null{
+export function operatorNextStep(order:Order,opts:{weighLeadId?:string;receiptPaymentReady?:boolean}={}):OperatorNextStep|null{
  const issueOpen=Boolean(order.issueCase&&order.issueCase.status!=='resolved'),claimOpen=(order.claims??[]).some(claim=>claim.status==='submitted');
  if(order.cancelled)return issueOpen?{kind:'yours',key:'problem'}:null;
  if(order.status>=5){
@@ -62,7 +60,7 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  const inspectionSettled=!!inspection&&(order.changeRequests??[]).some(request=>request.status==='approved'&&request.createdAt>=inspection.inspectedAt&&request.kind==='substitution'&&request.resolvesWarehouseIssue===true&&!!request.proposedValue?.trim());
  if(issueOpen||claimOpen||(inspection&&inspection.condition!=='ok'&&!inspectionSettled))return {kind:'yours',key:'problem'};
  if(order.status===0){
-  if(order.payment?.status==='pending')return {kind:'waiting',key:'payment'};
+  if(order.payment?.status==='pending'&&!isPaymentDueOnReceipt(order))return {kind:'waiting',key:'payment'};
   if(awaitsStoreShipping(order))return {kind:'yours',key:'storeShipping'};
   return {kind:'yours',key:'buyout'};
  }
@@ -82,26 +80,44 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string}={}):Oper
  if(order.transitStage==='customs')return {kind:'yours',key:'toTashkent'};
  // Atlas pays customs for this order: the duty customs charged is entered before the order is marked delivered.
  if(canConfirmCustomsDuty(order))return {kind:'yours',key:'customs'};
+ if(isPaymentDueOnReceipt(order))return {kind:opts.receiptPaymentReady===false?'waiting':'yours',key:'receiptPayment'};
+ if(order.payment&&order.payment.status!=='paid')return {kind:'waiting',key:'payment'};
  return {kind:'yours',key:'deliver'};
 }
 /** Whole days since the last event of the order (its history), or since it was placed. */
 export const orderIdleDays=(order:Pick<Order,'history'|'createdAt'>,now:number)=>Math.max(0,Math.floor((now-(order.history.at(-1)?.at??order.createdAt))/86400000));
 
-export type QueueSearchFields={id:string;batchId?:string;productName?:string;brand?:string;variant?:string;accountName?:string;accountId?:string;profilePhone?:string;recipient?:string;recipientPhone?:string;city?:string;trackingNumber?:string};
-export function queueSearchFields(order:Order,account?:{id:string;name:string;state:Pick<State,'communication'>}):QueueSearchFields{
- return {id:order.id,batchId:order.batchId,productName:order.product.name,brand:order.product.brand,variant:order.variant,accountName:account?.name,accountId:account?.id,profilePhone:account?.state.communication.phone,recipient:order.delivery?.recipient,recipientPhone:order.delivery?.phone,city:order.delivery?.city,...(order.parcel?{trackingNumber:order.parcel.trackingNumber}:{})};
+export type QueueSearchFields={
+ id:string;batchId?:string;productName?:string;brand?:string;variant?:string;
+ accountName?:string;accountId?:string;profileEmail?:string;profilePhone?:string;launchPhone?:string;
+ recipient?:string;recipientPhone?:string;address?:string;trackingNumber?:string;
+};
+export function queueSearchFields(order:Order,account?:{id:string;name:string;state:Pick<State,'communication'|'launchContact'>}):QueueSearchFields{
+ return {
+  id:order.id,batchId:order.batchId,productName:order.product.name,brand:order.product.brand,variant:order.variant,
+  accountName:account?.name,accountId:account?.id,profileEmail:account?.state.communication.email,
+  profilePhone:account?.state.communication.phone,launchPhone:account?.state.launchContact?.phone,
+  recipient:order.delivery?.recipient,recipientPhone:order.delivery?.phone,
+  address:order.delivery?deliveryAddressLine(order.delivery):undefined,trackingNumber:order.parcel?.trackingNumber,
+ };
 }
-/** Order and tracking numbers, product, customer and recipient details. Phones also match by 4+ digits. */
+/** Phone matches apply to each number separately and only to phone-shaped queries. */
+export function queuePhoneDigits(query:string){
+ const digits=query.replace(/\D/g,'');
+ return digits.length>=4&&/^[+\d\s().-]+$/.test(query)?digits:undefined;
+}
+/** Order and tracking numbers, product, customer and recipient details. */
 export function queueMatches(fields:QueueSearchFields,query:string){
  const needle=query.trim().toLocaleLowerCase();
  if(!needle)return true;
- const searchable=[fields.id,fields.batchId,fields.productName,fields.brand,fields.variant,fields.accountName,fields.accountId,fields.profilePhone,fields.recipient,fields.recipientPhone,fields.city,fields.trackingNumber];
- const digits=query.replace(/\D/g,""),phones=`${fields.profilePhone??''} ${fields.recipientPhone??''}`.replace(/\D/g,"");
- return searchable.filter(Boolean).join(" ").toLocaleLowerCase().includes(needle)||digits.length>=4&&phones.includes(digits);
+ const digits=queuePhoneDigits(needle);
+ return Object.values(fields).some(field=>field?.toLocaleLowerCase().includes(needle))||
+  Boolean(digits&&[fields.profilePhone,fields.launchPhone,fields.recipientPhone].some(phone=>phone?.replace(/\D/g,'').includes(digits)));
 }
 
+export type OperatorQueueRequest={id:string;confirmedAt:number|null;operatorConfirmedAt:number|null};
 /** One account as the queue sends it: only the listed orders (with their store-parcel siblings) and what they need. */
-export type OperatorQueueAccount={id:string;name:string;revision:number;updatedAt:number;state:State};
+export type OperatorQueueAccount={id:string;name:string;revision:number;updatedAt:number;state:State;requests?:Record<string,OperatorQueueRequest>};
 export type OperatorQueueResponse={
  accounts:OperatorQueueAccount[];
  /** The page, newest first; each id is an order of one of `accounts`. */
@@ -119,9 +135,8 @@ export function slimQueueAccount(account:{id:string;name:string;revision:number;
  const listed=account.state.orders.filter(order=>orderIds.has(order.id));
  const keep=new Set(listed.flatMap(order=>parcelOrders(account.state,order).map(item=>item.id)));
  const pendingBatches=new Set(listed.filter(order=>order.manualCheckout&&!order.cancelled&&order.payment?.status==='pending').map(order=>order.batchId).filter(Boolean));
- for(const order of account.state.orders){
-  if(order.batchId&&pendingBatches.has(order.batchId)&&!order.cancelled&&order.payment?.status==='pending')keep.add(order.id);
- }
+ // Receipt balance and eligibility use the entire checkout, including allocations held on cancelled siblings.
+ for(const order of account.state.orders)if(order.batchId&&pendingBatches.has(order.batchId))keep.add(order.id);
  for(const order of listed)keep.add(order.id);
  const orders=account.state.orders.filter(order=>keep.has(order.id));
  const related=(orderId?:string)=>!!orderId&&keep.has(orderId);
@@ -131,9 +146,9 @@ export function slimQueueAccount(account:{id:string;name:string;revision:number;
 /** Cursor of the page after `order`: newest first, ties by account and order id. */
 export const queueCursor=(item:{createdAt:number;accountId:string;id:string})=>`${item.createdAt}:${encodeURIComponent(item.accountId)}:${encodeURIComponent(item.id)}`;
 export function parseQueueCursor(value:string|null|undefined){
- const [at,account,id]=(value??'').split(':');
+ const [at,account,id,...rest]=(value??'').split(':');
  const createdAt=Number(at);
- if(!value||!Number.isFinite(createdAt)||account===undefined||id===undefined)return null;
+ if(!at||!Number.isFinite(createdAt)||createdAt<0||!account||!id||rest.length)return null;
  try{return {createdAt,accountId:decodeURIComponent(account),id:decodeURIComponent(id)}}catch{return null}
 }
 /** Newest first; equal times by account id, then order id (descending), so pages never overlap. */
@@ -146,7 +161,8 @@ export function queueOrder(a:{createdAt:number;accountId:string;id:string},b:{cr
  */
 export function mergeQueueAccount(older:OperatorQueueAccount,newer:OperatorQueueAccount):OperatorQueueAccount{
  const union=<T extends {id:string}>(a:T[],b:T[])=>{const ids=new Set(b.map(item=>item.id));return [...a.filter(item=>!ids.has(item.id)),...b]};
- return {...newer,state:{...newer.state,orders:union(older.state.orders,newer.state.orders),entries:union(older.state.entries,newer.state.entries),notifications:union(older.state.notifications,newer.state.notifications)}};
+ const requests=older.requests||newer.requests?{...older.requests,...newer.requests}:undefined;
+ return {...newer,...(requests?{requests}:{}),state:{...newer.state,orders:union(older.state.orders,newer.state.orders),entries:union(older.state.entries,newer.state.entries),notifications:union(older.state.notifications,newer.state.notifications)}};
 }
 /** Merges accounts of a new response into the loaded ones. */
 export function mergeQueueAccounts(loaded:OperatorQueueAccount[],incoming:OperatorQueueAccount[]){

@@ -1,7 +1,7 @@
 // Pure helpers for the admin dashboard: KPIs, the order funnel, the "needs attention" list, their thresholds
 // (market_settings key "admin"), audit filters and CSV exports. No server imports, so tests run on node:test.
 import { z } from "zod";
-import { balanceOf, orderPayable, statuses, type Order, type Pricing, type State, type SupportTicket } from "./domain.ts";
+import { balanceOf, isPaymentDueOnReceipt, orderPayable, statuses, type Order, type Pricing, type State, type SupportTicket } from "./domain.ts";
 import type { Permission } from "./access.ts";
 
 const days = z.number().int().min(0).max(365);
@@ -132,7 +132,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     for (const order of account.state.orders) {
       if (order.cancelled) continue;
       const base = { accountId: account.id, orderId: order.id, href: orderHref(order) };
-      if (order.status === 0 && order.payment?.status === "pending" && now - order.createdAt >= t.pendingPaymentDays * dayMs)
+      if (order.status === 0 && order.payment?.status === "pending" && !isPaymentDueOnReceipt(order) && now - order.createdAt >= t.pendingPaymentDays * dayMs)
         add(order.id, { ...base, kind: "pending-payment", title: `${order.id} · ${account.name}`, detail: `Ожидает оплаты ${daysText(daysAgo(order.createdAt, now))}`, at: order.createdAt });
       if (order.status === 0 && order.payment?.status === "paid" && now - order.payment.updatedAt >= t.paidNotBoughtDays * dayMs)
         add(order.id, { ...base, kind: "paid-not-bought", title: `${order.id} · ${account.name}`, detail: `Отмечен оплаченным ${daysText(daysAgo(order.payment.updatedAt, now))} назад, выкуп не отмечен`, at: order.payment.updatedAt });
@@ -156,7 +156,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   if (pricing && pricing.fxSource === "cbu" && now - (pricing.fxUpdatedAt ?? 0) >= t.fxStaleHours * 3_600_000)
     add("fx", { kind: "fx-stale", title: "Курс не обновлялся", detail: pricing.fxUpdatedAt ? `Последнее обновление ${new Date(pricing.fxUpdatedAt).toLocaleString("ru-RU")}${pricing.fxCbuDate ? ` (дата курса ${pricing.fxCbuDate})` : ""}` : "Курс ещё ни разу не читался с сайта ЦБ", href: "/admin?tab=system", at: pricing.fxUpdatedAt ?? 0 });
   for (const entry of input.catalogErrors ?? [])
-    add(entry.id, { kind: "catalog-error", title: entry.name || entry.id, detail: entry.error.slice(0, 200), href: "/admin?tab=catalog", at: entry.at ?? 0 });
+    add(entry.id, { kind: "catalog-error", title: entry.name || entry.id, detail: entry.error.slice(0, 200), href: `/admin?tab=catalog&catalogItem=${encodeURIComponent(entry.id)}`, at: entry.at ?? 0 });
   for (const member of input.staff ?? []) if (member.status === "invited")
     add(member.email, { kind: "staff-invited", title: member.displayName, detail: `${member.email} приглашён ${daysText(daysAgo(member.updatedAt, now))} назад, статус не «Активен»`, href: "/admin?tab=staff", at: member.updatedAt });
   return items.sort((a, b) => a.at - b.at);
@@ -294,4 +294,12 @@ export type AdminTabId = typeof adminTabIds[number];
 export function isAdminTab(value: unknown): value is AdminTabId { return typeof value === "string" && (adminTabIds as readonly string[]).includes(value); }
 /** The tab from `?tab=`; unknown or missing → "overview". */
 export function tabFromSearch(search: string): AdminTabId { const value = new URLSearchParams(search).get("tab"); return isAdminTab(value) ? value : "overview"; }
-export function searchWithTab(search: string, tab: AdminTabId) { const params = new URLSearchParams(search); if (tab === "overview") params.delete("tab"); else params.set("tab", tab); params.delete("customer"); const text = params.toString(); return text ? `?${text}` : ""; }
+export function searchWithTab(search: string, tab: AdminTabId) {
+  const params = new URLSearchParams(search);
+  if (tab === "overview") params.delete("tab");
+  else params.set("tab", tab);
+  params.delete("customer");
+  params.delete("catalogItem");
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}

@@ -4,7 +4,7 @@ import {toUsd,paddedWeight,currencies} from './world.ts';
 import {tariff,sourceVariantSchema,sourceColorwayGallerySchema,type Pricing,type Product} from './domain.ts';
 import {dedupeSafeImages,inferProductCategory,safeImage,type Extracted} from '../importer/extract.ts';
 import {isManualEntryStoreHost,isSupportedStoreHost} from '../importer/stores.ts';
-import {isOrderableVariant} from '../importer/variant-normalization.ts';
+import {isConfirmedVariantAvailable,isOrderableVariant} from '../importer/variant-normalization.ts';
 import {isConfirmedEbaySoldOut} from '../importer/ebay.ts';
 import {estimateBoxedWeight} from './weight.ts';
 import {topDealIds,topDealPriceFresh} from './top-deal.ts';
@@ -89,9 +89,10 @@ export const catalogAvailabilityReportSchema=z.object({
 });
 export type CatalogAvailabilityReport=z.infer<typeof catalogAvailabilityReportSchema>;
 export const catalogMaxEntries=2000;
+export const catalogMaxCollections=30;
 const bundledCatalogIds=new Set(bundledMerchantFinds.map(item=>item.id));
 export function isBundledCatalogEntry(id:string){return bundledCatalogIds.has(id)}
-export const catalogDocumentSchema=z.object({revision:z.number().int().nonnegative(),entries:z.array(catalogEntrySchema).max(catalogMaxEntries),collections:z.array(collectionSchema).max(30),availabilityReports:z.array(catalogAvailabilityReportSchema).max(300).optional(),bundledSyncDisabled:z.boolean().optional()});
+export const catalogDocumentSchema=z.object({revision:z.number().int().nonnegative(),entries:z.array(catalogEntrySchema).max(catalogMaxEntries),collections:z.array(collectionSchema).max(catalogMaxCollections),availabilityReports:z.array(catalogAvailabilityReportSchema).max(300).optional(),bundledSyncDisabled:z.boolean().optional()});
 export type CatalogDocument=z.infer<typeof catalogDocumentSchema>;
 export const catalogLifetime=7*24*60*60*1000;
 /** A card is due once a day; the scheduler spreads the work across small runs. */
@@ -319,14 +320,14 @@ export function sameCatalogGroup(left:CatalogDraft,right:CatalogDraft){
  return false;
 }
 /** Apply a server-imported observation; persistence is the caller's single authenticated CAS write. */
-export function applyAutomaticCatalogImport(document:CatalogDocument,fresh:CatalogDraft,now=Date.now(),rates=tariff.rates){
+export function applyAutomaticCatalogImport(document:CatalogDocument,fresh:CatalogDraft,now=Date.now(),rates=tariff.rates,target?:CatalogEntry){
  // The public minimum is a group summary; each exact option retains its own price.
  const variants=fresh.variants.filter(isOrderableVariant);
  const prices=variants.map(v=>v.price).filter((p):p is number=>typeof p==='number'&&p>0);
  // One option the store confirms is the whole product: nothing else to be complete about.
  const single=fresh.variantsComplete!==false&&fresh.variants.length===1;
  const draft=catalogDraftSchema.parse({...fresh,variantsComplete:single?true:fresh.variantsComplete,variants,price:prices.length===variants.length&&prices.length?Math.min(...prices):fresh.price});
- let entry=document.entries.find(item=>sameCatalogGroup(item.draft,draft));
+ let entry=target??document.entries.find(item=>sameCatalogGroup(item.draft,draft));
  if(!entry){if(document.entries.length>=catalogMaxEntries)throw Error(`В каталоге уже ${catalogMaxEntries} товаров.`);entry={id:'find-'+crypto.randomUUID(),draft,createdAt:now,origin:'operator-import',queueState:'queued',autoManaged:true};document.entries.push(entry)}
  else{const collections=[...new Set([...entry.draft.collectionIds,...draft.collectionIds])];entry.draft={...recheckedDraft(entry.draft,draft),collectionIds:collections,reviewReasons:[]};if(entry.queueState!=='archived')entry.autoManaged=true;}
  const issues=automaticCatalogIssues(entry.draft,now,rates);
@@ -337,11 +338,10 @@ export function applyAutomaticCatalogImport(document:CatalogDocument,fresh:Catal
  // drop options, but a new price or a stock note on the same options is taken (PUMA never states stock).
  const shown=entry.published?.variants??[],drops=shown.some(old=>!entry!.draft.variants.some(item=>item.label===old.label));
  const keepPublished=Boolean(pending.length&&entry.published&&drops),strict=Boolean(entry.draft.referencePrice&&entry.draft.variantsComplete!==true);
- const publishable=!issues.length&&!keepPublished&&!strict;
+ const publishable=!issues.length&&!keepPublished&&!strict,soldOut=isDefinitivelySoldOut(fresh);
  // A card published with options still to confirm is checked again soon, not after the full interval.
- entry.refresh={lastAttemptAt:now,...(publishable?{lastSuccessAt:now}:{}),nextCheckAt:now+(publishable&&!pending.length?catalogRefreshInterval:catalogRefreshRetryBase),status:publishable?'available':'unknown',availableVariantCount:entry.draft.variants.length,lastError:(issues.length?issues:pending).join(' · ').slice(0,500)||undefined,consecutiveFailures:0};
- const confirmedSoldOut=fresh.variantsComplete===true&&fresh.variants.length>0&&fresh.variants.every(v=>v.availabilityKnown===true&&(!v.available||v.quantity===0));
- if(confirmedSoldOut){delete entry.published;delete entry.publishedAt;entry.queueState='queued';entry.refresh.status='sold-out';}
+ entry.refresh={lastAttemptAt:now,lastSuccessAt:publishable||soldOut?now:entry.refresh?.lastSuccessAt,nextCheckAt:now+(publishable&&!pending.length?catalogRefreshInterval:catalogRefreshRetryBase),status:soldOut?'sold-out':publishable?'available':'unknown',availableVariantCount:entry.draft.variants.filter(isConfirmedVariantAvailable).length,lastError:(issues.length?issues:pending).join(' · ').slice(0,500)||undefined,consecutiveFailures:0};
+ if(soldOut){hideSoldOutCatalogEntry(document,entry,now);entry.queueState='queued';}
  if(publishable){entry.published=structuredClone(entry.draft);entry.publishedAt=now;entry.queueState='published';delete entry.autoHiddenAt;delete entry.autoHideReason;}
  else{if(!entry.published)entry.queueState='queued';entry.draft.lastCheckError=entry.refresh.lastError;}
  if(keepPublished)return {id:entry.id,published:false,note:'Опубликованная карточка сохранена; новый ответ магазина неполный: '+pending.join(' · ')};
@@ -422,8 +422,17 @@ export function catalogEntriesForLiveSource(document:CatalogDocument,sourceUrl:s
   });
 }
 
-function resolveAvailabilityReports(document:CatalogDocument,id:string,now:number){
-  document.availabilityReports=document.availabilityReports?.map(report=>report.productId===id&&!report.resolvedAt?{...report,resolvedAt:now}:report);
+function resolveAvailabilityReports(document:CatalogDocument,ids:string|ReadonlySet<string>,now:number){
+  document.availabilityReports=document.availabilityReports?.map(report=>
+    !report.resolvedAt&&(typeof ids==='string'?report.productId===ids:ids.has(report.productId))?{...report,resolvedAt:now}:report);
+}
+
+function catalogStockIsExplicit(draft:CatalogDraft){
+  return draft.variantsComplete===true&&draft.variants.length>0&&draft.variants.every(variant=>variant.availabilityKnown===true);
+}
+
+function isDefinitivelySoldOut(draft:CatalogDraft){
+  return catalogStockIsExplicit(draft)&&draft.variants.every(variant=>!isOrderableVariant(variant));
 }
 
 function hideSoldOutCatalogEntry(document:CatalogDocument,entry:CatalogEntry,now:number){
@@ -448,7 +457,7 @@ export type ScheduledRefreshOutcome='available'|'sold-out'|'unknown'|'failed'|'s
 export function applyScheduledCatalogRefresh(current:CatalogDocument,id:string,fresh:CatalogDraft,now=Date.now(),rates=tariff.rates):{document:CatalogDocument;outcome:ScheduledRefreshOutcome}{
   const next=structuredClone(current),entry=next.entries.find(item=>item.id===id);
   if(!entry)return {document:catalogDocumentSchema.parse(next),outcome:'skipped'};
-  if(entry.autoManaged&&fresh.variants.some(isOrderableVariant)){const outcome=applyAutomaticCatalogImport(next,fresh,now,rates);next.revision++;return {document:catalogDocumentSchema.parse(next),outcome:outcome.published?'available':'unknown'};}
+  if(entry.autoManaged&&fresh.variants.some(isOrderableVariant)){const outcome=applyAutomaticCatalogImport(next,fresh,now,rates,entry);next.revision++;return {document:catalogDocumentSchema.parse(next),outcome:outcome.published?'available':'unknown'};}
   const checked=recheckedDraft(entry.draft,fresh);
   const changes=(checked.reviewReasons??[]).join(' · ').slice(0,500)||undefined;
   const candidate=catalogDraftSchema.parse({...checked,reviewReasons:[],lastCheckError:undefined});
@@ -497,24 +506,90 @@ export function applyScheduledCatalogRefresh(current:CatalogDocument,id:string,f
 }
 
 /** Only an explicit result covering the whole listing can turn an unsuccessful import into a stock observation. */
-export function markCatalogRefreshFailed(current:CatalogDocument,id:string,error:unknown,now=Date.now()):{document:CatalogDocument;outcome:ScheduledRefreshOutcome}{
-  const next=structuredClone(current),entry=next.entries.find(item=>item.id===id);
-  if(!entry)return {document:catalogDocumentSchema.parse(next),outcome:'skipped'};
+function recordCatalogRefreshFailure(document:CatalogDocument,entry:CatalogEntry,error:unknown,now:number){
   const lastError=refreshError(error);
   if(isConfirmedEbaySoldOut(error)){
-    entry.draft.variants=entry.draft.variants.map(variant=>({...variant,available:false,availabilityKnown:true,stockQuantity:undefined,stockMoreThan:undefined}));
+    entry.draft.variants=entry.draft.variants.map(variant=>({...variant,available:false,availabilityKnown:true,quantity:undefined,quantityMoreThan:undefined}));
+    entry.draft.soldOut=true;
     entry.draft.lastCheckError=lastError;
     entry.refresh={...entry.refresh,status:'sold-out',lastError,lastAttemptAt:now,lastSuccessAt:now,nextCheckAt:now+catalogRefreshInterval,availableVariantCount:0,consecutiveFailures:0};
-    hideSoldOutCatalogEntry(next,entry,now);
-    next.revision++;
-    return {document:catalogDocumentSchema.parse(next),outcome:'sold-out'};
+    hideSoldOutCatalogEntry(document,entry,now);
+    return 'sold-out' as const;
   }
   const consecutiveFailures=Math.min(100,(entry.refresh?.consecutiveFailures??0)+1);
   const retry=Math.min(catalogRefreshInterval,catalogRefreshRetryBase*2**Math.min(5,consecutiveFailures-1));
   entry.refresh={...entry.refresh,lastAttemptAt:now,nextCheckAt:now+retry,status:'failed',lastError,consecutiveFailures};
   entry.draft.lastCheckError=lastError;
+  return 'failed' as const;
+}
+
+export function markCatalogRefreshFailed(current:CatalogDocument,id:string,error:unknown,now=Date.now()):{document:CatalogDocument;outcome:ScheduledRefreshOutcome}{
+  const next=structuredClone(current),entry=next.entries.find(item=>item.id===id);
+  if(!entry)return {document:catalogDocumentSchema.parse(next),outcome:'skipped'};
+  const outcome=recordCatalogRefreshFailure(next,entry,error,now);
   next.revision++;
-  return {document:catalogDocumentSchema.parse(next),outcome:'failed'};
+  return {document:catalogDocumentSchema.parse(next),outcome};
+}
+
+export type CatalogRecheckOutcome={id:string;status:'checked'|'review'|'sold-out'|'failed'|'missing';message?:string};
+export type CatalogRecheckPatch={
+  fromRevision:number;
+  revision:number;
+  entries:CatalogEntry[];
+  availabilityReports?:CatalogDocument['availabilityReports'];
+};
+
+/** Recheck the selected entry in place. The caller saves the batch at the revision the operator reviewed. */
+export function applyCatalogRecheck(
+  document:CatalogDocument,
+  entry:CatalogEntry,
+  observation:{draft:CatalogDraft}|{error:unknown;reason?:CatalogDraft['importFailureReason']},
+  now=Date.now(),
+  rates=tariff.rates,
+):CatalogRecheckOutcome{
+  const {id}=entry;
+  if('error' in observation){
+    const status=recordCatalogRefreshFailure(document,entry,observation.error,now);
+    entry.draft.importFailureReason=observation.reason;
+    return {id,status,message:entry.refresh?.lastError};
+  }
+
+  const fresh=observation.draft,explicitStock=catalogStockIsExplicit(fresh);
+  if(entry.autoManaged&&entry.queueState!=='archived'){
+    const result=applyAutomaticCatalogImport(document,fresh,now,rates,entry);
+    if(entry.refresh?.status==='sold-out')return {id,status:'sold-out',message:'Магазин подтвердил отсутствие товара.'};
+    if(explicitStock)resolveAvailabilityReports(document,id,now);
+    if(!result.published||result.note)return {id,status:'review',message:result.note??'Проверьте данные карточки.'};
+    return {id,status:'checked'};
+  }
+
+  // Incomplete merchant data must not replace the operator's price or options or dismiss a customer's report.
+  const soldOut=explicitStock&&!fresh.variants.some(isOrderableVariant);
+  const hasPrice=Boolean(fresh.price&&rates[fresh.currency]);
+  if(!explicitStock||(!soldOut&&!hasPrice)){
+    const message='Магазин отдал неполные данные о цене или наличии. Сохранённые цена и варианты оставлены для проверки.';
+    entry.draft.lastCheckError=message;
+    entry.draft.importFailureReason='incomplete';
+    entry.refresh={...entry.refresh,status:'unknown',lastError:message,lastAttemptAt:now,nextCheckAt:now+catalogRefreshRetryBase,consecutiveFailures:0};
+    return {id,status:'review',message};
+  }
+
+  const observationWithPrice=hasPrice?fresh:{...fresh,price:entry.draft.price,currency:entry.draft.currency,checkedAt:entry.draft.checkedAt};
+  const checked=recheckedDraft(entry.draft,observationWithPrice);
+  entry.draft=checked;
+  entry.refresh={
+    status:soldOut?'sold-out':'available',lastAttemptAt:now,lastSuccessAt:now,nextCheckAt:now+catalogRefreshInterval,
+    consecutiveFailures:0,availableVariantCount:fresh.variants.filter(isOrderableVariant).length,
+    lastChange:checked.reviewReasons?.join(' · ').slice(0,500)||undefined,
+  };
+  if(soldOut){
+    entry.draft.soldOut=true;
+    hideSoldOutCatalogEntry(document,entry,now);
+    return {id,status:'sold-out',message:'Магазин подтвердил отсутствие товара.'};
+  }
+  resolveAvailabilityReports(document,id,now);
+  const issues=catalogIssues(checked,now,rates);
+  return issues.length?{id,status:'review',message:issues.join('; ').slice(0,500)}:{id,status:'checked'};
 }
 
 export function reportCatalogAvailability(current:CatalogDocument,input:{productId:string;sourceUrl:string;answer:'available'|'unavailable';variant?:string;reporterId:string},now=Date.now()){
@@ -575,18 +650,30 @@ export type CatalogCommand=
  * card without a price or a photo stays unpublished.
  */
 function confirmedDraft(draft:CatalogDraft,now:number):CatalogDraft{
-  return catalogDraftSchema.parse({
+  return {
     ...draft,soldOut:false,reviewReasons:[],lastCheckError:undefined,importFailureReason:undefined,
     variants:draft.variants.map(variant=>({...variant,available:variant.available!==false,availabilityKnown:true})),
     confirmedBy:'operator',confirmedAt:now,
-  });
+  };
 }
+
+export function catalogPublicationIssues(entry:Pick<CatalogEntry,'draft'|'autoManaged'>,kind:'publish'|'confirm',now=Date.now(),rates=tariff.rates){
+  if(entry.autoManaged){
+    if(kind==='confirm')return ['Наличие этой карточки подтверждает магазин. Проверьте источник.'];
+    return automaticCatalogIssues(entry.draft,now,rates);
+  }
+  return catalogIssues(kind==='confirm'?confirmedDraft(entry.draft,now):entry.draft,now,rates);
+}
+
 /** With a `report`, publish/confirm publish every card that passes review and list the rest in `skipped`; without it, the first problem throws. */
-export function changeCatalog(current:CatalogDocument,command:CatalogCommand,now=Date.now(),pricing:Pricing=tariff,report?:{published:number;skipped:string[]}):CatalogDocument{
+export function changeCatalog(current:CatalogDocument,command:CatalogCommand,now=Date.now(),pricing:Pricing=tariff,report?:{published:number;skipped:string[];skippedIds?:string[]}):CatalogDocument{
   const next=structuredClone(current);
   if(command.kind==='collection'){
     const value=collectionSchema.parse(command.collection),index=next.collections.findIndex(c=>c.id===value.id);
-    if(index<0)next.collections.push(value);else next.collections[index]=value;
+    if(index<0){
+      if(next.collections.length>=catalogMaxCollections)throw Error(`Можно создать до ${catalogMaxCollections} подборок.`);
+      next.collections.push(value);
+    }else next.collections[index]=value;
   }else if(command.kind==='edit'){
     const entry=next.entries.find(e=>e.id===command.id);if(!entry)throw Error('Товар не найден');
     const draft=catalogDraftSchema.parse(command.draft);
@@ -619,31 +706,35 @@ export function changeCatalog(current:CatalogDocument,command:CatalogCommand,now
     // The showcase position is ordering, not a claim about the product, so a published card takes it at once.
     if(entry.published){if(draft.rank===undefined)delete entry.published.rank;else entry.published.rank=draft.rank}
   }else if(command.kind==='delete-drafts'){
-    const ids=[...new Set(command.ids)];
-    for(const id of ids){
-      const entry=next.entries.find(item=>item.id===id);if(!entry)throw Error('Товар не найден');
+    const removed=new Set(command.ids),entriesById=new Map(next.entries.map(entry=>[entry.id,entry]));
+    for(const id of removed){
+      const entry=entriesById.get(id);if(!entry)throw Error('Товар не найден');
       if(entry.published)throw Error('Опубликованный товар сначала уберите из публичного каталога.');
       if(isBundledCatalogEntry(id))throw Error('Встроенный товар нельзя удалить; его можно только скрыть.');
     }
-    const removed=new Set(ids);next.entries=next.entries.filter(entry=>!removed.has(entry.id));
+    next.entries=next.entries.filter(entry=>!removed.has(entry.id));
     next.availabilityReports=next.availabilityReports?.filter(report=>!removed.has(report.productId));
   }else{
-    for(const id of command.ids){
-      const entry=next.entries.find(e=>e.id===id);if(!entry)throw Error('Товар не найден');
+    const entriesById=new Map(next.entries.map(entry=>[entry.id,entry])),resolved=new Set<string>();
+    for(const id of new Set(command.ids)){
+      const entry=entriesById.get(id);if(!entry)throw Error('Товар не найден');
       // A manual hide outranks an earlier auto-hide, so the scheduler stops watching the card.
-      if(command.kind==='hide'){entry.autoManaged=false;delete entry.published;delete entry.publishedAt;delete entry.autoHiddenAt;delete entry.autoHideReason;entry.queueState='archived';next.availabilityReports=next.availabilityReports?.map(report=>report.productId===id&&!report.resolvedAt?{...report,resolvedAt:now}:report);continue}
-      const draft=command.kind==='confirm'?confirmedDraft(entry.draft,now):entry.draft;
-      const issues=entry.autoManaged?automaticCatalogIssues(entry.draft,now,pricing.rates):catalogIssues(draft,now,pricing.rates);
+      if(command.kind==='hide'){entry.autoManaged=false;delete entry.published;delete entry.publishedAt;delete entry.autoHiddenAt;delete entry.autoHideReason;entry.queueState='archived';resolved.add(id);continue}
+      const issues=catalogPublicationIssues(entry,command.kind,now,pricing.rates);
       if(issues.length){
-        const text=`${draft.name||'Товар'}: ${issues.join(', ')}`;
+        const text=`${entry.draft.name||'Товар'}: ${issues.join(', ')}`;
         if(!report)throw Error(text);
-        report.skipped.push(text);continue;
+        report.skipped.push(text);
+        report.skippedIds?.push(id);
+        continue;
       }
+      const draft=command.kind==='confirm'?confirmedDraft(entry.draft,now):entry.draft;
       entry.draft=draft;
       entry.published=structuredClone(draft);entry.publishedAt=now;entry.queueState='published';delete entry.autoHiddenAt;delete entry.autoHideReason;
-      if(command.kind==='confirm')resolveAvailabilityReports(next,id,now);
+      if(command.kind==='confirm')resolved.add(id);
       if(report)report.published++;
     }
+    if(resolved.size)resolveAvailabilityReports(next,resolved,now);
     if(report&&!report.published&&report.skipped.length)throw Error(report.skipped.slice(0,5).join('; ')+(report.skipped.length>5?` и ещё ${report.skipped.length-5}`:''));
   }
   next.revision++;return catalogDocumentSchema.parse(next);

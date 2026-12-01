@@ -67,7 +67,7 @@ test('attention: thresholds pick orders, tickets, carts, the rate, the catalog a
   supportTickets:[{id:'t1',subject:'Где посылка',status:'open',createdAt:now-3*day,updatedAt:now-2*day,replies:[]},{id:'t2',subject:'Спасибо',status:'answered',createdAt:now-3*day,updatedAt:now-3*day,replies:[]}],
   cart:[{id:'c',product:{name:'Куртка'},variant:'',quantity:1,requestedServiceIds:[],quote:quote(1),priceChange:{previousPrice:100,price:120,currency:'USD',at:now-3600_000}}],
  })];
- const items=attentionItems({accounts,pricing:{fxSource:'cbu',fxUpdatedAt:now-30*3600_000,fxCbuDate:'2026-10-05'},catalogErrors:[{id:'e',name:'Товар',error:'HTTP 503',at:now-day}],staff:[{email:'new@x.uz',displayName:'Новый',status:'invited',updatedAt:now-4*day},{email:'old@x.uz',displayName:'Старый',status:'active',updatedAt:now}],now});
+ const items=attentionItems({accounts,pricing:{fxSource:'cbu',fxUpdatedAt:now-30*3600_000,fxCbuDate:'2026-10-05'},catalogErrors:[{id:'entry & colour',name:'Товар',error:'HTTP 503',at:now-day}],staff:[{email:'new@x.uz',displayName:'Новый',status:'invited',updatedAt:now-4*day},{email:'old@x.uz',displayName:'Старый',status:'active',updatedAt:now}],now});
  const kinds=items.map(item=>item.kind);
  assert.deepEqual([...new Set(kinds)].sort(),['cart-price-change','catalog-error','fx-stale','paid-not-bought','pending-payment','staff-invited','ticket-open','topup-unanswered','warehouse-stale']);
  assert.equal(items.filter(item=>item.kind==='pending-payment').length,1,'the fresh and the cancelled orders are not listed');
@@ -75,6 +75,7 @@ test('attention: thresholds pick orders, tickets, carts, the rate, the catalog a
  assert.equal(items.find(item=>item.kind==='topup-unanswered').detail.includes('доплата за вес'),true);
  assert.equal(items.filter(item=>item.kind==='ticket-open').length,1);
  assert.equal(items.find(item=>item.kind==='staff-invited').title,'Новый');
+ assert.equal(items.find(item=>item.kind==='catalog-error').href,'/admin?tab=catalog&catalogItem=entry%20%26%20colour');
  // Sorted oldest first, so the longest waiting item is at the top.
  for(let i=1;i<items.length;i++)assert.ok(items[i-1].at<=items[i].at);
  // Looser thresholds hide items; a manual rate never goes stale.
@@ -161,6 +162,7 @@ test('tariff snapshot reads the rates in force; tabs round-trip through ?tab=',(
  assert.equal(tabFromSearch(''),'overview');
  assert.equal(searchWithTab('?tab=staff&customer=x','audit'),'?tab=audit');
  assert.equal(searchWithTab('?tab=staff','overview'),'');
+ assert.equal(searchWithTab('?tab=catalog&catalogItem=entry&lang=ru','audit'),'?tab=audit&lang=ru');
  assert.equal(adminTabPermissions.content,'content.manage');
  for(const kind of ['customer-note','staff-deactivate','admin-settings'])assert.ok(permissions.includes(operationsKindPermissions[kind]),kind);
  assert.equal(operationsKindPermissions['customer-note'],'customers.manage');

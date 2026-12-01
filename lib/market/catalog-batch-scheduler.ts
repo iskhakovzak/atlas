@@ -1,12 +1,11 @@
-import {database,requirePermission} from './server';
-import {readCatalog} from './catalog-server';
-import {claimBatch,finishBatch,readBatch,controlBatch} from './catalog-batch-server';
-import {processCatalogBatch} from './catalog-import-server';
+import {database,HttpError,requirePermission} from './server';
+import {runBatchStep,readBatch,controlBatch} from './catalog-batch-server';
 import {catalogSaleRunner} from './catalog-sale-server';
 
 /** One bounded step, selected exclusively from server-owned records. No caller-provided user or URLs. */
 export async function runOneScheduledBatch(){
- const rows=await database().prepare("SELECT key,updated_by FROM market_settings WHERE key='catalog-batch:' || updated_by AND json_valid(value) AND json_extract(value,'$.status')='running' AND json_type(value,'$.principal')='object' AND COALESCE(json_extract(value,'$.leaseUntil'),0)<=? ORDER BY updated_at ASC LIMIT 20").bind(Date.now()).all<{key:string;updated_by:string}>();
+ const now=Date.now();
+ const rows=await database().prepare("SELECT key,updated_by FROM market_settings WHERE key GLOB 'catalog-batch:*' AND key='catalog-batch:' || updated_by AND json_valid(value) AND json_extract(value,'$.status')='running' AND json_type(value,'$.principal')='object' AND COALESCE(json_extract(value,'$.leaseUntil'),0)<=? AND COALESCE(json_extract(value,'$.retryAt'),0)<=? ORDER BY updated_at ASC LIMIT 20").bind(now,now).all<{key:string;updated_by:string}>();
  for(const row of rows.results){
   const owner=row.key.slice('catalog-batch:'.length);
   if(!owner||row.updated_by!==owner)continue;
@@ -14,16 +13,12 @@ export async function runOneScheduledBatch(){
   // Jobs created before this feature have no server-recorded identity and cannot run unattended.
   if(!record||!principal)continue;
   try{await requirePermission(principal,'catalog.manage')}catch{await controlBatch(owner,record.job.id,false).catch(()=>{});continue}
-  const claimed=await claimBatch(owner,record.job.id);
-  if(!claimed.claim||!claimed.urls)continue;
-  const user={userId:owner,email:principal.email};
-  const {document}=await readCatalog();
-  const {results}=await processCatalogBatch(document,user,{urls:claimed.urls,collectionIds:claimed.job.collectionIds,country:claimed.job.country});
-  await finishBatch(owner,claimed.job.id,claimed.claim,results);
-  return {processed:results.length};
+  const {results,failure}=await runBatchStep({userId:owner,email:principal.email},record.job.id);
+  if(failure)throw new HttpError(503,'Не удалось обработать часть задания фонового импорта.');
+  if(results)return {processed:results.length};
  }
  // Storefront discovery has its own leased job; only server-recorded, currently authorized owners run unattended.
- const sales=await database().prepare("SELECT key,updated_by FROM market_settings WHERE key='catalog-sale:' || updated_by AND json_valid(value) AND json_extract(value,'$.status')='running' AND json_type(value,'$.principal')='object' AND COALESCE(json_extract(value,'$.leaseUntil'),0)<=? AND COALESCE(json_extract(value,'$.retryAt'),0)<=? ORDER BY updated_at ASC LIMIT 20").bind(Date.now(),Date.now()).all<{key:string;updated_by:string}>();
+ const sales=await database().prepare("SELECT key,updated_by FROM market_settings WHERE key GLOB 'catalog-sale:*' AND key='catalog-sale:' || updated_by AND json_valid(value) AND json_extract(value,'$.status')='running' AND json_type(value,'$.principal')='object' AND COALESCE(json_extract(value,'$.leaseUntil'),0)<=? AND COALESCE(json_extract(value,'$.retryAt'),0)<=? ORDER BY updated_at ASC LIMIT 20").bind(now,now).all<{key:string;updated_by:string}>();
  for(const row of sales.results){
   const owner=row.key.slice('catalog-sale:'.length);if(!owner||owner!==row.updated_by)continue;
   // The persisted principal was recorded at an authenticated start/resume, not supplied by the scheduler.

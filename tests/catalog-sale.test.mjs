@@ -24,6 +24,41 @@ test('seller pages resume from durable progress, deduplicate native listings and
  job=await runner.step('alice',job.id);assert.equal(job.status,'completed');assert.equal(job.published,2);assert.equal(job.scanned,3);assert.deepEqual(seen,['123456789012','123456789013']);
  assert.equal((await runner.step('alice',job.id)).processed,2);
 });
+test('a different storefront cannot replace a running or still-leased paused job',async()=>{
+ let finish,entered;
+ const gate=new Promise(resolve=>finish=resolve),ready=new Promise(resolve=>entered=resolve);
+ const {runner}=setup({importItem:async()=>{entered();await gate;return {published:true}}});
+ const job=await runner.start('alice',input);
+ const alternative={...input,sourceUrl:'https://www.ebay.com/str/adidas?_sacat=11450'};
+ assert.equal((await runner.start('alice',input)).id,job.id);
+ await assert.rejects(runner.start('alice',alternative),/приостановите текущий импорт/);
+ const step=runner.step('alice',job.id);
+ await ready;
+ await runner.control('alice',job.id,false);
+ try{await assert.rejects(runner.start('alice',alternative),/ещё завершается/)}
+ finally{finish()}
+ assert.equal((await step).published,1);
+ assert.notEqual((await runner.start('alice',alternative)).id,job.id);
+});
+test('a whole-store scan reaching its listing limit durably completes the accepted listings',async()=>{
+ const firstId='123456789012',lastId='123456789013',outsideId='123456789014',imported=[];
+ const {runner,store}=setup({
+  discover:async()=>({items:[item(firstId),item(lastId),item(outsideId)],scanned:3,nextCursor:'page-after-limit',limited:false}),
+  importItem:async i=>{imported.push(i.listingId);return {published:true}},
+ });
+ const job=await runner.start('alice',input);
+ const checkpoint=await store.read('alice');
+ const seen=[firstId,...Array.from({length:9_998},(_,index)=>String(123450000000+index))];
+ await store.write('alice',{...checkpoint.job,seen,matched:seen.length,scanned:seen.length,processed:seen.length,published:seen.length},checkpoint.raw);
+ const final=await runner.step('alice',job.id);
+ assert.equal(final.status,'completed');
+ assert.equal(final.limited,true);
+ assert.equal(final.cursor,undefined);
+ assert.equal(final.matched,10_000);
+ assert.equal(final.processed,10_000);
+ assert.deepEqual(imported,[lastId]);
+ assert.equal((await runner.read('alice')).matched,10_000);
+});
 test('two tabs cannot import under the same lease and pausing preserves completed progress',async()=>{
  let finish,entered;const gate=new Promise(resolve=>finish=resolve),ready=new Promise(resolve=>entered=resolve);let imports=0;
  const {runner}=setup({importItem:async()=>{imports++;entered();await gate;return {published:true}}});

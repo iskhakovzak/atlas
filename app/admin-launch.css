@@ -77,3 +77,21 @@
 .admin-template-lang { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; gap: var(--space-2); }
 @media (max-width: 640px) { .admin-template-lang { grid-template-columns: 1fr; } }
 .admin-telegram-templates select { max-width: 100%; }
+
+/* Main staff task, reachable from any admin section including the catalog. */
+.operator-admin .admin-tabs .admin-queue-link { flex: 0 0 auto; min-height: 44px; white-space: nowrap; scroll-snap-align: start; }
+
+.admin-customer-order-address { display: flex; align-items: start; gap: 8px; min-width: 0; }
+.admin-customer-order-address > span { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.admin-customer-receipt { justify-self: start; max-width: 100%; }
+
+/* Contain wide admin tables and chart labels within their mobile panels. */
+@media (max-width: 900px) {
+  .operator-admin .admin-team .admin-scroll { position: relative; }
+  .operator-admin .admin-investor .inv-two { grid-template-columns: minmax(0, 1fr); }
+  .operator-admin .admin-investor .inv-two-customers > div { min-width: 0; }
+}
+@media (max-width: 480px) {
+  .operator-admin .admin-investor .inv-columns { gap: 2px; }
+  .operator-admin .admin-investor .inv-columns li > :is(b, span) { white-space: normal; overflow-wrap: anywhere; }
+}

@@ -329,3 +329,75 @@
  .ops-order-desk .ops-order-desk-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .ops-history .order-detail-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Operations only: keep search and queue state compact, with the delivery facts beside the next action. */
+.site-main[data-view="operations"] .order-controls {
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 8px;
+}
+.site-main[data-view="operations"] .ops-search-row {
+  align-self: stretch;
+  align-items: center;
+  gap: 5px 8px;
+}
+.site-main[data-view="operations"] .ops-search-row > small { flex-basis: 100%; }
+.site-main[data-view="operations"] .ops-search-row .search-field input { min-width: 0; width: 100%; }
+.site-main[data-view="operations"] .ops-stage-filter select { max-width: min(100%, 235px); }
+.site-main[data-view="operations"] .compact-order-name :is(.ops-row-delivery, .ops-row-receipt) {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.site-main[data-view="operations"] .compact-order-name :is(.ops-row-delivery, .ops-row-receipt) svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--link);
+}
+.site-main[data-view="operations"] .ops-delivery-address {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 12px;
+  margin: 10px 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+}
+.site-main[data-view="operations"] .ops-delivery-address > svg { margin-top: 3px; color: var(--link); }
+.site-main[data-view="operations"] .ops-delivery-address :is(p, a, small) { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.site-main[data-view="operations"] .ops-delivery-address small { display:block; }
+
+@media (max-width: 850px) {
+  .site-main[data-view="operations"] .order-controls > * { width: 100%; min-width: 0; }
+  .site-main[data-view="operations"] .order-tabs.has-refund-tab {
+    display: flex !important;
+    width: 100% !important;
+    overflow-x: auto;
+    justify-content: flex-start;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .site-main[data-view="operations"] .order-tabs.has-refund-tab [data-slot="tabs-trigger"] {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .site-main[data-view="operations"] .order-tabs.has-refund-tab [data-slot="tabs-trigger"]:focus-visible { outline-offset: -2px; }
+}
+@media (max-width: 700px) {
+  .site-main[data-view="operations"] .ops-search-row > small { order: 3; }
+  .site-main[data-view="operations"] .ops-stage-filter select { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .site-main[data-view="operations"] .ops-delivery-address :is(a, button) { min-height: 44px; }
+  .site-main[data-view="operations"] .ops-delivery-address .copy-text-btn { min-width: 44px; }
+}

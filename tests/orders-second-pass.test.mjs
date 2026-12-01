@@ -5,6 +5,8 @@ import { groupOrders, groupStageText, orderGroupCopy } from '../lib/market/order
 import { noticePanel, orderAttention } from '../lib/market/notice-panel.ts';
 import { renderNotification } from '../lib/market/history-copy.ts';
 import { customsVersion } from '../lib/market/world.ts';
+import { receiptPaymentAmount } from '../lib/market/receipt-payment-copy.ts';
+import { buyerParcels, profileActions } from '../lib/market/parcels.ts';
 
 const nike = { ...products[0], id: 'nike-1', sourceUrl: 'https://www.nike.com/t/shoe', country: 'США', shippingKnown: true };
 const zara = { ...products[2], id: 'zara-1', sourceUrl: 'https://www.zara.com/es/en/p.html', country: 'Испания', shippingKnown: true };
@@ -73,4 +75,23 @@ test('a cancelled line never asks for anything', () => {
   const s = cart();
   const placed = checkoutCart(s, 'batch-x', cartSignature(s.cart), false, 2000, customsVersion);
   for (const order of placed.orders) assert.equal(orderAttention({ ...order, cancelled: true }), null);
+});
+
+
+test('receipt payment shows the revised bill without putting the customer into a prepayment flow', () => {
+  const s = cart();
+  const placed = checkoutCart(s, 'receipt-plan', cartSignature(s.cart), false, 2000, customsVersion);
+  const orders = placed.orders.map(order => ({ ...order, manualCheckout: true, payment: { ...order.payment, onReceipt: true } }));
+  const [line] = orders;
+  const original = orders.reduce((total, order) => total + order.payment.amount, 0);
+  const reduction = 12_000;
+  line.settlement = { actualWeight: 1, dimensionalWeight: 1, chargeableWeight: 1,
+    shipping: line.quote.shipping + line.quote.reserve - reduction, refund: 0, extra: 0 };
+  placed.orders = orders;
+  assert.equal(orders.every(order => order.payment.status === 'pending'), true);
+  assert.equal(receiptPaymentAmount(orders, placed.entries), original - reduction);
+  assert.equal(groupOrders(orders)[0].payment, undefined);
+  assert.equal(profileActions(placed).some(action => action.kind === 'payment'), false);
+  assert.equal(buyerParcels(orders).some(parcel => parcel.awaitingPayment), false);
+  assert.equal(noticePanel(placed).action.some(action => action.reason === 'payment'), false);
 });

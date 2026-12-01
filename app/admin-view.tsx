@@ -35,15 +35,25 @@ import {agoLocalized} from '@/lib/market/relative-time';
 import {operatorCustomerPath} from '@/lib/market/operator-links';
 import Link from '@/components/site-link';
 
+const orderQueueLabel={ru:"Очередь заказов",uz:"Buyurtmalar navbati",en:"Order queue"};
+
+const catalogLeaveCopy = {
+ ru: 'В каталоге есть несохранённые изменения. Перейти в другой раздел и потерять их?',
+ uz: 'Katalogda saqlanmagan o‘zgarishlar bor. Ularni yo‘qotib, boshqa bo‘limga o‘tilsinmi?',
+ en: 'There are unsaved catalog changes. Leave this section and discard them?',
+};
+
 type Tab=AdminTabId;
 const tabIcons:Record<Tab,typeof BarChart3>={overview:BarChart3,catalog:Package,content:FileText,customers:UsersRound,support:MessageSquare,finance:WalletCards,investor:TrendingUp,pricing:Percent,promo:Tag,staff:ShieldCheck,rules:Settings2,system:Database,audit:History};
 
 export function AdminView(){
  const {user,state}=useMarket(),[data,setData]=useState<AdminData|null>(null),[tab,setTab]=useState<Tab>("overview"),[busy,setBusy]=useState(false),[loadError,setLoadError]=useState(""),[pricingDirty,setPricingDirty]=useState(false),[customerParam,setCustomerParam]=useState<string|undefined>(undefined);
+ const [catalogDirty,setCatalogDirty]=useState(false);
  const [overviewBusy,setOverviewBusy]=useState(false),[overviewError,setOverviewError]=useState(false);
  const overviewRequest=useRef<AbortController|null>(null),overviewWrite=useRef(false);
  const [financePeriod,setFinancePeriod]=useState<'all'|'month'>('month');
  const searchParams=useSearchParams();
+ const catalogItem=searchParams.get("catalogItem")??undefined;
  const c=pickLocale({ru:{tabs:['Обзор','Каталог','Контент сайта','Клиенты','Поддержка','Финансы','Для инвестора','Тарифы и услуги','Промокоды','Команда','Правила','Система','Журнал'],system:'Система и резервная копия',sync:'Синхронизировать всё',backup:'Скачать защищённый экспорт',errors:'Ошибки сервера',clear:'Ошибок не зарегистрировано',unsavedPricing:'Есть несохранённые изменения тарифов. Перейти в другой раздел и потерять их?',noAccessTitle:'Доступ только сотрудникам Atlas',noAccessText:'Управление открывается сотрудникам с активной ролью из справочника команды. Войдите по коду на email или через Google с рабочим адресом.',cabinet:'Личный кабинет',sectionsLabel:'Разделы админки',accessNotice:'Доступ к разделам задаёт роль сотрудника из вкладки «Команда». Вход для сотрудников — по коду на email или через Google с адресом из справочника; телефон и Telegram прав не дают.',yourRole:'Ваша роль',staffIntro:'Сотрудник получает доступ сразу после сохранения со статусом «Активен». Права задаёт роль; администратор видит всё.',rolesTitle:'Роль → что может',statusHint:'«Активен» — доступ включён. «Приглашён» и «Отключён» — входа в управление нет; карточка хранится для истории.',signInWarning:'Сотрудник входит только по коду на email или через Google с этим адресом. Вход по телефону или Telegram прав не даёт, даже если это тот же человек.',primaryNote:'Основной администратор из настроек хостинга всегда остаётся активным администратором — изменить его роль или статус здесь нельзя.'},uz:{tabs:['Umumiy','Katalog','Sayt kontenti','Mijozlar','Yordam','Moliya','Investor uchun','Tariflar va xizmatlar','Promokodlar','Jamoa','Qoidalar','Tizim','Jurnal'],system:'Tizim va zaxira nusxasi',sync:'Barchasini sinxronlash',backup:'Himoyalangan eksportni yuklash',errors:'Server xatolari',clear:'Xatolar qayd etilmagan',unsavedPricing:'Saqlanmagan tarif o‘zgarishlari bor. Boshqa bo‘limga o‘tsangiz, ular yo‘qoladi. Davom etilsinmi?',noAccessTitle:'Faqat Atlas xodimlari uchun',noAccessText:'Boshqaruv jamoa ro‘yxatidagi faol rolga ega xodimlarga ochiladi. Ish manzilingiz bilan email kodi yoki Google orqali kiring.',cabinet:'Shaxsiy kabinet',sectionsLabel:'Admin bo‘limlari',accessNotice:'Bo‘limlarga ruxsatni «Jamoa» bo‘limidagi xodim roli belgilaydi. Xodimlar email kodi yoki Google orqali ro‘yxatdagi manzil bilan kiradi; telefon va Telegram huquq bermaydi.',yourRole:'Sizning rolingiz',staffIntro:'Xodim «Faol» holatida saqlangandan so‘ng darhol ruxsat oladi. Huquqlarni rol belgilaydi; administrator hammasini ko‘radi.',rolesTitle:'Rol → nima qila oladi',statusHint:'«Faol» — ruxsat yoqilgan. «Taklif qilingan» va «O‘chirilgan» — boshqaruvga kirish yo‘q; karta tarix uchun saqlanadi.',signInWarning:'Xodim faqat shu manzil bilan email kodi yoki Google orqali kiradi. Telefon yoki Telegram orqali kirish huquq bermaydi, hatto bu o‘sha odam bo‘lsa ham.',primaryNote:'Hosting sozlamalaridagi asosiy administrator doim faol administrator bo‘lib qoladi — uning roli yoki holatini bu yerda o‘zgartirib bo‘lmaydi.'},en:{tabs:['Overview','Catalog','Site content','Customers','Support','Finance','For investors','Tariffs and services','Promo codes','Team','Rules','System','Audit'],system:'System and backup',sync:'Synchronize all',backup:'Download protected export',errors:'Server errors',clear:'No errors recorded',unsavedPricing:'There are unsaved tariff changes. Leave this section and discard them?',noAccessTitle:'Atlas staff only',noAccessText:'Management opens for staff with an active role in the team directory. Sign in with an email code or Google using your work address.',cabinet:'Account',sectionsLabel:'Admin sections',accessNotice:'A staff member’s role from the Team tab decides which sections open. Staff sign in with an email code or Google using the listed address; phone and Telegram grant nothing.',yourRole:'Your role',staffIntro:'A staff member gets access as soon as the card is saved with status “Active”. The role sets the rights; the administrator sees everything.',rolesTitle:'Role → what it can do',statusHint:'“Active” — access on. “Invited” and “Disabled” — no access to management; the card stays for history.',signInWarning:'A staff member signs in only with an email code or Google using this address. Phone or Telegram sign-in grants nothing, even for the same person.',primaryNote:'The primary administrator from the hosting settings always stays an active administrator — their role or status cannot be changed here.'}}, state.communication.language);
  const replyCopy=pickLocale({ru:{title:'Ответ клиенту',label:'Сообщение',saving:'Сохраняем…',send:'Отправить ответ'},uz:{title:'Mijozga javob',label:'Xabar',saving:'Saqlanmoqda…',send:'Javob yuborish'},en:{title:'Reply to customer',label:'Message',saving:'Saving…',send:'Send reply'}}, state.communication.language);
  const lang=state.communication.language;
@@ -55,19 +65,54 @@ export function AdminView(){
  const scrollThreadEnd=useCallback((element:HTMLOListElement|null)=>{if(element)element.scrollTop=element.scrollHeight},[]);
  const access={operator:!!user?.operator,permissions:user?.permissions??[]},can=(permission:Permission)=>hasPermission(access,permission),staffAccess=hasStaffAccess(access);
  // A stable key for effects: the permissions array is a fresh object on every account read.
- const accessKey=(access.operator?'admin|':'')+access.permissions.join('|');
+ const accessKey=[user?.email??'',access.operator?'admin':'',...access.permissions].join('|');
  const tabs=adminTabIds.map((id,index)=>({id,label:c.tabs[index]})).filter(item=>{const required=adminTabPermissions[item.id];return !required||can(required)});
  const activeTab:Tab=tabs.some(item=>item.id===tab)?tab:'overview';
+ const needsOperations=activeTab!=='catalog';
  const canOpenCustomers=can('customers.manage'),hasData=data!==null;
  const customerCardLabel=pickLocale({ru:'Карточка клиента',uz:'Mijoz kartasi',en:'Customer card'},lang);
  const roleLabels=roleLabelsFor(lang),roleBadge=user?.operator?roleLabels.admin:user?.role&&(staffRoles as readonly string[]).includes(user.role)?roleLabels[user.role as keyof typeof roleLabels]:c.yourRole;
- const load=useCallback(async()=>{if(!staffAccess)return;setLoadError("");try{const response=await fetch('/api/operations',{cache:'no-store'});const next=await response.json() as AdminData&{error?:string};const parsedPricing=pricingSchema.safeParse(next.pricing),parsedPolicy=policySchema.safeParse(next.policy);if(!response.ok||!next.accounts||!next.staff||!next.audit||!next.health||!next.customerStatuses||!next.errors||!parsedPricing.success||!parsedPolicy.success)throw Error(next.error??shell.loadFailed);setData({...next,pricing:parsedPricing.data,policy:parsedPolicy.data})}catch(error){setData(null);setLoadError((error as Error).message)}// eslint-disable-next-line react-hooks/exhaustive-deps
- },[staffAccess,accessKey]);
+ const operationsLoadError=shell.loadFailed;
+ const load=useCallback(async(signal?:AbortSignal)=>{
+  if(signal?.aborted)return;
+  setLoadError("");
+  try{
+   const response=await fetch('/api/operations',{cache:'no-store',signal});
+   const next=await response.json() as AdminData&{error?:string};
+   const parsedPricing=pricingSchema.safeParse(next.pricing),parsedPolicy=policySchema.safeParse(next.policy);
+   if(!response.ok||!next.accounts||!next.staff||!next.audit||!next.health||!next.customerStatuses||!next.errors||!parsedPricing.success||!parsedPolicy.success)throw Error(next.error??operationsLoadError);
+   if(!signal?.aborted)setData({...next,pricing:parsedPricing.data,policy:parsedPolicy.data});
+  }catch(error){
+   if(signal?.aborted)return;
+   setData(null);
+   setLoadError((error as Error).message);
+  }
+ },[operationsLoadError]);
  // The tab lives in ?tab= (and ?customer= opens a card): links from the overview and reloads land on the right section.
  const search=searchParams.toString(),[seenSearch,setSeenSearch]=useState<string|null>(null);
  if(search!==seenSearch){setSeenSearch(search);setTab(tabFromSearch(search?`?${search}`:''));setCustomerParam(searchParams.get('customer')??undefined)}
- const selectTab=(next:Tab)=>{if(next===tab)return;if(tab==='pricing'&&pricingDirty&&!window.confirm(c.unsavedPricing))return;setPricingDirty(false);setTab(next);setCustomerParam(undefined);window.history.replaceState(window.history.state,'',window.location.pathname+searchWithTab(window.location.search,next))};
- useEffect(()=>{queueMicrotask(()=>void load())},[load]);
+ const selectTab=(next:Tab)=>{
+  if(next===tab)return;
+  if(tab==='pricing'&&pricingDirty&&!window.confirm(c.unsavedPricing))return;
+  if(tab==='catalog'&&catalogDirty&&!window.confirm(pickLocale(catalogLeaveCopy,lang)))return;
+  setPricingDirty(false);
+  setCatalogDirty(false);
+  setTab(next);
+  setCustomerParam(undefined);
+  window.history.replaceState(window.history.state,'',window.location.pathname+searchWithTab(window.location.search,next));
+ };
+ useEffect(()=>{
+  if(!needsOperations||!staffAccess)return;
+  const controller=new AbortController();
+  queueMicrotask(()=>void load(controller.signal));
+  return ()=>controller.abort();
+ },[load,needsOperations,staffAccess,accessKey]);
+ useEffect(()=>{
+  if(activeTab!=='catalog'||!catalogDirty)return;
+  const warn=(event:BeforeUnloadEvent)=>event.preventDefault();
+  window.addEventListener('beforeunload',warn);
+  return ()=>window.removeEventListener('beforeunload',warn);
+ },[activeTab,catalogDirty]);
  const refreshOverview=useCallback(async()=>{
   if(overviewRequest.current||overviewWrite.current||document.visibilityState!=='visible')return;
   const controller=new AbortController();
@@ -155,18 +200,21 @@ export function AdminView(){
  const customerStatus=useCallback(async(accountId:string,status:CustomerStatus)=>{setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'customer-status',accountId,status})});const next=await response.json() as {audit?:AdminData['audit'];error?:string};if(!response.ok)throw Error(next.error??shell.statusFailed);setData(current=>current?{...current,customerStatuses:{...current.customerStatuses,[accountId]:status},audit:next.audit??current.audit}:current);toast.success(shell.statusSaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}},[shell.statusFailed,shell.statusSaved]);
  async function reply(account:{id:string;revision:number},ticketId:string,text:string){if(!text.trim())return;setBusy(true);try{const response=await fetch('/api/operations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'action',accountId:account.id,revision:data?.accounts.find(item=>item.id===account.id)?.revision??account.revision,action:{type:'support-reply',id:ticketId,text:text.trim()}})});const next=await response.json() as {error?:string};if(!response.ok)throw Error(next.error??shell.replyFailed);await load();setReplyTarget(null);setReplyText("");toast.success(shell.replySaved)}catch(error){toast.error((error as Error).message)}finally{setBusy(false)}}
  if(!staffAccess)return <Empty title={c.noAccessTitle} description={c.noAccessText} href="/account" label={c.cabinet}/>;
- // While the operations center loads, its box already takes a screen's height: the footer starts below the fold and does
- // not jump down when the tables arrive (layout shift 0.15–0.27 at 1440 px before, owner 2 November 2026).
- if(!data)return <section className="surface admin-loading" role="status"><p>{loadError||shell.loading}</p>{loadError&&<button type="button" className="btn secondary" onClick={()=>void load()}>{shell.retry}</button>}</section>;
  // The ticket is read from the loaded data, so the thread shows the new reply after it is sent and the queue reloads.
- const replyThread=replyTarget?data.accounts.find(account=>account.id===replyTarget.account.id)?.state.supportTickets.find(ticket=>ticket.id===replyTarget.ticketId)?.replies??[]:[];
+ const replyThread=replyTarget?data?.accounts.find(account=>account.id===replyTarget.account.id)?.state.supportTickets.find(ticket=>ticket.id===replyTarget.ticketId)?.replies??[]:[];
  const threadNow=new Date().getTime();
  return <div className="operator-admin">
   <PageHeading overline={shell.over} title={shell.title} description={shell.intro}><span className="status-badge">{roleBadge}</span></PageHeading>
-  <nav className="admin-tabs admin-tabs-icons" aria-label={c.sectionsLabel}>{tabs.map(item=>{const Icon=tabIcons[item.id],count=counters[item.id];return <button type="button" key={item.id} className={activeTab===item.id?'active':''} aria-current={activeTab===item.id?'page':undefined} onClick={()=>selectTab(item.id)}><Icon size={16} aria-hidden="true"/><span>{item.label}</span>{count?<b className="admin-tab-count" aria-label={`${count}`}>{count}</b>:null}</button>})}</nav>
+  <nav className="admin-tabs admin-tabs-icons" aria-label={c.sectionsLabel}>
+   {can("operations.read")&&<Link className="btn primary admin-queue-link" href="/operations"><ClipboardList size={16} aria-hidden="true"/>{pickLocale(orderQueueLabel,lang)}</Link>}
+   {tabs.map(item=>{const Icon=tabIcons[item.id],count=counters[item.id];return <button type="button" key={item.id} className={activeTab===item.id?'active':''} aria-current={activeTab===item.id?'page':undefined} onClick={()=>selectTab(item.id)}><Icon size={16} aria-hidden="true"/><span>{item.label}</span>{count?<b className="admin-tab-count" aria-label={`${count}`}>{count}</b>:null}</button>})}</nav>
+  {activeTab==='catalog'
+   ? <CatalogAdmin initialEntryId={catalogItem} onDirtyChange={setCatalogDirty}/>
+   : !data
+    ? <section className="surface admin-loading" role="status"><p>{loadError||shell.loading}</p>{loadError&&<button type="button" className="btn secondary" onClick={()=>void load()}>{shell.retry}</button>}</section>
+    : <>
   {activeTab==='overview'&&<AdminOverview data={data} can={can} selectTab={selectTab} accessNotice={c.accessNotice} refreshing={overviewBusy} refreshError={overviewError}
     onRefresh={refreshOverview} onChangeAttention={data.access?.primaryOperator?changeAttention:undefined}/>}
-  {activeTab==='catalog'&&<CatalogAdmin/>}
   {activeTab==='content'&&<SiteContentAdmin/>}
   {activeTab==='pricing'&&<><PricingSummary pricing={data.pricing}/><PricingManager key={data.pricing.version} value={data.pricing} locale={state.communication.language} onSaved={pricing=>setData(current=>current?{...current,pricing}:current)} onDirtyChange={setPricingDirty}/></>}
   {activeTab==='staff'&&<AdminTeam data={data} userEmail={user?.email??''} copy={c} onChanged={next=>setData(current=>current?{...current,...(next.staff?{staff:next.staff}:{}),...(next.audit?{audit:next.audit}:{})}:current)}/>}
@@ -187,5 +235,6 @@ export function AdminView(){
       <button className="btn primary" type="submit" disabled={busy||!replyText.trim()}>{busy?replyCopy.saving:replyCopy.send}</button>
     </form>
   </Modal>
+    </>}
  </div>;
 }
