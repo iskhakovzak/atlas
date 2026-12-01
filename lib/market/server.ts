@@ -7,6 +7,7 @@ import {foreignOrderIds,writeProjection} from './projection';
 import {apiErrorMessage,requestLocale,serverError} from './i18n';
 import {translateDomainError} from './domain-errors.ts';
 import {hasNewNotice,shouldNotifyTelegram} from './telegram-state';
+import {queueOrderNotices} from './telegram-notice-queue';
 import {emailVerifiedSignIn,hasPermission,resolveAccess,type Permission,type StaffAccess,type StaffRole,type StaffStatus} from './access';
 import {commitPromoAccount,type PromoUse} from './promo-store';
 import {commitCheckoutAccount} from './order-intake';
@@ -69,6 +70,7 @@ export async function persist(id:string,state:State,revision:number,previous?:St
  // A document the next read cannot parse would lock the customer out of the account: refuse to save it.
  try{parseState(serialized)}catch(error){throw new Error('Refused to save an account state that does not parse: '+(error as Error).message.slice(0,400))}
  const now=Date.now();
+ let queued=false;
  if(options.promoUse){
   const result=await commitPromoAccount(database(),options.promoUse,{userId:id,revision,serialized},now);
   if(!result.saved)throw new HttpError(409,result.code);
@@ -76,15 +78,15 @@ export async function persist(id:string,state:State,revision:number,previous?:St
   const result=await commitCheckoutAccount(database(),{userId:id,revision,serialized},now);
   if(!result.saved)throw new HttpError(409,result.code);
  }else{
-  const result=await database().prepare('UPDATE market_accounts SET state=?, revision=revision+1, updated_at=? WHERE user_id=? AND revision=?').bind(serialized,now,id,revision).run();
+  const db=database();
+  const update=db.prepare('UPDATE market_accounts SET state=?, revision=revision+1, updated_at=? WHERE user_id=? AND revision=?').bind(serialized,now,id,revision);
+  const notice=previous&&shouldNotifyTelegram(options.notify,previous,state,now)?queueOrderNotices(db,id,revision,previous,state,now):null;
+  const result=notice?(await db.batch([notice,update]))[1]:await update.run();
   if(!result.meta.changes)throw new HttpError(409, 'err_4');
+  queued=notice!==null;
  }
  deferBackground(syncLatestOperationalProjection(id,previous),'Operational projection sync failed');
- // The cheap check first: the Telegram code loads only when there is something to send.
- if(previous&&shouldNotifyTelegram(options.notify,previous,state,now)){
-  const before=previous;
-  deferBackground(import('./telegram-notices-server').then(({deliverTelegramNotices})=>deliverTelegramNotices(id,before,state,now)),'Telegram notice failed');
- }
+ if(queued)deferBackground(import('./telegram-notices-server').then(({flushTelegramOrderNotices})=>flushTelegramOrderNotices(id)),'Telegram notice queue failed');
  // Browser notifications for the same Atlas write (lib/market/push-server.ts); nothing loads without a new notice.
  if(previous&&options.push===true&&hasNewNotice(previous,state,now)){
   const before=previous;

@@ -1,13 +1,15 @@
+import { env } from 'cloudflare:workers';
 import { database, deferBackground, HttpError, json, persist, rateLimit, storedAccount } from "./server";
 import type { State } from "./domain";
 import { customerState } from "./customer-state";
 import { requestLocale, serverError } from "./i18n";
 import { consentVersion } from "./account-delete";
 import { botReply, telegramCopy, telegramMessagesFor, telegramSettingsPath, telegramSupportPath, welcomeMessage } from "./telegram-notices";
-import { casUpdate, newNotices, setTelegramNotices, shouldNotifyTelegram, stopOutcome, telegramPending, type AccountUpdate, type TelegramChange, type TelegramLanguage, type TelegramOffReason } from "./telegram-state";
+import { casUpdate, setTelegramNotices, stopOutcome, telegramFreshness, telegramPending, type AccountUpdate, type TelegramChange, type TelegramLanguage, type TelegramOffReason } from "./telegram-state";
 import { sendTelegram, telegramAccountsOf, telegramBotConnected, telegramConfigured, telegramConsentSubject, telegramNoticesLive, type TelegramNoticeHooks } from "@/lib/auth/server";
 import { telegramPreference } from "@/lib/auth/telegram-preferences";
 import { siteOrigin } from "@/lib/seo/structured-data";
+import { claimOrderNotices, queuedNoticeBatch, settleOrderNotices } from './telegram-notice-queue';
 
 // Order notices in Telegram, only with the customer's consent (owner, 14.10.2026).
 // - Sent only for writes Atlas makes (POST /api/operations passes `notify` to persist), to the account that
@@ -17,7 +19,6 @@ import { siteOrigin } from "@/lib/seo/structured-data";
 // - Telegram's refusal turns the notices off only for "blocked" / "not started", and only the consent the
 //   message was sent under (a newer "Turn on" stays).
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const brief = (error: unknown) => String(error).slice(0, 200);
 const preferredLanguage=async (subject:string) => (await telegramPreference(database(),subject).catch(()=>null))?.language;
 /** The switch: the database could not be read — "try again", never "attach Telegram first". */
@@ -70,44 +71,81 @@ async function recordProblem(kind: string) {
   }
 }
 
-/**
- * Sends the notices a write added (persist, in the background). `userId` is the account persist saved —
- * the customer of an order an operator moved — never the signed-in person. Never throws.
- */
-export async function deliverTelegramNotices(userId: string, previous: State, next: State, now = Date.now()) {
-  if (!shouldNotifyTelegram(true, previous, next, now) || !telegramConfigured()) return;
-  const since = next.communication.telegramSince;
-  if (since === undefined) return;
-  // A database error means "send nothing": the bell still has the notice.
-  const subject = await telegramConsentSubject(userId, since).catch(() => null);
-  if (!subject) return;
-  try {
-    // Keyed by the account first, so deleting the account clears it (account-delete-server.ts).
-    await rateLimit(`${userId}:tg-notify`, 30, 60 * 60_000);
-  } catch {
-    return; // more than 30 messages an hour: the bell still has them all
-  }
-  // The news in one message, then each action (the passport, a доплата) in its own (telegramMessagesFor, 1 November 2026).
-  const locale=await preferredLanguage(subject)??next.communication.language;
-  for (const message of telegramMessagesFor(newNotices(previous, next, now), next.orders, locale, siteOrigin, now)) {
-    let sent = await sendTelegram(subject, message);
-    // Only Telegram's own "wait" is retried, once and briefly; a timeout may have delivered, so it is not.
-    if (!sent.ok && sent.failure.kind === "rate" && (sent.failure.retryAfter ?? 99) <= 3) {
-      await sleep((sent.failure.retryAfter ?? 1) * 1000);
-      sent = await sendTelegram(subject, message);
+/** The same durable queue is drained by the immediate wake and the signed outbox timer. */
+export async function flushTelegramOrderNotices(accountId?: string) {
+  const counts = { delivered: 0, retry: 0, failed: 0 };
+  if (!telegramConfigured() || env.ATLAS_TELEGRAM_NOTICES === 'off') return counts;
+  const db = database(), deadline = Date.now() + 8_000;
+  for (let step = 0; step < 12 && Date.now() < deadline; step++) {
+    const now = Date.now();
+    const claimed = await claimOrderNotices(db, now, accountId);
+    if (!claimed) break;
+    const { job, lease } = claimed;
+    const settle = (result: Parameters<typeof settleOrderNotices>[3]) => settleOrderNotices(db, job, lease, result);
+    const userId = job.account_id;
+    if (now >= job.queued_at + telegramFreshness) {
+      await settle('done');
+      continue;
     }
-    if (sent.ok) continue;
-    if (sent.failure.kind === "blocked" || sent.failure.kind === "not-started") {
-      // Blocked: nothing more can arrive, so the rest of this write is not tried either.
+    const { since, language, notices, orders } = queuedNoticeBatch(job);
+    // Consent can be revoked or renewed while a job waits. The attachment must still match that consent.
+    const current = await db.prepare(`SELECT json_extract(state,'$.communication.telegramSince') AS since
+      FROM market_accounts WHERE user_id=? AND json_extract(state,'$.communication.telegramEnabled')=1`)
+      .bind(userId).first<{ since: number | null }>();
+    const subject = current?.since === since ? await telegramConsentSubject(userId, since) : null;
+    if (!subject) {
+      await settle('done');
+      continue;
+    }
+    if (job.message_index === 0 && job.attempts === 0) {
+      try {
+        await rateLimit(`${userId}:tg-notify`, 30, 60 * 60_000);
+      } catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 429) throw error;
+        await settle('done');
+        continue;
+      }
+    }
+    const locale = await preferredLanguage(subject) ?? language;
+    const messages = telegramMessagesFor(notices, orders, locale, siteOrigin, now);
+    const message = messages[job.message_index];
+    if (!message) {
+      await settle('done');
+      continue;
+    }
+    const advance = () => settle(job.message_index + 1 < messages.length
+      ? { nextMessage: job.message_index + 1, due: Date.now() }
+      : 'done');
+    // A worker may have stopped after Telegram accepted the message. Never resend an ambiguous attempt.
+    if (job.lease) {
+      await recordProblem('delivery-unknown');
+      counts.failed++;
+      await advance();
+      continue;
+    }
+    const sent = await sendTelegram(subject, message);
+    if (sent.ok) {
+      counts.delivered++;
+      await advance();
+    } else if (sent.failure.kind === "blocked" || sent.failure.kind === "not-started") {
       const off = await disableTelegramNotices(userId, "blocked", { since });
       if (off.status === "failed") {
         console.error("Telegram notices not turned off", brief(off.error));
         await recordProblem("off-failed");
       }
-      return;
+      await settle('done');
+      counts.failed++;
+    } else if (sent.failure.kind === 'rate' && job.attempts < 2) {
+      const retryAt = Date.now() + Math.max(1, sent.failure.retryAfter ?? 15) * 1000;
+      await settle({ retryAt: Math.min(retryAt, job.queued_at + telegramFreshness) });
+      counts.retry++;
+    } else {
+      await recordProblem(sent.failure.kind);
+      counts.failed++;
+      await advance();
     }
-    await recordProblem(sent.failure.kind);
   }
+  return counts;
 }
 
 /** The welcome after a successful "Turn on"; if Telegram refuses it after all, the consent it followed is undone. */
