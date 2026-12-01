@@ -57,6 +57,8 @@ export function blockedSignal(status, location, contentType, bytes) {
   if (/px-captcha/i.test(head) || bytes.length < 60_000 && /_pxhd|window\._pxUuid|PerimeterX/i.test(head)) return 'perimeterx';
   if (/cf-chl|cf_chl_opt|<title>\s*Just a moment/i.test(head)) return 'cloudflare';
   if (/geo\.captcha-delivery\.com|dd\.captcha|datadome/i.test(head)) return 'datadome';
+  // Amazon's "continue shopping" page (amazon.de, 30.11.2026): a few KB with one button to its validateCaptcha form.
+  if (bytes.length < 20_000 && /action=["']\/errors(?:_page)?\/validateCaptcha["']/i.test(head)) return 'amazon-interstitial';
   const visible = head.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ');
   if (/verify (?:that )?you are (?:a )?human|pardon our interruption|robot check|press (?:and|&) hold/i.test(visible)) return 'captcha';
   return undefined;
