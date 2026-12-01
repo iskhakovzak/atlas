@@ -6,6 +6,7 @@ import Link from "@/components/site-link";
 import { ArrowLeft, ArrowRight, Check, FileCheck2, LifeBuoy, MapPin, Package, ScanLine, Truck } from "lucide-react";
 import { useMarket } from "@/lib/market/store";
 import { deliveredStage, deliveryAddressLine, isPaymentDueOnReceipt, parcelStageOf, type Order } from "@/lib/market/domain";
+import { pickupReadyCopy } from "@/lib/market/history-copy";
 import { localizedParcelStages, type Locale } from "@/lib/market/i18n";
 import { formatDateTime, formatLongDate, itemCount } from "@/lib/market/customer-copy";
 import { orderCustomerTotal, orderGroupCopy } from "@/lib/market/order-groups";
@@ -44,6 +45,7 @@ export function ParcelView({ id }: { id: string }) {
   const stage = parcel.stage;
   const names = localizedParcelStages(locale);
   const delivered = stage !== undefined && stage >= deliveredStage;
+  const pickupReady = !delivered && parcel.live.length > 0 && parcel.live.every((order) => order.pickupReadyAt !== undefined || order.status >= 5);
   const total = parcel.live.reduce((sum, order) => sum + orderCustomerTotal(order), 0);
   const receiptDue=receiptPaymentAmount(parcel.group.orders,state.entries);
   const items = parcel.live.reduce((sum, order) => sum + order.quantity, 0);
@@ -81,8 +83,8 @@ export function ParcelView({ id }: { id: string }) {
         <section className="cabinet-card pf-stage-card" aria-labelledby="pf-stage-title">
           {stage === undefined ? <p className="pf-calm muted">{t.parcel.cancelled}</p> : <>
             <p className="pf-eyebrow">{t.stage.of(stage + 1, names.length)}</p>
-            <h2 id="pf-stage-title" className="pf-stage-title">{parcel.awaitingPayment && stage === 0 ? t.stage.awaitingPayment : names[stage]}</h2>
-            {!delivered && stage + 1 < names.length && <p className="pf-stage-next">{t.stage.next(names[stage + 1])}</p>}
+            <h2 id="pf-stage-title" className="pf-stage-title">{pickupReady ? pickupReadyCopy[locale] : parcel.awaitingPayment && stage === 0 ? t.stage.awaitingPayment : names[stage]}</h2>
+            {!delivered && !pickupReady && stage + 1 < names.length && <p className="pf-stage-next">{t.stage.next(names[stage + 1])}</p>}
             <ParcelStageBar stage={stage} awaitingPayment={parcel.awaitingPayment} locale={locale} size="full" />
             {receiptDue>0&&<p className="pf-calm"><strong>{receiptPaymentCopy[locale].amount} · <Money value={receiptDue} locale={locale}/></strong></p>}
             {action ? <ul className="pf-actions pf-actions-inline"><ProfileActionCard action={action} locale={locale} orders={state.orders} /></ul>
@@ -136,7 +138,7 @@ export function ParcelView({ id }: { id: string }) {
 function ParcelOrderRow({ order, locale, busy, run }: { order: Order; locale: Locale; busy: boolean; run: (action: Action) => Promise<boolean> }) {
   const t = profileCopy[locale], gc = orderGroupCopy[locale];
   const names = localizedParcelStages(locale);
-  const stageName = order.cancelled ? gc.stage.cancelled : order.payment?.status === "pending" && !isPaymentDueOnReceipt(order) ? t.stage.awaitingPayment : names[parcelStageOf(order)];
+  const stageName = order.cancelled ? gc.stage.cancelled : order.payment?.status === "pending" && !isPaymentDueOnReceipt(order) ? t.stage.awaitingPayment : order.status === 4 && order.pickupReadyAt !== undefined ? pickupReadyCopy[locale] : names[parcelStageOf(order)];
   const variant = readableVariant(order.variant, order.product.sourceOptions);
   return <li className="pf-order" data-cancelled={order.cancelled || undefined}>
     <span className="pf-order-photo" aria-hidden="true"><ProductImage product={order.product} decorative locale={locale} size={160} /></span>

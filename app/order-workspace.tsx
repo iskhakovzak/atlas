@@ -61,7 +61,8 @@ import {
   canRecordManualBatchPayment,
   canSetBatchPaymentOnReceipt,
   canConfirmCustomsDuty,
-  cancelRefundAmount,
+  cancellationAmounts,
+  canMarkPickupReady,
   deliveryAddressLine,
   hasCustomsPrepayment,
   isPaymentDueOnReceipt,
@@ -99,7 +100,7 @@ import { localizedParcelStages, navCopy, type Locale } from "@/lib/market/i18n";
 import {requestImport} from "@/lib/market/import-client";
 import { homeCopy } from "@/lib/market/home-copy";
 import { formatKg, formatPercent, formatSum, ruPlural } from "@/lib/market/format";
-import { localizeLegacyStoredCopy, renderHistory, renderNoticeRow, renderNotification } from "@/lib/market/history-copy";
+import { localizeLegacyStoredCopy, pickupReadyCopy, renderHistory, renderNoticeRow, renderNotification } from "@/lib/market/history-copy";
 import { deliveryDaysFor, deliveryRegions, siteContent, type DeliveryRegion } from "@/lib/market/site-content";
 import { groupOrders, groupStageText, groupStoreNames, isParcelServiceRequest, orderCustomerTotal, orderGroupCopy, parcelServicesFor, shipAddressText, storeGroupName, storeShortName, type OrderGroup, type ParcelServiceRequest } from "@/lib/market/order-groups";
 import { balanceCopy, countryLabel, formatDateTime, formatShortDate, itemCount, noticesCopy, orderCount, ordersCopy } from "@/lib/market/customer-copy";
@@ -791,7 +792,7 @@ function OrderDocuments({orderId,orderIds,accountId,operatorMode,locale}:{orderI
  const labels:Record<string,string>={invoice:words.invoice,'purchase-proof':words.proof,'warehouse-photo':words.photo,'warehouse-report':words.report};
  return <details className="order-documents"><summary>{words.title}<span>{documents.length}</span></summary><div className="document-list">{documents.length?documents.map(item=><a key={item.id} href={`/api/order-documents?id=${encodeURIComponent(item.id)}`}><span><b>{labels[item.kind]??item.kind}</b><small>{item.filename}</small></span><strong>{words.open}</strong></a>):<p className="micro">{words.empty}</p>}</div>{operatorMode&&accountId&&<form className="document-upload" onSubmit={event=>{event.preventDefault();void upload(event.currentTarget)}}><select name="kind" aria-label="Тип документа"><option value="invoice">{words.invoice}</option><option value="purchase-proof">{words.proof}</option><option value="warehouse-photo">{words.photo}</option><option value="warehouse-report">{words.report}</option></select><input name="file" type="file" accept="image/jpeg,image/png,application/pdf" required/><button className="btn secondary" disabled={busy}>{busy?'…':words.upload}</button></form>}</details>
 }
-type OrderConfirmation = { id: string; cancel: boolean; amount: number; storeShipping?: boolean; customs?: boolean; payment?: boolean; /** The checkout the payment covers: one payment for all its waiting lines. */ batchId?: string; /** An operator's extra invoice to pay. */ extraCharge?: string;
+type OrderConfirmation = { id: string; cancel: boolean; amount: number; manualRefund?: number; storeShipping?: boolean; customs?: boolean; payment?: boolean; /** The checkout the payment covers: one payment for all its waiting lines. */ batchId?: string; /** An operator's extra invoice to pay. */ extraCharge?: string;
   /** An answer to a change request that moves the order total: asked once more, like a payment (`amount` is the delta's size). */
   change?: { requestId: string; decision: "approved" | "declined"; delta: number; title: string } };
 /** The confirmation dialog's wording for change requests, an unpaid cancellation and the empty search. */
@@ -799,6 +800,16 @@ const dialogCopy = /*@__PURE__*/withCyrillic({
   ru: { approveTitle: (title: string) => `Подтвердить: ${title}?`, declineTitle: (title: string) => `Отклонить: ${title}?`, up: (amount: string) => `Сумма заказа вырастет на ${amount}.`, down: (amount: string) => `Сумма заказа уменьшится на ${amount}.`, declined: "Изменение не будет принято, сумма заказа не изменится.", delta: "Изменение суммы", cancelUnpaid: "Заказ будет отменён. Он не оплачен, поэтому возвращать нечего.", resetSearch: "Сбросить поиск" },
   uz: { approveTitle: (title: string) => `Tasdiqlaysizmi: ${title}?`, declineTitle: (title: string) => `Rad etasizmi: ${title}?`, up: (amount: string) => `Buyurtma summasi ${amount} ga oshadi.`, down: (amount: string) => `Buyurtma summasi ${amount} ga kamayadi.`, declined: "O‘zgarish qabul qilinmaydi, buyurtma summasi o‘zgarmaydi.", delta: "Summa o‘zgarishi", cancelUnpaid: "Buyurtma bekor qilinadi. U to‘lanmagan, shuning uchun qaytariladigan narsa yo‘q.", resetSearch: "Qidiruvni tozalash" },
   en: { approveTitle: (title: string) => `Approve: ${title}?`, declineTitle: (title: string) => `Decline: ${title}?`, up: (amount: string) => `The order total goes up by ${amount}.`, down: (amount: string) => `The order total goes down by ${amount}.`, declined: "The change will not be made and the order total stays the same.", delta: "Change in total", cancelUnpaid: "The order will be cancelled. It is unpaid, so there is nothing to refund.", resetSearch: "Clear search" },
+});
+const cancellationCopy = withCyrillic({
+  ru: { line: "Отменить позицию", manual: "Заказ будет отменён. Возврат оплаты обработает администратор.", refund: "На ручной возврат" },
+  uz: { line: "Pozitsiyani bekor qilish", manual: "Buyurtma bekor qilinadi. To‘lovni administrator qaytaradi.", refund: "Qo‘lda qaytarishga" },
+  en: { line: "Cancel item", manual: "The order will be cancelled. An administrator will handle the refund.", refund: "For manual refund" },
+});
+const markPickupCopy = withCyrillic({
+  ru: "Отметить готовность к выдаче",
+  uz: "Olib ketishga tayyorligini belgilash",
+  en: "Mark ready for pickup",
 });
 const refundMarkerCopy = /*@__PURE__*/withCyrillic({ ru: "Отметка возврата в Atlas", uz: "Atlasdagi qaytarish belgisi", en: "Refund marker in Atlas" } as const);
 const intakeTagCopy = {
@@ -823,7 +834,7 @@ function lineState(o: Order, locale: Locale) {
   const statuses = localizedParcelStages(locale);
   // The payment is the whole checkout's: it waits on the order card above, not on each line.
   const needsAction = !o.cancelled && (isExtra(o) || pendingChange(o) || (o.extraCharges ?? []).some(charge => charge.status === "pending"));
-  const stage = o.cancelled ? ow.cancelled : o.payment?.status === "refunded" ? refundMarkerCopy[locale] : o.payment?.status === "pending" && !isPaymentDueOnReceipt(o) ? gc.awaitingPayment : statuses[parcelStageOf(o)];
+  const stage = o.cancelled ? ow.cancelled : o.payment?.status === "refunded" ? refundMarkerCopy[locale] : o.payment?.status === "pending" && !isPaymentDueOnReceipt(o) ? gc.awaitingPayment : o.status === 4 && o.pickupReadyAt !== undefined ? pickupReadyCopy[locale] : statuses[parcelStageOf(o)];
   const tone = o.cancelled || o.payment?.status === "refunded" ? "muted" : o.status === 5 ? "ok" : "info";
   return { needsAction, stage, tone };
 }
@@ -989,7 +1000,7 @@ function PaymentFacts({ order: o, locale }: { order: Order; locale: Locale }) {
  * row below them (owner, 11 October 2026): one stage track, one delivery, the services ticked, one latest event, one
  * history, instead of the same six steps once per line. Calculation, approvals, documents and history fold away below.
  */
-function CustomerOrderLine({ lines, panelId, progress = true, siblings, showThumb, headerStage, sharedDelivery = false, locale, pricing, busy, photoBusy, expanded, onToggle, run, confirm, loadPhoto, storeCredited }: {
+function CustomerOrderLine({ lines, panelId, progress = true, siblings, showThumb, headerStage, sharedDelivery = false, locale, pricing, busy, photoBusy, expanded, onToggle, run, confirm, loadPhoto, storeCredited, cancellation }: {
   /** The lines of this panel: one, or every line of a store parcel. */
   lines: Order[];
   /** The panel's element id when it holds several lines (a single line uses its order id). */
@@ -1016,6 +1027,7 @@ function CustomerOrderLine({ lines, panelId, progress = true, siblings, showThum
   loadPhoto: (order: Order) => void;
   /** Store-delivery difference actually credited to the balance (legacy orders without a separate hold). */
   storeCredited: (order: Order) => number;
+  cancellation: (order: Order) => ReturnType<typeof cancellationAmounts>;
 }) {
   const ow = { ...customerOrderCopy[locale], ...customerOrderDisclosureCopy[locale] };
   const c = ordersCopy[locale];
@@ -1140,6 +1152,10 @@ function CustomerOrderLine({ lines, panelId, progress = true, siblings, showThum
         {line.product.sourceUrl && !line.product.image && <button type="button" className="text-button" disabled={photoBusy(line)} onClick={() => loadPhoto(line)}>{photoBusy(line) ? ow.loadingPhoto : ow.loadPhoto}</button>}
         <span className="og-line-id"><span className="sr-only">{c.orderNumber}: </span><span className="order-x-id">{line.id}</span><CopyText text={line.id} locale={locale} /></span>
       </li>)}</ul>}
+      {live.filter((line) => line.status === 0).map((line) => <button type="button" className="text-button" key={line.id} disabled={busy} onClick={() => {
+        const { internal, manual } = cancellation(line);
+        confirm({ id: line.id, cancel: true, amount: internal, manualRefund: manual });
+      }}>{many ? `${cancellationCopy[locale].line} · ${label(line) || line.id}` : ow.cancelOrder}</button>)}
       {/* "Заказать снова" and "Вопрос по заказу" are the checkout's, once per card (OrderGroupCard). */}
     </div>}
   </details>;
@@ -2122,7 +2138,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
         }}>{operations?ops.clear:dialogCopy[locale].resetSearch}</button>}</Empty>
       ) : (
         !operations ? visibleGroups.map((group) => {
-          const parcel = (lines: Order[], panelId: string, showThumb: boolean, headerStage: string) => <CustomerOrderLine key={panelId} lines={lines} panelId={panelId} progress={group.stores.length > 1} siblings={group.orders} showThumb={showThumb} headerStage={headerStage} sharedDelivery={Boolean(group.delivery)} locale={locale} pricing={pricing} busy={busy} photoBusy={order => photoLoading.includes(order.id)} expanded={expanded.includes(panelId)} onToggle={open => setExpanded(ids => open ? [...new Set([...ids, panelId])] : ids.filter(id => id !== panelId))} run={runOrderAction} confirm={setConfirmation} loadPhoto={order => void loadPhoto(order)} storeCredited={order => storeShippingCredited(state.entries, order)} />;
+          const parcel = (lines: Order[], panelId: string, showThumb: boolean, headerStage: string) => <CustomerOrderLine key={panelId} lines={lines} panelId={panelId} progress={group.stores.length > 1} siblings={group.orders} showThumb={showThumb} headerStage={headerStage} sharedDelivery={Boolean(group.delivery)} locale={locale} pricing={pricing} busy={busy} photoBusy={order => photoLoading.includes(order.id)} expanded={expanded.includes(panelId)} onToggle={open => setExpanded(ids => open ? [...new Set([...ids, panelId])] : ids.filter(id => id !== panelId))} run={runOrderAction} confirm={setConfirmation} loadPhoto={order => void loadPhoto(order)} storeCredited={order => storeShippingCredited(state.entries, order)} cancellation={order => cancellationAmounts(state, order)} />;
           // Every checkout, a single line included, reads the same: checkout → store parcel → model → variant lines.
           const pay = (paid: OrderGroup) => {
             const waiting = paid.orders.find(order => !order.cancelled && order.payment?.status === "pending" && !isPaymentDueOnReceipt(order));
@@ -2142,7 +2158,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
             ? {account, batchId:o.batchId} : null;
           const batchCanRecord = Boolean(account && o.batchId && manualPending && canRecordManualBatchPayment(account.state, o.batchId));
           const canRecordPayment = paymentBatch && batchCanRecord;
-          const canChangeMethod = paymentBatch && canSetBatchPaymentOnReceipt(paymentBatch.account.state, paymentBatch.batchId, !dueOnReceipt);
+          const canChangeMethod = user?.operator && paymentBatch && canSetBatchPaymentOnReceipt(paymentBatch.account.state, paymentBatch.batchId, !dueOnReceipt);
           const canMove = o.status === 2 ? canSetTracking : canAdvance;
           const needsReceiptBeforeDelivery = dueOnReceipt && o.status === 4 && o.transitStage === "tashkent";
           const step = opsStep(o,batchCanRecord);
@@ -2192,7 +2208,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
                      ? ow.needDecision
                   : isExtra(o)
                      ? ow.extra
-                    : displayStatuses[parcelStageOf(o)]}
+                    : o.status === 4 && o.pickupReadyAt !== undefined
+                      ? pickupReadyCopy[locale]
+                      : displayStatuses[parcelStageOf(o)]}
               </span>
             </div>
             <Tabs defaultValue="work" className="ops-order-desk" activationMode="manual">
@@ -2257,6 +2275,15 @@ export function OrdersView({ operations }: { operations: boolean }) {
               )}
               {operations && o.status === 2 && !o.cancelled && weighLead(o).id !== o.id && (
                 <p className="micro">{weighWords[locale].together(weighLead(o).id)}</p>
+              )}
+              {canAdvance && canMarkPickupReady(o) && (
+                <button type="button" className="btn secondary" disabled={busy} onClick={async () => {
+                  if (busy || orderWrite.current) return;
+                  setBusy(true);
+                  try {
+                    if (await runOrderAction({ type: "pickup-ready", id: o.id })) toast.success(pickupReadyCopy[locale]);
+                  } finally { setBusy(false); }
+                }}><Package size={16} aria-hidden="true" />{markPickupCopy[locale]}</button>
               )}
               {canMove &&
                 o.status < 5 &&
@@ -2571,21 +2598,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
                     ))}
                   </ol>
                 </div>
-              {!operations && o.status === 0 && !o.cancelled && (
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    setConfirmation({
-                      id: o.id,
-                      cancel: true,
-                      // Only the money actually recorded for the order returns: nothing for an unpaid one.
-                      amount: cancelRefundAmount(state, o),
-                    })
-                  }
-                >
-                  {ow.cancelOrder}
-                </button>
-              )}
             </div>
               </TabsContent>
             </Tabs>
@@ -2811,7 +2823,9 @@ export function OrdersView({ operations }: { operations: boolean }) {
                 : confirmation.change.delta > 0
                   ? `${dialogCopy[locale].up(formatSum(confirmation.amount, locale))} ${groupCopyFor(locale).pay.provider}`
                   : dialogCopy[locale].down(formatSum(confirmation.amount, locale))
-              : confirmation?.cancel ? (confirmation.amount > 0 ? ow.cancelDescription : dialogCopy[locale].cancelUnpaid) : groupCopyFor(locale).pay.provider}
+              : confirmation?.cancel ? (
+                confirmation.manualRefund ? cancellationCopy[locale].manual : confirmation.amount > 0 ? ow.cancelDescription : dialogCopy[locale].cancelUnpaid
+              ) : groupCopyFor(locale).pay.provider}
           </AlertDialogDescription>
           {confirmation?.change?.decision === "approved" && <div className="confirm-price">
             <span>{dialogCopy[locale].delta}</span>
@@ -2820,6 +2834,10 @@ export function OrdersView({ operations }: { operations: boolean }) {
           {(confirmation?.payment || (confirmation?.cancel && confirmation.amount > 0)) && <div className="confirm-price">
             <span>{confirmation?.cancel ? ow.refund : groupCopyFor(locale).payable}</span>
             <strong>{formatSum(confirmation?.amount ?? 0, locale)}</strong>
+          </div>}
+          {!!confirmation?.manualRefund && <div className="confirm-price">
+            <span>{cancellationCopy[locale].refund}</span>
+            <strong>{formatSum(confirmation.manualRefund, locale)}</strong>
           </div>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{ow.back}</AlertDialogCancel>

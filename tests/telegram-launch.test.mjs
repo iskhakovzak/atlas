@@ -102,7 +102,7 @@ test('a Google checkout requires a phone, persists an unpaid request once, and h
   await h.settle();
 });
 
-test('only system managers can pause new requests; customers can still edit the cart and check out after resuming',async()=>{
+test('only the primary administrator can pause new requests; customers can still edit the cart and check out after resuming',async()=>{
   const h=routeHarness();
   const [actions,operations,status]=await Promise.all([
     h.route('app/api/actions/route.ts'),
@@ -114,6 +114,8 @@ test('only system managers can pause new requests; customers can still edit the 
   h.db.sqlite.prepare("INSERT INTO market_staff_directory (id,email,display_name,role,status,created_at,updated_at) VALUES ('support','support@atlas.test','Support','support','active',?,?)").run(now,now);
   const admin=h.signIn(owner);
   const support=h.signIn({userId:'email:support@atlas.test',email:'support@atlas.test',method:'email'});
+  h.db.sqlite.prepare("INSERT INTO market_staff_directory (id,email,display_name,role,status,created_at,updated_at) VALUES ('other-admin','admin@atlas.test','Other admin','admin','active',?,?)").run(now,now);
+  const otherAdmin=h.signIn({userId:'email:admin@atlas.test',email:'admin@atlas.test',method:'email'});
   const buyer=h.signIn({userId:buyerId,email:'buyer@atlas.test',method:'email'});
   const cart=addToCart(blank(),article,article.variants[0],now,fixed);
   seed(h,buyerId,cart);
@@ -124,6 +126,7 @@ test('only system managers can pause new requests; customers can still edit the 
   assert.equal((await change(undefined,true,0)).status,401);
   assert.equal((await change(buyer,true,0)).status,403);
   assert.equal((await change(support,true,0)).status,403);
+  assert.equal((await change(otherAdmin,true,0)).status,403);
   assert.equal((await change(admin,true,0,'https://unrelated.example')).status,403);
   const paused=await change(admin,true,0);
   assert.equal(paused.status,200);
@@ -171,7 +174,7 @@ test('only the appropriate staff can accept a request and agree to payment on re
       .run(role,email,role,role,now,now);
     return h.signIn({userId:'email:'+email,email,method:'google'});
   };
-  const finance=staffRole('finance'),procurement=staffRole('procurement'),warehouse=staffRole('warehouse');
+  const admin=h.signIn(owner),finance=staffRole('finance'),procurement=staffRole('procurement'),warehouse=staffRole('warehouse');
   const buyer=h.signIn({userId:buyerId,email:'buyer@atlas.test',method:'google'});
   const cart=addToCart(blank(),article,article.variants[0],now,fixed);
   seed(h,buyerId,cart);
@@ -187,7 +190,8 @@ test('only the appropriate staff can accept a request and agree to payment on re
   const update=(cookie,action,revision=2)=>write(cookie,{kind:'action',accountId:buyerId,revision,action});
   assert.equal((await write(warehouse,accept)).status,403);
   assert.equal((await write(finance,accept)).status,403);
-  assert.equal((await update(finance,terms)).status,409);
+  assert.equal((await update(finance,terms)).status,403);
+  assert.equal((await update(admin,terms)).status,409);
   assert.equal((await write(procurement,{...accept,revision:1})).status,409);
   const accepted=await write(procurement,accept);
   assert.equal(accepted.status,200,JSON.stringify(await accepted.clone().json()));
@@ -198,8 +202,8 @@ test('only the appropriate staff can accept a request and agree to payment on re
   assert.deepEqual((await retry.json()).request,review);
   assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action='order.request-accept'").get().n,1);
   assert.equal((await update(procurement,terms)).status,403);
-  assert.equal((await update(finance,{...terms,amount:terms.amount+1})).status,400);
-  const enabled=await update(finance,terms);
+  assert.equal((await update(admin,{...terms,amount:terms.amount+1})).status,400);
+  const enabled=await update(admin,terms);
   assert.equal(enabled.status,200,JSON.stringify(await enabled.clone().json()));
   const current=(await enabled.json()).account;
   assert.equal(current.state.orders[0].payment.status,'pending');
@@ -207,14 +211,94 @@ test('only the appropriate staff can accept a request and agree to payment on re
   assert.equal(current.state.entries.some(entry=>entry.id==='manual-payment:'+order.id),false);
   assert.equal((await update(finance,{...terms,type:'manual-payment-record'},current.revision)).status,400);
   assert.equal((await act(current.revision,{type:'payment-demo-batch',batchId:checkout.key,amount:terms.amount})).status,400);
-  const restored=await update(finance,{...terms,enabled:false},current.revision);
+  const restored=await update(admin,{...terms,enabled:false},current.revision);
   assert.equal(restored.status,200);
   const reverted=(await restored.json()).account;
   assert.equal(reverted.state.orders[0].payment.onReceipt,undefined);
   const prepaid=await update(finance,{...terms,type:'manual-payment-record'},reverted.revision);
   assert.equal(prepaid.status,200);
-  assert.equal((await prepaid.json()).account.state.orders[0].payment.status,'paid');
+  const paid=(await prepaid.json()).account;
+  assert.equal(paid.state.orders[0].payment.status,'paid');
+  const cancelled=await act(paid.revision,{type:'cancel',id:order.id});
+  assert.equal(cancelled.status,200);
+  const cancelledState=(await cancelled.json()).state;
+  assert.equal(cancelledState.orders[0].cancelled,true);
+  assert.equal(cancelledState.orders[0].payment.status,'paid');
+  assert.equal(cancelledState.orders[0].issueCase.status,'refund-review');
+  assert.equal(cancelledState.orders[0].issueCase.proposedRefund,terms.amount);
+  assert.equal(cancelledState.entries.some(entry=>entry.id==='cancel:'+order.id),false);
   await h.settle();
+});
+
+test('order milestones go to the consenting linked customer and pickup waits for the operator', async t => {
+  const h = routeHarness({ TELEGRAM_BOT_TOKEN: 'fake', TELEGRAM_BOT_USERNAME: 'atlas_test_bot', ATLAS_TELEGRAM_NOTICES: 'on' });
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(new URL(String(url)).pathname, '/botfake/sendMessage');
+    sent.push(JSON.parse(init.body));
+    return Response.json({ ok: true, result: { message_id: sent.length } });
+  });
+  const [actions, operations] = await Promise.all([h.route('app/api/actions/route.ts'), h.route('app/api/operations/route.ts')]);
+  const fixed = { ...tariff, fxSource: 'manual' }, now = Date.now();
+  h.db.sqlite.prepare("INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES ('pricing',?,?,'test')").run(JSON.stringify(fixed), now);
+  h.db.sqlite.prepare("INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?,'telegram','',?)")
+    .run('tg:445566', buyerId, now - 1000);
+  const cart = addToCart(blank(), article, article.variants[0], now, fixed);
+  cart.communication = { ...cart.communication, telegramEnabled: true, telegramSince: now };
+  seed(h, buyerId, cart);
+  const staff = h.signIn(owner), buyer = h.signIn({ userId: buyerId, email: 'buyer@atlas.test', method: 'google' });
+  const act = (revision, action) => h.call(actions.POST, { method: 'POST', cookie: buyer, body: { revision, action } });
+  assert.equal((await act(0, { type: 'contact-profile', value: { phone } })).status, 200);
+  const batchId = 'notice-fixture';
+  const checkout = await act(1, { type: 'checkout', key: batchId, signature: cartSignature(cart.cart), useBalance: false, expectedCredit: 0, consentVersion: customsVersion, delivery });
+  assert.equal(checkout.status, 200);
+  const order = (await checkout.json()).state.orders[0];
+  const ops = (body, cookie = staff) => h.call(operations.POST, { method: 'POST', cookie, body: { accountId: buyerId, ...body } });
+  assert.equal((await ops({ kind: 'order-request-accept', revision: 2, orderId: order.id, batchId })).status, 200);
+  await h.settle();
+  sent.length = 0;
+  let revision = 2;
+  const update = async (type, extra = {}) => {
+    const response = await ops({ kind: 'action', revision, action: { id: order.id, type, ...extra } });
+    assert.equal(response.status, 200, JSON.stringify(await response.clone().json()));
+    const { account } = await response.json();
+    revision = account.revision;
+    await h.settle();
+    return account.state;
+  };
+
+  const payment = await update('manual-payment-record', { batchId, amount: order.payment.amount });
+  assert.equal(payment.orders[0].payment.status, 'paid');
+  assert.match(sent[0].text, /Оплата подтверждена Atlas[\s\S]*notice-fixture/);
+  assert.equal((await ops({ kind: 'action', revision, action: { type: 'pickup-ready', id: order.id } })).status, 400);
+  await update('advance', { expected: 0 });
+  assert.match(sent[1].text, /<b>Выкуп подтверждён<\/b>/);
+  const tracking = { carrier: 'Atlas & Test', trackingNumber: 'TRACK-123456', warehouseCode: 'Private warehouse' };
+  await update('parcel-set', tracking);
+  assert.match(sent[2].text, /Atlas &amp; Test · <code>TRACK-123456<\/code>/);
+  await update('parcel-set', tracking);
+  await update('parcel-set', { ...tracking, warehouseCode: 'New private warehouse' });
+  assert.equal(sent.length, 3);
+
+  // Reuse a saved, bought order to exercise the last leg without introducing a carrier or real parcel.
+  const latest = h.db.sqlite.prepare('SELECT state FROM market_accounts WHERE user_id=?').get(buyerId);
+  const atPickup = JSON.parse(latest.state);
+  Object.assign(atPickup.orders[0], { status: 4, transitStage: 'tashkent' });
+  h.db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify(atPickup), buyerId);
+  const action = { type: 'pickup-ready', id: order.id };
+  assert.equal((await ops({ kind: 'action', revision, action }, buyer)).status, 403);
+  assert.equal((await act(revision, action)).status, 400);
+  const ready = await update(action.type);
+  assert.ok(ready.orders[0].pickupReadyAt);
+  assert.equal(ready.orders[0].status, 4);
+  await update('pickup-ready');
+  assert.equal(sent.length, 4);
+  assert.match(sent[3].text, /<b>Готов к выдаче<\/b>/);
+  assert.match(sent[3].reply_markup.inline_keyboard[0][0].url, /\/account\/parcels\//);
+  for (const message of sent) {
+    assert.equal(String(message.chat_id), '445566');
+    assert.doesNotMatch(message.text, /Private warehouse|Тестовая улица|998901234567/);
+  }
 });
 
 test('support messages are deduplicated, stay visible to staff, and delivered replies are recorded together with the dialog',async t=>{

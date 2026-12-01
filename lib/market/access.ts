@@ -106,9 +106,10 @@ export function resolveAccess(input: { email?: string | null; method?: string | 
  */
 export const operatorActions: Record<string, { permission: Permission; roles?: readonly StaffRole[] }> = {
   'manual-payment-record': { permission: 'finance.write' },
-  'manual-payment-on-receipt': { permission: 'finance.write' },
+  'manual-payment-on-receipt': { permission: 'finance.write', roles: ['admin'] },
   'manual-extra-record': { permission: 'finance.write' },
   'advance': { permission: 'operations.act', roles: ['procurement'] },
+  'pickup-ready': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-store-shipping': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-customs-duty': { permission: 'operations.act', roles: ['procurement'] },
   'change-request-create': { permission: 'operations.act', roles: ['procurement'] },
