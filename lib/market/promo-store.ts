@@ -1,4 +1,5 @@
 import { normalizePromoCode, promoErrors, promoProblem, type PromoInput, type PromoKind, type PromoRule } from './promo.ts';
+import { checkoutCommitWasPaused, orderIntakeOpen, orderIntakeOpenQuery, orderIntakePausedCode } from './order-intake.ts';
 
 /**
  * Promo codes in D1 (migration 0017): `market_promo_codes` holds the codes with their use count, and
@@ -13,7 +14,7 @@ import { normalizePromoCode, promoErrors, promoProblem, type PromoInput, type Pr
 type Bound = { first<T>(): Promise<T | null>; run(): Promise<{ meta: { changes: number } }>; all<T>(): Promise<{ results: T[] }> };
 type Statement = { bind(...values: unknown[]): Bound };
 /** D1's prepare, and its batch (statements run in order in one transaction) for the use counted together with its record. */
-export type PromoDb = { prepare(sql: string): Statement; batch?(statements: Bound[]): Promise<{ meta: { changes: number } }[]> };
+export type PromoDb = { prepare(sql: string): Statement; batch?(statements: Bound[]): Promise<{ meta: { changes: number }; results: unknown[] }[]> };
 
 type Row = { id: string; code: string; kind: PromoKind; value: number; starts_at: number | null; ends_at: number | null; max_uses: number | null; min_order: number | null; active: number; uses: number; once_per_customer?: number; note: string | null; created_at: number; updated_at: number; discount_total?: number | null; returned_uses?: number | null };
 const ruleOf = (row: Row): PromoRule => ({
@@ -128,8 +129,9 @@ export async function commitPromoAccount(db: PromoDb, use: PromoUse, account: Pr
   const customerLimit = hasCustomerLimit
     ? 'AND (c.once_per_customer=0 OR NOT EXISTS (SELECT 1 FROM market_promo_redemptions r WHERE r.code_id=c.id AND r.user_id=? AND r.returned_at IS NULL))'
     : '';
-  const [saved] = await db.batch([
+  const [saved,,, intake] = await db.batch([
     db.prepare(`UPDATE market_accounts SET state=?, revision=revision+1, updated_at=? WHERE user_id=? AND revision=?
+      AND ${orderIntakeOpen}
       AND NOT EXISTS (SELECT 1 FROM market_promo_redemptions WHERE batch_id=?)
       AND EXISTS (SELECT 1 FROM market_promo_codes c WHERE c.id=? AND c.code=? AND c.kind=? AND c.value=?
         AND c.min_order IS ? AND c.active=1
@@ -140,8 +142,10 @@ export async function commitPromoAccount(db: PromoDb, use: PromoUse, account: Pr
     db.prepare('UPDATE market_promo_codes SET uses=uses+1, updated_at=? WHERE id=? AND changes()=1').bind(now, rule.id),
     db.prepare('INSERT INTO market_promo_redemptions (id,code_id,code,user_id,batch_id,order_ids,discount,created_at) SELECT ?,?,?,?,?,?,?,? WHERE changes()=1')
       .bind('RED-' + crypto.randomUUID(), rule.id, rule.code, use.userId, use.batchId, JSON.stringify(use.orderIds.slice(0, 50)), use.discount, now),
+    db.prepare(orderIntakeOpenQuery).bind(),
   ]);
   if (saved.meta.changes === 1) return { saved: true };
+  if (checkoutCommitWasPaused(intake)) return { saved: false, code: orderIntakePausedCode };
   // A stale account or competing/legacy key asks the client to refresh; never touch its owner's record.
   const current = await db.prepare('SELECT revision FROM market_accounts WHERE user_id=?').bind(account.userId).first<{ revision: number }>();
   if (!current || current.revision !== account.revision) return { saved: false, code: 'err_4' };

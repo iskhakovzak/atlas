@@ -1,4 +1,5 @@
-import {database,failure,identity,requirePermission,recordAudit} from '@/lib/market/server';
+import {exportOrdersCsv} from '@/lib/market/orders-export';
+import {database,failure,HttpError,identity,requirePermission,recordAudit} from '@/lib/market/server';
 
 const operatingTables = ['market_accounts', 'market_customers', 'market_order_records', 'market_order_fee_lines',
   'market_order_events', 'market_legal_consents', 'market_staff_directory', 'market_audit_events',
@@ -6,11 +7,40 @@ const operatingTables = ['market_accounts', 'market_customers', 'market_order_re
 const accountingTables = ['market_order_finance', 'market_ledger_entries', 'market_promo_codes',
   'market_promo_redemptions', 'market_vat_scenarios'];
 
+async function checksumOf(payload: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function downloadOrders(request: Request, user: Awaited<ReturnType<typeof identity>>) {
+  const site = request.headers.get('sec-fetch-site');
+  const origin = request.headers.get('origin');
+  if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== new URL(request.url).origin)) {
+    throw new HttpError(403, 'err_2');
+  }
+  const {payload, count} = await exportOrdersCsv(database());
+  const checksum = await checksumOf(payload);
+  await recordAudit(user, 'backup.orders.export', 'system', undefined, { records: count, checksum });
+  return new Response(payload, { headers: {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="atlas-orders-${new Date().toISOString().slice(0,10)}.csv"`,
+    'Cache-Control': 'private, no-store',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Atlas-Checksum': checksum,
+  } });
+}
+
 // Account, operations and finance tables for the administrator. The VPS backup covers the whole database and private objects.
 export async function GET(request: Request) {
   try {
     const user = await identity();
     await requirePermission(user, 'system.manage');
+    const scopes = new URL(request.url).searchParams.getAll('scope');
+    if (scopes.length) {
+      if (scopes.length !== 1 || scopes[0] !== 'orders') throw new HttpError(400, 'err_7');
+      return await downloadOrders(request, user);
+    }
     const db = database();
     const available = await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all<{name: string}>();
     const availableNames = new Set(available.results.map(row => row.name));
@@ -22,8 +52,7 @@ export async function GET(request: Request) {
     const count = result.reduce((sum, row) => sum + row.results.length, 0);
     const createdAt = Date.now();
     const payload = JSON.stringify({format: 'atlas-backup-v1', scope: 'selected-d1-tables', filesIncluded: false, createdAt, missingAccountingTables, tables: data});
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload));
-    const checksum = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    const checksum = await checksumOf(payload);
     await db.prepare('INSERT INTO market_backup_exports (id,requested_by,record_count,checksum,created_at) VALUES (?,?,?,?,?)')
       .bind(crypto.randomUUID(), user.userId, count, checksum, createdAt).run();
     await recordAudit(user, 'backup.export', 'system', undefined, { records: count, checksum, missingAccountingTables });

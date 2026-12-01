@@ -135,7 +135,7 @@ test('guests open the cart and the checkout; private pages still sign in first',
   assert.equal(viewAccess('orders', 'guest'), 'signin');
   assert.equal(viewAccess('identity', 'guest'), 'signin');
   const page = readFileSync(new URL('../app/cart/checkout/page.tsx', import.meta.url), 'utf8');
-  assert.match(page, /<Marketplace view="checkout"><CheckoutView\/><\/Marketplace>/);
+  assert.match(page, /<Marketplace view="checkout"><CheckoutView initiallyPaused=\{initiallyPaused\}\/><\/Marketplace>/);
 });
 
 // ---- What the one-page checkout sends, checked by the server ----

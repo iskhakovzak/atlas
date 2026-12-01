@@ -60,6 +60,8 @@ html .co-block-head .text-button.co-aside { margin-left: auto; min-height: 44px;
 .co-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--r-control); font-size: var(--fs-14); }
 .co-notice.warn { background: var(--warn-bg); color: var(--warn); }
 .co-notice .text-button { min-height: 44px; margin-left: auto; }
+.co-intake-notice { margin-bottom: var(--space-3); }
+.co-intake-notice > p { flex: 1 1 16rem; margin: 0; }
 /* A failed check keeps the row's place and may wrap its sentence with «Повторить» (rare: the stores did not answer). */
 .co-checking.co-notice { height: auto; min-height: 44px; padding-block: 0; }
 .co-checking.co-notice > span { white-space: normal; }

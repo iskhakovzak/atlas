@@ -13,6 +13,7 @@ import {customerState} from '@/lib/market/customer-state';
 import {promoReturnable,promoReturns,type PromoRule} from '@/lib/market/promo';
 import {needsContactPhone} from '@/lib/market/launch-contact';
 import {customerEvent, trackedCartEvent} from '@/lib/market/customer-activity';
+import {orderIntakePausedCode,readOrderIntake} from '@/lib/market/order-intake';
 /**
  * The catalog's delivery record for a product link, read once per request and only when an action needs it.
  * Read-only: the bundled cards are merged in memory, nothing is written. Without the stored catalog
@@ -55,18 +56,20 @@ export async function POST(request:Request){try{
   const identityAction=parsed.data.type==='identity-confirm'?parsed.data:undefined;
   // A checkout with a promo code: the stored code is read with the rest (migration 0017); a missing table reads as no code.
   // A code that works once per customer also brings this account's unreturned uses of it (migration 0018).
-  const promoCode=parsed.data.type==='checkout'?parsed.data.promoCode:undefined;
+  const checkout=parsed.data.type==='checkout'?parsed.data:undefined;
+  const promoCode=checkout?.promoCode;
   const readPromo=async(code:string):Promise<(PromoRule&{usedBatches?:string[]})|null>=>{
     const rule=await findPromo(database(),code);
     return rule?.oncePerCustomer?{...rule,usedBatches:await customerPromoUses(database(),rule.id,user.userId)}:rule;
   };
   // An older scan's id must be the caller's own; text-only details (13.10.2026) get an id assigned below.
-  const [,,status,current,settings,owned,promoRead]=await Promise.all([
+  const [,,status,current,settings,owned,promoRead,intake]=await Promise.all([
     rateLimit(`${user.userId}:actions`,60,60_000),
     storeCheck?rateLimit(`${user.userId}:store-checks`,40,10*60_000,'err_39'):undefined,
     customerStatus(user.userId),account(user),pricingAndPolicy(),
     identityAction?.documentId?database().prepare('SELECT id FROM market_identity_documents WHERE id=? AND user_id=?').bind(identityAction.documentId,user.userId).first():undefined,
     promoCode?rateLimit(`${user.userId}:promo`,30,10*60_000).then(()=>readPromo(promoCode)).catch(error=>{if(error instanceof HttpError)throw error;console.error('Promo code read failed',error);return null}):undefined,
+    checkout?readOrderIntake(database()):undefined,
   ]);
   if(status==='blocked')throw new HttpError(403, 'err_11');
   if(parsed.data.type==='checkout'&&needsContactPhone(user.method,current.state.launchContact?.phone))throw new HttpError(400,'err_100');
@@ -76,10 +79,11 @@ export async function POST(request:Request){try{
     if(identityAction.recipientProfileId&&!current.state.deliveryProfiles.some(profile=>profile.id===identityAction.recipientProfileId))throw new HttpError(400, 'err_14');
   }
   // A reply may be lost after the order was saved. A retry receives the saved state, even with the earlier revision.
-  if(parsed.data.type==='checkout'&&current.state.checkoutKeys.includes(parsed.data.key)){
-    notifyCheckout(request,user.userId,parsed.data.key);
+  if(checkout&&current.state.checkoutKeys.includes(checkout.key)){
+    notifyCheckout(request,user.userId,checkout.key);
     return json({state:customerState(current.state),revision:current.revision});
   }
+  if(intake?.paused)throw new HttpError(409,orderIntakePausedCode);
   if(staleRevision(payload.revision,current.revision)){const locale=requestLocale(request);return json({error:locale==='ru'?'Данные изменились. Проверьте обновлённый заказ и повторите действие.':apiErrorMessage(409,locale),state:customerState(current.state),revision:current.revision},409)}
   const promo=promoRead?.usedBatches
     ?await reconcilePromoUses(database(),promoRead,user.userId,promoRead.usedBatches,promoReturnable(current.state,promoRead.usedBatches))
@@ -120,7 +124,7 @@ export async function POST(request:Request){try{
   // The use, its record and the canonical account CAS commit in one transaction, so a crash cannot orphan a use.
   const placedBatch=action.type==='checkout'&&!refusal&&promo?next.orders.filter(order=>order.batchId===action.key&&order.promo):[];
   const use=placedBatch.length&&promo&&action.type==='checkout'?{rule:promo,userId:user.userId,batchId:action.key,orderIds:placedBatch.map(order=>order.id),discount:placedBatch.reduce((sum,order)=>sum+(order.quote.promoDiscount??0),0)}:null;
-  await persist(user.userId,next,current.revision,current.state,{promoUse:use});
+  await persist(user.userId,next,current.revision,current.state,{promoUse:use,newCheckout:action.type==='checkout'&&!refusal});
   if(action.type==='checkout'&&!refusal)notifyCheckout(request,user.userId,action.key);
   // A checkout with a code whose orders are now all cancelled before the purchase gives its use back, once (owner,
   // 2 November 2026). The cancel is already saved; a failed return is made good at the customer's next use of a code.

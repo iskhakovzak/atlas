@@ -22,6 +22,7 @@ import { formatSum } from "@/lib/market/format";
 import { normalizePromoCode, promoDiscount, promoOrderSum, type PromoPreview } from "@/lib/market/promo";
 import { estimateGuestCart, pendingGuestLines } from "@/lib/market/guest-cart";
 import { serverError, type Locale } from "@/lib/market/i18n";
+import { orderIntakePausedCode } from "@/lib/market/order-intake";
 import { documentsPath } from "@/lib/market/profile-strip";
 import { CustomsPanel, DeliverySpeedSwitch, customsDutyAmount, sumQuotes, usdText } from "./calc-summary";
 import { ProductImage } from "./market-ui";
@@ -90,7 +91,7 @@ function Block({ index, title, done, locked, lockedText, aside, children, id }: 
   </section>;
 }
 
-export function CheckoutView() {
+export function CheckoutView({initiallyPaused}:{initiallyPaused:boolean}) {
   const { status, ready, state, act, pricing, user, refresh, lastActionError, catalogProducts, catalogReady, loadCatalog } = useMarket();
   const [sheetProduct, setSheetProduct] = useState<Product | null>(null);
   // The tapped line's option: the sheet opens with it chosen.
@@ -104,6 +105,23 @@ export function CheckoutView() {
   }, [opening, catalogReady, catalogProducts]);
   const locale = state.communication.language;
   const t = checkoutCopy[locale], k = calcCopy[locale], cc = cartCopy[locale], rc = recipientCopy[locale];
+  const [orderIntakePaused, setOrderIntakePaused] = useState(initiallyPaused);
+  const [checkingIntake, setCheckingIntake] = useState(false);
+  async function recheckIntake() {
+    setCheckingIntake(true);
+    try {
+      const response = await fetch("/api/checkout/status", {cache: "no-store"});
+      if (!response.ok) throw Error();
+      const {paused} = await response.json() as {paused?:unknown};
+      if (typeof paused !== "boolean") throw Error();
+      if (!paused) {
+        flushSync(() => setOrderIntakePaused(false));
+        document.getElementById("co-checkout-heading")?.focus({preventScroll:true});
+        toast.success(t.checkout.pause.reopened);
+      }
+    } catch { toast.error(t.checkout.pause.failed); }
+    finally { setCheckingIntake(false); }
+  }
   const guest = useGuestCart();
   const merging = useGuestMerging();
   // «Заказ принят»: the checkout key in the address, so a reload shows the same screen.
@@ -125,11 +143,11 @@ export function CheckoutView() {
     return result;
   };
   useEffect(() => {
-    if (!ready || merging || waitingGuest || placed || checkStarted.current || !lines.length) return;
+    if (!ready || merging || waitingGuest || placed || orderIntakePaused || checkStarted.current || !lines.length) return;
     checkStarted.current = true;
     queueMicrotask(() => void runCheck());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, merging, waitingGuest, placed, lines.length]);
+  }, [ready, merging, waitingGuest, placed, orderIntakePaused, lines.length]);
 
   // ---- Получатель: the one used last (the latest order's), else the main one, else the first in Tashkent; or a new one.
   const served = state.deliveryProfiles.filter((profile) => isServedRegion(profile.region));
@@ -223,7 +241,7 @@ export function CheckoutView() {
   const [paying, setPaying] = useState(false);
   const blocked = lines.some(blockingSourceIssue);
   async function pay() {
-    if (placing.current || !ready || !lines.length || check === "running" || merging) return;
+    if (placing.current || orderIntakePaused || !ready || !lines.length || check === "running" || merging) return;
     const first = (Object.keys(errors) as Field[]).find((field) => errors[field]);
     if (first) {
       // The field's error and its accessible description must exist before it receives focus.
@@ -260,6 +278,11 @@ export function CheckoutView() {
       }, { queue: true });
       if (!ok) {
         const code = lastActionError()?.code ?? "";
+        if (code === orderIntakePausedCode) {
+          flushSync(() => setOrderIntakePaused(true));
+          focusCheckoutField("co-intake-message");
+          return;
+        }
         // The quote ran out or the tariff changed meanwhile: the stores are asked again and the new total is shown.
         if (code === "err_75" || code === "err_76") { await recheck(); return; }
         if (promoCodes.has(code)) {
@@ -335,21 +358,29 @@ export function CheckoutView() {
   // A guest whose items are above the courier allowance owes a duty for sure: the total is shown as approximate, with a line saying so.
   const guestDuty = !signedIn && guestGoodsUsd > (pricing.customsAllowanceUsd ?? courierAllowanceUsd);
 
+  const pauseNotice = orderIntakePaused && <section className="co-notice warn co-intake-notice" aria-labelledby="co-intake-message">
+    <TriangleAlert size={16} aria-hidden="true" />
+    <p id="co-intake-message" role="status" tabIndex={-1}>{serverError(locale, orderIntakePausedCode)}</p>
+    <button type="button" className="text-button" disabled={checkingIntake} aria-busy={checkingIntake || undefined} onClick={() => void recheckIntake()}>{checkingIntake ? t.checkout.pause.checking : t.checkout.pause.recheck}</button>
+  </section>;
   if (nothing && !loadingAccount) return <div className="co-page">
-    <header className="co-head"><h1>{t.checkout.title}</h1></header>
+    <header className="co-head"><h1 id="co-checkout-heading" tabIndex={-1}>{t.checkout.title}</h1></header>
+    {pauseNotice}
     <section className="co-empty basket-empty"><span className="basket-empty-icon" aria-hidden="true"><ShoppingBag size={28} /></span><h2>{t.checkout.empty}</h2><p>{cc.empty.text}</p>
       <div className="basket-empty-actions"><Link className="btn primary" href="/catalog">{t.checkout.emptyAction}<ArrowRight size={18} aria-hidden="true" /></Link><Link className="btn secondary" href="/order-by-link"><ClipboardPaste size={18} aria-hidden="true" />{cc.empty.paste}</Link></div>
     </section>
   </div>;
 
   const busyNow = paying || check === "running" || merging || waitingGuest && signedIn;
-  const canPay = signedIn && lines.length > 0 && !busyNow && !blocked && !customsBusy;
+  const canPay = signedIn && lines.length > 0 && !busyNow && !blocked && !customsBusy && !orderIntakePaused;
   const payLabel = paying ? t.checkout.pay.busy : merging || (waitingGuest && signedIn) ? t.merge.moving : check === "running" ? t.checkout.check.running : launchCopy[locale].proceed;
 
   const purchaseNotice = (id: string) => <p id={id} className="co-demo co-purchase-notice">
     {t.checkout.purchase.before}<Link href="/terms#offer" target="_blank">{t.checkout.purchase.link}</Link>{t.checkout.purchase.after}
   </p>;
-  const payButton = (short = false) => signedIn
+  const payButton = (short = false) => orderIntakePaused
+    ? <button type="button" className="btn secondary co-pay" disabled aria-describedby="co-intake-message">{t.checkout.pause.label}</button>
+    : signedIn
     ? <button type="button" className="btn primary co-pay" disabled={!canPay} aria-busy={busyNow || undefined} aria-describedby={short ? "co-purchase-mobile" : "co-purchase-desktop"} onClick={() => void pay()}>{busyNow ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}<span>{payLabel}</span></button>
     : <a className="btn primary co-pay" href="#co-signin-title" onClick={(event) => { event.preventDefault(); const title = document.getElementById("co-signin-title"); title?.scrollIntoView({ block: "start", behavior: "smooth" }); title?.focus({ preventScroll: true }); }}><UserRound size={16} aria-hidden="true" /><span>{t.checkout.pay.signinFirst}</span></a>;
 
@@ -358,8 +389,9 @@ export function CheckoutView() {
   return <div className={"co-page" + (loadingAccount ? " is-loading" : "")} aria-busy={loadingAccount || undefined}>
     <header className="co-head">
       <Link className="co-back" href="/cart"><ArrowLeft size={16} aria-hidden="true" />{t.checkout.back}</Link>
-      <h1>{t.checkout.title}</h1>
+      <h1 id="co-checkout-heading" tabIndex={-1}>{t.checkout.title}</h1>
     </header>
+    {pauseNotice}
     <div className="co-layout">
       <div className="co-main">
         <div id="checkout-consent-slot" className="co-consent-slot inline-consent-slot" />
@@ -498,7 +530,7 @@ export function CheckoutView() {
         </div>}
         {signedIn && dutyDue <= 0 && <p className="co-hint">{cc.checkout.consentImplied.before}<Link href="/customs" target="_blank">{cc.checkout.consentImplied.link}</Link>{cc.checkout.consentImplied.after}</p>}
         {/* On a wide screen the button stands under the sum it pays (the aside stays in view); on a phone it is in the pinned bar. */}
-        <div className="co-summary-pay">{payButton()}{signedIn && purchaseNotice("co-purchase-desktop")}</div>
+        <div className="co-summary-pay">{payButton()}{signedIn && !orderIntakePaused && purchaseNotice("co-purchase-desktop")}</div>
         <p className="co-hint">{launchCopy[locale].review}</p>
       </aside>
     </div>
@@ -509,7 +541,7 @@ export function CheckoutView() {
         <div className="co-paybar-sum"><span>{signedIn ? t.checkout.sum.total : t.checkout.sum.items(shownLines.reduce((sum, item) => sum + item.quantity, 0))}</span><strong>{!signedIn && "≈ "}<Money value={signedIn ? payable : shownBill.total} locale={locale} /></strong></div>
         {payButton(true)}
       </div>
-      {signedIn && purchaseNotice("co-purchase-mobile")}
+      {signedIn && !orderIntakePaused && purchaseNotice("co-purchase-mobile")}
     </div>
     <LazyProductSheet product={sheetProduct} variant={sheetVariant} onClose={() => setSheetProduct(null)} />
   </div>;
