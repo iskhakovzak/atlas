@@ -147,7 +147,7 @@ export const customsDutyAmount=(estimate:Pick<CustomsEstimate,'estimateUsd'>,pri
  * first and chosen unless the customer picked otherwise. A choice remembered from an earlier cart shows as one line
  * with "Change" until the customer opens it.
  */
-export function CustomsPanel({estimate,choices,locale,pricing,profiles,recipientId,onRecipient,onChoices,helpAmount,remembered=false,compact=false,busy=false,remember:rememberProp,onRemember}:{estimate:CustomsEstimate;choices:CartCustoms;locale:Locale;pricing:Pricing;profiles:SavedDeliveryProfile[];recipientId?:string;onRecipient?:(id:string)=>void;onChoices?:(next:CartCustoms)=>void;helpAmount?:number;/** The choice comes from "remember for next orders", not from this cart. */remembered?:boolean;compact?:boolean;busy?:boolean;/** Shared by the cart's panel and the review's copy, so a cleared "remember" stays cleared in both. */remember?:boolean;onRemember?:(next:boolean)=>void}){
+export function CustomsPanel({estimate,choices,locale,pricing,profiles,recipientId,onRecipient,onChoices,helpAmount,remembered=false,compact=false,busy=false,remember:rememberProp,onRemember}:{estimate:CustomsEstimate;choices:CartCustoms;locale:Locale;pricing:Pricing;profiles:SavedDeliveryProfile[];recipientId?:string;onRecipient?:(id:string)=>void;onChoices:(next:CartCustoms)=>void;helpAmount?:number;/** The choice comes from "remember for next orders", not from this cart. */remembered?:boolean;compact?:boolean;busy?:boolean;/** Shared by the cart's panel and the review's copy, so a cleared "remember" stays cleared in both. */remember?:boolean;onRemember?:(next:boolean)=>void}){
  const c=calcCopy[locale].customs;
  const id=useId();
  const [open,setOpen]=useState(false);
@@ -158,18 +158,18 @@ export function CustomsPanel({estimate,choices,locale,pricing,profiles,recipient
  // "Atlas pays customs" adds the duty and its fee: the card names the whole addition, not the fee alone.
  const helpFee=helpAmount===undefined?'':c.choice.fee(formatSum(duty+helpAmount,locale),formatSum(duty,locale),percent(pricing.customsHelpFee,locale));
  // While a choice is saving the cards stay focusable (a disabled fieldset would drop keyboard focus); a second pick waits.
- const pick=(help:boolean)=>{if(!busy)onChoices?.({...choices,help,remember})};
+ const pick=(help:boolean)=>{if(!busy)onChoices({...choices,help,remember})};
  return <section className={'calc-customs'+(compact?' compact':'')} aria-labelledby={id+'-title'}>
   {/* No duty: one line says so (the allowance left is in it). Over the allowance: the allowance, then the excess and the duty. */}
   {over?<><header><Scale size={18} aria-hidden="true"/><h3 id={id+'-title'}>{c.allowanceTitle(usd(estimate.allowanceUsd))}</h3></header>
-   <p className="calc-customs-over">{(!onChoices?c.overPreview:choices.help?c.overIncluded:c.overNote)(usd(estimate.dutiableUsd),formatSum(duty,locale))}</p></>
+   <p className="calc-customs-over">{(choices.help?c.overIncluded:c.overNote)(usd(estimate.dutiableUsd),formatSum(duty,locale))}</p></>
    // No duty (owner, 14.10.2026): a short title with a shield, then how much of the month's allowance this order leaves,
    // as a bar like the home page's example (app/home-sections.tsx). The bar repeats the caption, so it is hidden from readers.
    :<><header className="calc-customs-none"><ShieldCheck size={18} aria-hidden="true"/><h3 id={id+'-title'}>{c.choice.noDutyTitle}</h3></header>
     <div className="calc-customs-meter"><span className="calc-customs-track" aria-hidden="true"><span style={{width:`${estimate.allowanceUsd>0?Math.min(100,Math.max(3,(1-allowanceAfterCartUsd(estimate)/estimate.allowanceUsd)*100)):100}%`}}/></span>
      <p>{c.choice.noDuty(usd(allowanceAfterCartUsd(estimate)),usd(estimate.allowanceUsd))}</p></div></>}
   {profiles.length>1&&onRecipient&&<div className="field calc-customs-recipient"><label htmlFor={id+'-recipient'}>{c.recipient}</label><select id={id+'-recipient'} value={recipientId} onChange={event=>onRecipient(event.target.value)}>{profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.recipient}</option>)}</select></div>}
-  {over&&onChoices&&helpAmount!==undefined&&(remembered&&!open
+  {over&&helpAmount!==undefined&&(remembered&&!open
    ?<p className="customs-remembered">{choices.help?<HandCoins size={16} aria-hidden="true"/>:null}<span>{choices.help?c.choice.rememberedAtlas:c.choice.rememberedSelf}{choices.help&&<small>{helpFee}</small>}</span><button type="button" onClick={()=>setOpen(true)}>{c.choice.change}</button></p>
    :<fieldset className="customs-choice" aria-busy={busy||undefined}>
     <legend>{c.choice.title}</legend>

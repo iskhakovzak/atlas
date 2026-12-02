@@ -230,7 +230,8 @@ export function CartView() {
   const billed = withCustomsHelpFor(lines, customs, pricing.fx);
   const total = totalOf(billed);
   const payable = orderBill(total, cartDuty).total;
-  const lineTotal = (item: CartItem, lines = billed) => lines.find(line => line.id === item.id)?.quote.total ?? item.quote.total;
+  const billedTotals = new Map(billed.map(item => [item.id, item.quote.total]));
+  const lineTotal = (item: CartItem) => billedTotals.get(item.id) ?? item.quote.total - (item.quote.customsHelp ?? 0);
   // "Atlas pays customs" is the starting choice on the server (customsHelpChosen, owner 29.11.2026): the fee is already
   // in the lines and the bill, and "I will pay myself" is one tap away. Nothing is sent from here to set it.
   // "Atlas pays customs for me": the same per-line rounding as the server; once chosen, the fee is in the bill.
@@ -557,7 +558,7 @@ export function CartView() {
     </details>;
   }
 
-  // Each fee on its own line; the store-delivery hold and customs stay outside the amount to pay.
+  // Keep the estimated duty advance separate in the summary when the customer pays it through Atlas.
   const linesFor = (duty: number, fromBalance: number, lines = sums) => <CalcLines sums={{ ...lines, customsDuty: duty, total: lines.total + duty }} locale={locale} pricing={pricing} weightKg={cartWeight} storeShippingState="none" speed={speed}>
     {fromBalance > 0 && <div className="basket-lines basket-lines-credit"><div className="basket-line"><span className="basket-line-label">{c.summary.fromBalance}</span><b>−{formatSum(fromBalance, locale)}</b></div></div>}
   </CalcLines>;

@@ -9,11 +9,11 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, Bell, Check, Cookie, Download, Fil
 import { useMarket } from "@/lib/market/store";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { isServedRegion } from "@/lib/market/addresses";
-import { balanceOf, deliveryAddressLine, type SavedDeliveryProfile, type State } from "@/lib/market/domain";
+import { balanceOf, checkoutLines, deliveryAddressLine, type SavedDeliveryProfile, type State } from "@/lib/market/domain";
 import { buyerParcels, documentsPath, parcelAction, parcelActive, profileActions } from "@/lib/market/parcels";
 import { profileCopy } from "@/lib/market/profile-copy";
 import type { Action } from "@/lib/market/actions";
-import { monthlyAllowance, recipientKey, type RecipientAllowance } from "@/lib/market/allowance";
+import { cartGoodsUsd, monthlyAllowance, recipientKey, type RecipientAllowance } from "@/lib/market/allowance";
 import { isUzbek, serverError, type Locale } from "@/lib/market/i18n";
 import { uzText } from "@/lib/market/uz-cyrl";
 import { uzMonths } from "@/lib/market/notices-copy";
@@ -78,7 +78,7 @@ export function AccountView() {
   const balance = balanceOf(state);
   const allowance = monthlyAllowance(state, pricing.fx);
   const primaryRecipient = state.deliveryProfiles.find(profile => profile.primary) ?? state.deliveryProfiles[0];
-  const cartUsd = Math.round(state.cart.reduce((sum, item) => sum + item.product.usd * item.quantity, 0));
+  const cartUsd = cartGoodsUsd(checkoutLines(state.cart));
   const telegram = siteContent.contacts.telegramSupport;
 
   if (!user) return <section className="cabinet-card cabinet-signin"><h1>{c.signin.title}</h1><p>{c.signin.text}</p><a className="btn primary" href="/login?return_to=%2Faccount">{c.signin.action}<ArrowRight size={18} aria-hidden="true" /></a></section>;
@@ -173,7 +173,7 @@ export function AccountView() {
       </div>
 
       <div className="cabinet-side">
-        <CustomsAllowance groups={allowance} primaryName={primaryRecipient?.recipient} cartUsd={cartUsd} c={c} locale={lang} />
+        <CustomsAllowance groups={allowance} primaryName={primaryRecipient?.recipient} cartUsd={cartUsd} limit={pricing.customsAllowanceUsd ?? courierAllowanceUsd} c={c} locale={lang} />
 
         {/* Language, theme, Telegram, sign-in methods and the account itself moved to /account/settings (1 November 2026). */}
         <Link className="cabinet-link pf-settings-link" href="/account/settings"><Settings2 size={16} aria-hidden="true" />{tileWords.settings}<ArrowRight size={16} aria-hidden="true" /></Link>
@@ -190,17 +190,17 @@ export function AccountView() {
 }
 
 /** This month's purchases through Atlas against the duty-free courier allowance, per recipient. */
-function CustomsAllowance({ groups, primaryName, cartUsd, c, locale }: { groups: RecipientAllowance[]; primaryName?: string; cartUsd: number; c: AccountCopy; locale: Locale }) {
-  const limit = courierAllowanceUsd;
+function CustomsAllowance({ groups, primaryName, cartUsd, limit, c, locale }: { groups: RecipientAllowance[]; primaryName?: string; cartUsd: number; limit: number; c: AccountCopy; locale: Locale }) {
+  const perPerson = c.customs.perPerson(allowanceMoney(limit));
   // Show the default recipient even before their first order, so the empty state still says "for whom".
   const rows = groups.length ? groups : primaryName ? [{ key: recipientKey(primaryName), name: primaryName, usedUsd: 0, orders: 0 }] : [];
   const month = isUzbek(locale) ? uzText(locale, uzMonths[new Date().getMonth()]) : new Intl.DateTimeFormat(locale, { month: "long" }).format(new Date());
   return <section className="cabinet-card cabinet-customs" aria-labelledby="cabinet-customs-title">
     <div className="cabinet-customs-top">
-      <h2 id="cabinet-customs-title">{c.customs.title}<InfoTip locale={locale}>{c.customs.perPerson}</InfoTip></h2>
+      <h2 id="cabinet-customs-title">{c.customs.title}<InfoTip locale={locale}>{perPerson}</InfoTip></h2>
       <span className="cabinet-month">{month}</span>
     </div>
-    <p className="cabinet-lead tip-text">{c.customs.perPerson}</p>
+    <p className="cabinet-lead tip-text">{perPerson}</p>
     {rows.length ? <ul className="cabinet-allowance">{rows.map(row => {
       // The meter's own sum (cents kept), so the headline, the bar and the note show the same figure.
       const used = row.parts?.length ? Math.round(row.parts.reduce((sum, part) => sum + part.usd, 0) * 100) / 100 : row.usedUsd;

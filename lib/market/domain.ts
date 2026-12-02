@@ -1478,7 +1478,7 @@ export function declineWarehouseService(state: State, id: string, requestId: str
 }
 
 /** One store order: the same store host shipping from the same country. */
-export function storeParcelKey(item: Pick<CartItem, "id" | "product">) {
+export function storeParcelKey(item: { id: string; product: Pick<Product, "sourceUrl" | "country"> }) {
   if (!item.product.sourceUrl) return `item:${item.id}`;
   try {
     const host = new URL(item.product.sourceUrl).hostname.toLowerCase().replace(/^www\./, "");

@@ -57,8 +57,9 @@ import {
   type Product,
 } from "@/lib/market/domain";
 import { calcCopy, type CalcCopy } from "@/lib/market/calc-copy";
-import { cartCustomsEstimate } from "@/lib/market/allowance";
-import { BlankBill, CustomsPanel, sumQuotes } from "./calc-summary";
+import { productCustomsPreview } from "@/lib/market/allowance";
+import { BlankBill, sumQuotes } from "./calc-summary";
+import { CustomsHow } from "./customs-how";
 import { daysRangeFor, deliverySpeedCopy, fasterText } from "@/lib/market/delivery-speed";
 import { countries, currencies, currencyForCountry, toUsd, paddedWeight, packagingKg } from "@/lib/market/world";
 import { describeSingleColorway } from "@/lib/market/variant-colorway";
@@ -110,10 +111,10 @@ import { axisLabel, axisOptionState, axisValue, displayProcessorName, hideClosed
 import {importProductPageRequired,isUzbek,type Locale} from '@/lib/market/i18n';
 import {requestImport} from "@/lib/market/import-client";
 import {productDetailCopy} from "@/lib/market/product-detail-copy";
-import {DetailSection, SumBreakdown, SumHero, TrustRow} from "./product-detail";
+import {DetailSection, ProjectedCartDuty, SumBreakdown, SumHero, TrustRow} from "./product-detail";
 import {readImportCachePreview} from "@/lib/market/import-cache-preview";
-import {updateGuestCart} from "./use-guest-cart";
-import {addGuestLines, type GuestAdd} from "@/lib/market/guest-cart";
+import {updateGuestCart, useGuestCart} from "./use-guest-cart";
+import {addGuestLines, estimateGuestCart, type GuestAdd} from "@/lib/market/guest-cart";
 import {checkoutCopy} from "@/lib/market/checkout-copy";
 
 /** Puts lines into this browser's guest cart (redesign stage 6); `full` at 20 lines, `ok` false when nothing is kept. */
@@ -311,16 +312,13 @@ export function GlobalLinkOrder() {
  */
 export function ProductOrder({ mode = "link", product, inSheet = false, chosenVariant }: { mode?: "link" | "catalog"; product?: MerchantFind; inSheet?: boolean; chosenVariant?: string } = {}) {
   const { ready, status, error: accountError, user, refresh, pricing, state, act, lastActionError, catalogProducts, loadCatalog, telegramBot } = useMarket();
-  // Delivery is chosen only in the cart; estimates follow its current speed.
-  const [previewSpeed, setPreviewSpeed] = useState<"express" | "standard">(defaultDeliverySpeed);
+  // Delivery is chosen in the cart; both guest and account estimates follow that choice.
+  const { cart: guestCart } = useGuestCart();
+  const guestLines = useMemo(() => status === "guest" ? estimateGuestCart(guestCart, pricing) : null, [status, guestCart, pricing]);
+  const currentCart = guestLines ?? state.cart;
+  const previewSpeed = status === "guest" ? guestCart.speed ?? defaultDeliverySpeed : cartDeliverySpeed(currentCart);
   // The heart beside a catalog item's name: the same favourites as in the catalog.
   const [favoriteBusy] = useState(false);
-  const cartSpeed = cartDeliverySpeed(state.cart);
-  useEffect(() => {
-    let active = true;
-    if (ready) queueMicrotask(() => { if (active) setPreviewSpeed(cartSpeed); });
-    return () => { active = false; };
-  }, [ready, cartSpeed]);
   const lang=state.communication.language;
   const supportHref=telegramHelpUrl(telegramBot,lang);
   const freeFrom=`$${pricing.storeShippingFreeFromUsd??tariff.storeShippingFreeFromUsd}`;
@@ -1252,7 +1250,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   // Priced exactly as the cart would price these lines on their own: one parcel, one store-delivery hold.
   // With the guarantee as the cart will have it: on for a new store parcel, as already chosen for one in the cart (29.11.2026).
   const previewServices = (product: Pick<CartItem["product"], "sourceUrl" | "country">) => {
-    const sibling = state.cart.find(line => storeParcelKey(line) === storeParcelKey({ id: "preview", product: product as CartItem["product"] }));
+    const sibling = currentCart.find(line => storeParcelKey(line) === storeParcelKey({ id: "preview", product }));
     return defaultCartServiceIds(pricing).filter(id => !sibling || (sibling.requestedServiceIds ?? []).includes(id));
   };
   const previewFor = (lines: [string, number][]): CartItem[] => {
@@ -1260,11 +1258,15 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       const boxed = validBoxedWeight(weight);
       if (boxed === undefined || !lines.length || !source) return [];
       const shippingUsd = shipping === "" ? 0 : toUsd(Number(shipping), shippingCurrency, pricing.rates);
-      return repriceCart(lines.map(([label, quantity], index) => ({
-        id: `preview-${index}`,
-        product: { id: `preview-${index}`, name: name || "item", brand: "", category, usd: toUsd(priceOf(label), currency, pricing.rates), weight: paddedWeight(boxed), image: "", variants: [label], sourceUrl: source, country: country === "Другая страна" ? otherCountry : country, sourceShippingUsd: shippingUsd, sourceShippingEstimated: shippingEstimated, boxedWeight: boxed },
-        variant: label, quantity, requestedServiceIds: previewServices({ sourceUrl: source, country: country === "Другая страна" ? otherCountry : country }), deliverySpeed: previewSpeed, quote: {} as CartItem["quote"],
-      })), 0, pricing);
+      const dispatchCountry = country === "Другая страна" ? otherCountry.trim() : country;
+      return repriceCart(lines.map(([label, quantity], index) => {
+        const productUrl = variantSourceUrl(source, pickedVariant(label));
+        return {
+          id: `preview-${index}`,
+          product: { id: productUrl + "#" + label, name: name || "item", brand: "", category, usd: toUsd(priceOf(label), currency, pricing.rates), weight: paddedWeight(boxed), image: "", variants: [label], sourceUrl: productUrl, country: dispatchCountry, sourceShippingUsd: shippingUsd, sourceShippingEstimated: shippingEstimated, boxedWeight: boxed },
+          variant: label, quantity, requestedServiceIds: previewServices({ sourceUrl: productUrl, country: dispatchCountry }), deliverySpeed: previewSpeed, quote: {} as CartItem["quote"],
+        };
+      }), 0, pricing);
     } catch { return []; }
   };
   const previewItems = previewFor(picks);
@@ -1272,9 +1274,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const previewWeight = Math.round(previewItems.reduce((sum, item) => sum + item.quote.weight, 0) * 100) / 100;
   const shippingTyped = shipping !== "" && Number.isFinite(Number(shipping)) && Number(shipping) >= 0;
   const sendShipping = shippingTyped ? Number(shipping) : unknownStoreShippingUsd, sendShippingCurrency = shippingTyped ? shippingCurrency : "USD";
-  const primaryProfile = state.deliveryProfiles.find(profile => profile.primary) ?? state.deliveryProfiles[0];
-  // Together with what the cart already holds for checkout: the allowance is per month, so the cart must not surprise later.
-  const customsPreview = previewItems.length ? cartCustomsEstimate({ ...state, cart: [...state.cart, ...previewItems] }, pricing, { profile: primaryProfile }, { outsideUsed: false, help: false }) : null;
+  const customsPreview = previewItems.length ? productCustomsPreview({ ...state, cart: currentCart }, pricing, previewItems) : null;
   const k = calcCopy[lang];
   const sourceHost = (() => { try { return source ? new URL(source).hostname.replace(/^www\./, "") : ""; } catch { return ""; } })();
   // The brand line as the catalog card writes it (lib/market/product-name.ts): no slug ("kylie-cosmetics"), no
@@ -1972,10 +1972,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
             {!checking && orderable && manualLayout && finishSheet()}
             {/* "Из чего сумма", open from the start: the same numbers the cart and the server work out. */}
             {checking ? <BillPlaceholder /> : previewSums && !nothingToChoose
-              ? <SumBreakdown sums={previewSums} locale={lang} pricing={pricing} weightKg={previewWeight} speed={previewSpeed} customs={customsPreview} />
+              ? <SumBreakdown sums={previewSums} locale={lang} pricing={pricing} weightKg={previewWeight} speed={previewSpeed} customs={customsPreview?.product} />
               : fromSums && !nothingToChoose ? <><SumBreakdown sums={fromSums} locale={lang} pricing={pricing} speed={previewSpeed} /><p className="micro lo-from-note">{lc.fromNote}</p></>
               : datedSums ? <SumBreakdown sums={datedSums} locale={lang} pricing={pricing} speed={previewSpeed} />
               : awaitingCheck ? null : <p className="cabinet-empty pd-empty">{soldOutAtStore || nothingToChoose ? noStockText : picks.length ? lc.emptyTotal : sourceCheckStatus === "manual" && !variants.length ? lc.manualTotal : tx("Выберите вариант, и мы покажем итог.", "Variantni tanlang, jamini ko‘rsatamiz.", "Choose an option to see the total.")}</p>}
+            {!checking && !nothingToChoose && customsPreview?.cartAfterAdd && <ProjectedCartDuty estimate={customsPreview.cartAfterAdd} pricing={pricing} locale={lang} />}
             {!checking && orderable && <TrustRow checked={trustChecked} locale={lang} />}
             {/* The add button on wide pages; phones and the catalog sheet use the bar pinned to the bottom. */}
             {!checking && orderable && <section className="lo-confirm pd-confirm">
@@ -2002,7 +2003,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
             </DetailSection>
             <DetailSection title={pd.deliveryTitle} id="pd-delivery">
               {!checking && orderable && speedLine}
-              {!checking && !nothingToChoose && customsPreview && <CustomsPanel estimate={customsPreview} choices={{ outsideUsed: false, help: false }} locale={lang} pricing={pricing} profiles={primaryProfile ? [primaryProfile] : []} compact/>}
+              {!checking && !nothingToChoose && customsPreview && <CustomsHow estimate={customsPreview.product} locale={lang} pricing={pricing} />}
               {!checking && orderable && !manualLayout && finishSheet()}
               <ul className="basket-assurance"><li><ShieldCheck size={16} aria-hidden="true" />{cc.summary.assurance}</li>{/* Trust next to the decision (storefront practice, owner 30 October 2026): only what the offer promises, each linked to its clause. */}<li><RotateCcw size={16} aria-hidden="true" /><a href="/legal#offer-cancel">{tx("До выкупа заказ можно отменить","Xariddan oldin buyurtmani bekor qilish mumkin","You can cancel before we buy it")}</a></li><li><PackageCheck size={16} aria-hidden="true" /><a href="/legal#offer-insurance">{tx("Условия компенсации за посылку","Jo‘natma uchun kompensatsiya shartlari","Parcel compensation terms")}</a></li>{/* Said once: "checked at HH:MM" by the price at the top, or "will check" above the button until then. */}{sourceCheckStatus === "manual" ? <li><Info size={16} aria-hidden="true" />{tx("Данные введены вами по странице магазина.","Ma’lumotlarni do‘kon sahifasi bo‘yicha o‘zingiz kiritdingiz.","You entered the details from the store page.")}</li> : sourceCheckStatus === "verified" && !checkedTime ? <li><ShieldCheck size={16} aria-hidden="true" />{checkedText}</li> : null}</ul>
             </DetailSection>

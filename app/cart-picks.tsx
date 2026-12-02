@@ -28,7 +28,7 @@ export function CartPicks({ title, link, products, limit = 8, onSelect }: { titl
   const [saving] = useState<string | null>(null);
   const titleId = useId();
   // Deals are judged against the whole catalog, so a card's "Top price" is the same here as on /catalog.
-  const shown = useMemo(() => applyCatalogQuery(catalogItems(products, pricing, catalogProducts), emptyCatalogQuery, { dutyLimitUsd: courierAllowanceUsd }).slice(0, limit), [products, pricing, catalogProducts, limit]);
+  const shown = useMemo(() => applyCatalogQuery(catalogItems(products, pricing, catalogProducts), emptyCatalogQuery, { dutyLimitUsd: pricing.customsAllowanceUsd ?? courierAllowanceUsd }).slice(0, limit), [products, pricing, catalogProducts, limit]);
   const speed = ready ? catalogQuoteSpeed(state.cart) : catalogDeliverySpeed;
   if (!shown.length) return null;
   const go = link ?? { href: '/catalog', label: cc.viewAllShort };

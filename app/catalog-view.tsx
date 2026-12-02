@@ -40,8 +40,6 @@ import {isUzbek} from '@/lib/market/i18n';
 
 // Stores as the directory counts them: brands, with their country storefronts as one store.
 const storeCount = storeBrands.length;
-// The monthly duty-free allowance the page counts with: the same figure `catalogAllowance` subtracts orders from.
-const limitUsd = courierAllowanceUsd;
 type Copy = (typeof catalogCopy)['ru'];
 
 function browseContext(dutyLimitUsd: number, collections: Collection[], locale: Locale): CatalogContext {
@@ -183,8 +181,9 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     const timer = window.setTimeout(() => recordShoppingSearch(query.q), 1600);
     return () => window.clearTimeout(timer);
   }, [mode, catalogReady, query.q]);
-  const allowance = ready ? catalogAllowance(state, pricing.fx) : null;
-  const dutyLimitUsd = allowance?.remainingUsd ?? courierAllowanceUsd;
+  const limitUsd = pricing.customsAllowanceUsd ?? courierAllowanceUsd;
+  const allowance = ready ? catalogAllowance(state, pricing) : null;
+  const dutyLimitUsd = allowance?.remainingUsd ?? limitUsd;
   // Keep the per-facet passes off renders that only open a product or update filter controls.
   const { pool, list, facets, chips, categories, suggest, options } = useMemo(() => {
     const pool = mode === 'favorites' ? items.filter((item) => favorites.includes(item.product.id)) : storeSlug ? items.filter((item) => storeSlugOfHost(item.store) === storeSlug) : items;
@@ -283,7 +282,7 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
     field.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
-  const dutyHint = allowance && allowance.usedUsd > 0 ? cc.dutyMember(allowance.remainingUsd, allowance.name) : cc.dutyGuest(limitUsd);
+  const dutyHint = allowance && allowance.remainingUsd < limitUsd ? cc.dutyMember(allowance.remainingUsd, allowance.name) : cc.dutyGuest(limitUsd);
   const panelProps = { cc, pool: pool.length, locale, dutyHint, categories };
   const previewCount = preview?.count ?? list.length;
   const resultTotal = catalogReady ? pool.length : firstPage?.range?.total;

@@ -19,9 +19,8 @@ export type ProductDetailCopy = {
   storeShipping: string;
   guarantee: string;
   duty: string;
-  /** Customs is paid at the border, not in this sum: said next to its estimate. */
-  dutyApart: string;
-  noDuty: (limit: string) => string;
+  dutyForSelection: string;
+  cartDutyAfterAdd: string;
   total: string;
   priceChecked: (date: string) => string;
   priceCheckedToday: (time: string) => string;
@@ -59,9 +58,9 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     delivery: (kg, speed) => kg ? `Со склада до Ташкента · ${kg} кг · ${speed}` : `Со склада до Ташкента · ${speed}`,
     storeShipping: 'От магазина до склада',
     guarantee: 'Гарантия сохранности',
-    duty: 'Пошлина',
-    dutyApart: 'оплачивается на таможне',
-    noDuty: limit => `Без пошлины до ${limit} в месяц`,
+    duty: 'Оценка пошлины',
+    dutyForSelection: 'При отдельном заказе выбранного товара',
+    cartDutyAfterAdd: 'Пошлина по выбранному в корзине после добавления',
     total: 'Итого',
     priceChecked: date => `Цена сверена ${date}`,
     priceCheckedToday: time => `Цена сверена сегодня в ${time}`,
@@ -94,9 +93,9 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     delivery: (kg, speed) => kg ? `Ombordan Toshkentgacha · ${kg} kg · ${speed}` : `Ombordan Toshkentgacha · ${speed}`,
     storeShipping: 'Do‘kondan omborgacha',
     guarantee: 'Saqlash kafolati',
-    duty: 'Boj',
-    dutyApart: 'bojxonada to‘lanadi',
-    noDuty: limit => `Oyiga ${limit} gacha bojsiz`,
+    duty: 'Taxminiy boj',
+    dutyForSelection: 'Tanlangan tovar alohida buyurtma qilinsa',
+    cartDutyAfterAdd: 'Qo‘shilgandan keyin savatda tanlangan tovarlar uchun boj',
     total: 'Jami',
     priceChecked: date => `Narx ${date} tekshirilgan`,
     priceCheckedToday: time => `Narx bugun ${time} da tekshirilgan`,
@@ -129,9 +128,9 @@ export const productDetailCopy: Record<Locale, ProductDetailCopy> = /*@__PURE__*
     delivery: (kg, speed) => kg ? `Warehouse to Tashkent · ${kg} kg · ${speed}` : `Warehouse to Tashkent · ${speed}`,
     storeShipping: 'Store to warehouse',
     guarantee: 'Safe-arrival guarantee',
-    duty: 'Duty',
-    dutyApart: 'paid at customs',
-    noDuty: limit => `No duty up to ${limit} a month`,
+    duty: 'Estimated duty',
+    dutyForSelection: 'If ordered on its own',
+    cartDutyAfterAdd: 'Duty for selected cart items after adding this item',
     total: 'Total',
     priceChecked: date => `Price checked ${date}`,
     priceCheckedToday: time => `Price checked today at ${time}`,

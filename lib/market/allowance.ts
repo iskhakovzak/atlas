@@ -1,5 +1,5 @@
-import { checkoutLines, customsDutySoum, customsHelpChosen, statuses, type CartCustoms, type CustomsEstimate, type IdentityProfile, type Order, type Pricing, type SavedDeliveryProfile, type State } from './domain.ts';
-import { courierAllowanceUsd, customsCheckedOn, customsDutyUsd, customsParams } from './customs.ts';
+import { checkoutLines, customsDutySoum, customsHelpChosen, inCheckout, repriceCart, statuses, type CartCustoms, type CartItem, type CustomsEstimate, type IdentityProfile, type Order, type Pricing, type SavedDeliveryProfile, type State } from './domain.ts';
+import { allowanceLeftUsd, courierAllowanceUsd, customsCheckedOn, customsDutyUsd, customsParams } from './customs.ts';
 import { tashkentDay, tashkentMonth } from './world.ts';
 
 /**
@@ -71,6 +71,11 @@ export function allowanceMonth(order: Order, now = Date.now()) {
 }
 
 const orderUsd = (order: Order, fallbackFx: number) => order.quote.merchandise / (order.quote.fx ?? fallbackFx);
+const cents = (value: number) => Math.round(value * 100) / 100;
+
+export function cartGoodsUsd(lines: readonly Pick<CartItem, 'product' | 'quantity'>[]) {
+  return cents(lines.reduce((sum, item) => sum + item.product.usd * item.quantity, 0));
+}
 
 /** This month's counted merchandise (USD) per person. */
 export function monthlyAllowance(state: State, fallbackFx: number, now = Date.now()): RecipientAllowance[] {
@@ -112,19 +117,22 @@ export function monthlyUsedFor(state: State, who: string | AllowancePerson | und
 
 /** The allowance the catalog shows: for the primary saved recipient, else the first saved one,
  * else the recipient of the latest order. Null when the account has no recipient yet. */
-export function catalogAllowance(state: State, fallbackFx: number, now = Date.now()) {
+export function catalogAllowance(state: State, pricing: Pick<Pricing, 'fx' | 'customsAllowanceUsd'>, now = Date.now()) {
   const profile = state.deliveryProfiles.find((item) => item.primary) ?? state.deliveryProfiles[0];
   const latest = [...state.orders].sort((a, b) => b.createdAt - a.createdAt)[0];
   const name = (profile?.recipient ?? (latest ? orderRecipientName(state, latest) : '')).trim();
   if (!name) return null;
-  const usedUsd = monthlyUsedFor(state, profile ? profilePerson(state, profile) : name, fallbackFx, now);
-  return { name, usedUsd, remainingUsd: Math.max(0, courierAllowanceUsd - usedUsd) };
+  const usedUsd = monthlyUsedFor(state, profile ? profilePerson(state, profile) : name, pricing.fx, now);
+  const external = state.cartCustoms;
+  const remainingUsd = allowanceLeftUsd({ allowanceUsd: pricing.customsAllowanceUsd ?? courierAllowanceUsd, atlasUsedUsd: usedUsd,
+    outsideUsedUsd: external?.outsideUsed ? cents(external.outsideUsd ?? 0) : undefined, outsideUnknown: external?.outsideUsed && external.outsideUsd === undefined });
+  return { name, usedUsd, remainingUsd };
 }
 
 /**
  * The customs estimate for this cart and one recipient: the allowance left this month after counted Atlas orders
  * and what the customer used elsewhere, the dutiable part of the cart, the estimated payment and the optional
- * "Atlas helps pay customs" fee. Informational: none of it is part of the cart total.
+ * "Atlas helps pay customs" fee. The checkout uses this estimate to calculate its duty advance.
  */
 export function cartCustomsEstimate(
   state: State,
@@ -135,20 +143,20 @@ export function cartCustomsEstimate(
 ): CustomsEstimate {
   const person: AllowancePerson = recipient.profile ? profilePerson(state, recipient.profile) : { name: normalizedName(recipient.name) };
   const params = customsParams(pricing, tashkentDay(now));
-  const cents = (value: number) => Math.round(value * 100) / 100;
-  const valueUsd = cents(checkoutLines(state.cart).reduce((sum, item) => sum + item.product.usd * item.quantity, 0));
+  const lines = checkoutLines(state.cart);
+  const valueUsd = cartGoodsUsd(lines);
   const atlasUsedUsd = monthlyUsedFor(state, person, pricing.fx, now);
   const outsideUnknown = Boolean(choices?.outsideUsed) && choices?.outsideUsd === undefined;
   const outsideUsedUsd = choices?.outsideUsed ? cents(choices.outsideUsd ?? 0) : 0;
   const remaining = outsideUnknown ? 0 : Math.max(0, params.allowanceUsd - atlasUsedUsd - outsideUsedUsd);
   const dutiableUsd = cents(Math.max(0, valueUsd - remaining));
   // The parcel's estimated weight (the one the bill charges delivery on), for the per-kg minimum of the duty.
-  const weightKg = cents(checkoutLines(state.cart).reduce((sum, item) => sum + item.quote.weight, 0));
+  const weightKg = cents(lines.reduce((sum, item) => sum + item.quote.weight, 0));
   const estimateUsd = customsDutyUsd({ excessUsd: dutiableUsd, rate: params.rate, minimumPerKg: params.minimumPerKg, weightKg });
   // Owner's rule (7.10.2026): with no duty there is nothing for Atlas to pay, so no fee and no request on record.
   const helpRequested = Boolean(choices ? choices.help : customsHelpChosen(state)) && customsDutySoum({ estimateUsd }, pricing.fx) > 0;
   // The fee is a line of the bill (repriceCart); here only its USD equivalent for the order's customs record.
-  const helpFee = checkoutLines(state.cart).reduce((sum, item) => sum + (item.quote.customsHelp ?? 0), 0);
+  const helpFee = lines.reduce((sum, item) => sum + (item.quote.customsHelp ?? 0), 0);
   return {
     recipientKey: recipientKey(person.name, person.passport),
     recipientName: (recipient.profile?.recipient ?? recipient.name ?? '').trim().slice(0, 100) || undefined,
@@ -167,4 +175,34 @@ export function cartCustomsEstimate(
     ...(helpRequested ? { helpRequested, helpFeeUsd: cents(helpFee / pricing.fx) } : {}),
     checkedOn: customsCheckedOn,
   };
+}
+
+/** A standalone product estimate and, when applicable, a separate forecast for the selected cart after adding it. */
+export function productCustomsPreview(state: State, pricing: Pricing, selection: CartItem[], now = Date.now()) {
+  const profile = state.deliveryProfiles.find(item => item.primary) ?? state.deliveryProfiles[0];
+  const recipient = { profile, name: state.deliveryProfile?.recipient };
+  const choices = { ...state.cartCustoms, outsideUsed: state.cartCustoms?.outsideUsed ?? false, help: false };
+  const estimate = (cart: CartItem[]) => cartCustomsEstimate({ ...state, cart }, pricing, recipient, choices, now);
+  const product = estimate(selection);
+  if (!selection.length || !state.cart.some(inCheckout)) return { product, cartAfterAdd: null };
+
+  // The real cart merges the same product ID and variant. Increasing its quantity preserves "saved for later".
+  const unmatched = [...selection];
+  let addsToSelection = false;
+  const merged = state.cart.map(item => {
+    const index = unmatched.findIndex(line => line.product.id === item.product.id && line.variant === item.variant);
+    if (index < 0) return item;
+    const [incoming] = unmatched.splice(index, 1);
+    if (inCheckout(item)) addsToSelection = true;
+    return { ...item, product: incoming.product, quantity: item.quantity + incoming.quantity };
+  });
+  if (!addsToSelection && !unmatched.length) return { product, cartAfterAdd: null };
+
+  // Requote the selected parcels together. The same store can share packaging and the minimum chargeable weight.
+  try {
+    const cart = repriceCart(checkoutLines(merged).concat(unmatched), now, pricing);
+    return { product, cartAfterAdd: estimate(cart) };
+  } catch {
+    return { product, cartAfterAdd: null };
+  }
 }

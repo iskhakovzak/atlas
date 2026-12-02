@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blank, tariff } from '../lib/market/domain.ts';
-import { allowanceMonth, cartCustomsEstimate, countsTowardAllowance, monthlyAllowance, monthlyUsedFor, recipientKey } from '../lib/market/allowance.ts';
+import { addToCart, blank, setCartSelection, tariff } from '../lib/market/domain.ts';
+import { allowanceMonth, cartCustomsEstimate, countsTowardAllowance, monthlyAllowance, monthlyUsedFor, productCustomsPreview, recipientKey } from '../lib/market/allowance.ts';
 import { customsDutyUsd } from '../lib/market/customs.ts';
 
 const now = new Date(2026, 9, 15, 12).getTime();
@@ -86,6 +86,58 @@ test('the duty is at least $2 for each kg of the whole parcel (owner, 7.10.2026)
   assert.equal(cartCustomsEstimate({ ...blank(), cart: [{ id: 'c', product: { usd: 250 }, quantity: 1, quote: { total: 1 } }] }, tariff, { name: 'Zarina Karimova' }, undefined, now).estimateUsd, 10);
   assert.equal(customsDutyUsd({ excessUsd: 0, rate: 0.2, minimumPerKg: 2, weightKg: 50 }), 0);
   assert.equal(customsDutyUsd({ excessUsd: 33.33, rate: 0.2, minimumPerKg: 2 }), 6.67, 'no weight: the rate, rounded to the cent');
+});
+
+const previewPricing = { ...tariff, customsAllowanceUsd: 200, customsRate: 0.2, customsMinimumPerKg: 2 };
+const previewProduct = (id, usd, boxedWeight = 0.2) => ({
+  id, name: id, brand: 'Example', category: 'Другое', usd, weight: boxedWeight + 0.3, boxedWeight,
+  image: '', variants: ['One'], country: 'США', sourceUrl: 'https://example.com/products/' + id,
+});
+const add = (state, product) => addToCart(state, product, 'One', now, previewPricing);
+
+test('product duty is scoped to selected variants while the projected cart uses only selected items', () => {
+  const existing = add(add(blank(), previewProduct('existing', 220)), previewProduct('later', 500));
+  const state = setCartSelection(existing, [existing.cart[1].id], false, now, previewPricing);
+  const product = previewProduct('new', 20);
+  const standalone = add(blank(), product).cart;
+  const preview = productCustomsPreview(state, previewPricing, standalone, now);
+  const added = add(state, product);
+  assert.equal(preview.product.valueUsd, 20);
+  assert.equal(preview.product.estimateUsd, 0);
+  assert.equal(preview.cartAfterAdd.valueUsd, 240);
+  assert.equal(preview.cartAfterAdd.estimateUsd, 8);
+  assert.deepEqual(preview.cartAfterAdd, cartCustomsEstimate(added, previewPricing, {}, { outsideUsed: false, help: false }, now));
+});
+
+test('crossing the allowance shares shipment weight and adding an identical deferred option keeps it out of checkout', () => {
+  const small = previewProduct('new', 10);
+  const standalone = add(blank(), small).cart;
+  const state = add(blank(), previewProduct('existing', 195));
+  const crossing = productCustomsPreview(state, previewPricing, standalone, now);
+  assert.equal(crossing.product.estimateUsd, 0);
+  assert.deepEqual([crossing.cartAfterAdd.dutiableUsd, crossing.cartAfterAdd.weightKg, crossing.cartAfterAdd.estimateUsd], [5, 1, 2]);
+
+  const withBoth = add(state, small);
+  const later = setCartSelection(withBoth, [withBoth.cart[1].id], false, now, previewPricing);
+  assert.equal(productCustomsPreview(later, previewPricing, standalone, now).cartAfterAdd, null);
+  assert.equal(productCustomsPreview(blank(), previewPricing, standalone, now).cartAfterAdd, null);
+});
+
+test('adding the same selected option refreshes its price and honors the saved recipient and external spending', () => {
+  const existing = previewProduct('same', 70);
+  const current = add(blank(), existing);
+  const recipient = profile('qa', 'Зарина Каримова', { primary: true });
+  const state = {
+    ...current, deliveryProfiles: [recipient], orders: [order('existing-paid', 30, { deliveryProfileId: 'qa' })],
+    cartCustoms: { outsideUsed: true, outsideUsd: 50, help: true },
+  };
+  const incoming = previewProduct('same', 75);
+  const preview = productCustomsPreview(state, previewPricing, add(blank(), incoming).cart, now);
+  assert.equal(preview.product.estimateUsd, 0);
+  assert.equal(preview.product.atlasUsedUsd, 30);
+  assert.equal(preview.product.outsideUsedUsd, 50);
+  assert.equal(preview.cartAfterAdd.valueUsd, 150);
+  assert.equal(preview.cartAfterAdd.estimateUsd, 6);
 });
 
 test('the cabinet meter gets each checkout as one piece, not its lines', () => {

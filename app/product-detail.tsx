@@ -2,12 +2,11 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {CircleCheck,Info,ShieldCheck} from 'lucide-react';
 import {customsDutySoum,orderBill,type CustomsEstimate,type DeliverySpeed,type Pricing} from '@/lib/market/domain';
-import {formatPercent,formatSum,formatUsd} from '@/lib/market/format';
+import {formatPercent,formatSum} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {productDetailCopy} from '@/lib/market/product-detail-copy';
 import type {Locale} from '@/lib/market/i18n';
 import type {sumQuotes} from './calc-summary';
-import {courierAllowanceUsd} from '@/lib/market/customs';
 import {Money} from './money';
 
 /*
@@ -31,18 +30,13 @@ export function SumHero({total,from=false,approx=false,pending=false,days,locale
  </p>;
 }
 
-/**
- * "Из чего сумма": the item, the Atlas service, delivery by the tariff and the duty (or "no duty up to $200"), then the
- * total, open by default. `customs` is the allowance estimate for this item together with the cart; a duty the customer
- * pays at the border is named beside it and is not added in.
- */
+/** The price breakdown and the customs estimate for ordering the selected product on its own. */
 export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:Sums;locale:Locale;pricing:Pricing;weightKg?:number;speed:DeliverySpeed;customs?:CustomsEstimate|null}){
  const t=productDetailCopy[locale],k=calcCopy[locale];
  const service=sums.service+sums.buyout+sums.conversion+sums.customsHelp;
  const delivery=sums.shipping+sums.deliveryMargin+sums.reserve;
  const bill=orderBill(sums.total-sums.customsDuty,sums.customsDuty);
- const borderDuty=sums.customsDuty>0?0:customs?customsDutySoum(customs,pricing.fx):0;
- const limit=formatUsd(customs?.allowanceUsd??pricing.customsAllowanceUsd??courierAllowanceUsd,locale);
+ const estimatedDuty=customs?customsDutySoum(customs,pricing.fx):0;
  const row=(key:string,label:ReactNode,value:ReactNode,className?:string)=><div key={key} className={className}><dt>{label}</dt><dd>{value}</dd></div>;
  return <details className="pd-breakdown" open>
   <summary><span>{t.breakdown}</span></summary>
@@ -54,15 +48,22 @@ export function SumBreakdown({sums,locale,pricing,weightKg,speed,customs}:{sums:
    {sums.sourceShipping>0&&row('store',t.storeShipping,<Money value={sums.sourceShipping} locale={locale}/>)}
    {sums.insurance>0&&row('guarantee',<>{t.guarantee}{sums.insuranceRate!==undefined&&<small>{k.lines.insuranceRate(formatPercent(sums.insuranceRate,locale))}</small>}</>,<Money value={sums.insurance} locale={locale}/>)}
    {sums.optionalServices>0&&row('optional',k.lines.optional,<Money value={sums.optionalServices} locale={locale}/>)}
-   {sums.customsDuty>0
-    ?row('duty',k.lines.customsDuty,<Money value={sums.customsDuty} locale={locale}/>)
-    :borderDuty>0
-     ?row('duty',<>{t.duty} ≈<small>{t.dutyApart}</small></>,<span className="pd-apart">{formatSum(borderDuty,locale)}</span>,'pd-duty-apart')
-     :row('duty',t.noDuty(limit),<span className="pd-zero">{formatSum(0,locale)}</span>,'pd-no-duty')}
+   {sums.customsDuty>0&&row('duty',k.lines.customsDuty,<Money value={sums.customsDuty} locale={locale}/>)}
    {row('vat',k.vat,<Money value={bill.vat} locale={locale}/>)}
    {row('total',t.total,<Money value={bill.total} locale={locale}/>,'pd-total')}
+   {customs&&sums.customsDuty===0&&row('estimated-duty',<>{t.duty}<small>{t.dutyForSelection}</small></>,
+     <span>{estimatedDuty>0?'≈ ':''}{formatSum(estimatedDuty,locale)}</span>,'pd-duty-apart')}
   </dl>
  </details>;
+}
+
+export function ProjectedCartDuty({estimate,pricing,locale}:{estimate:CustomsEstimate;pricing:Pick<Pricing,'fx'>;locale:Locale}){
+ const duty=customsDutySoum(estimate,pricing.fx);
+ if(duty<=0)return null;
+ return <p className="pd-cart-duty">
+  <span>{productDetailCopy[locale].cartDutyAfterAdd}</span>
+  <strong>≈ {formatSum(duty,locale)}</strong>
+ </p>;
 }
 
 /** Price check and the link to Atlas’s terms. */
