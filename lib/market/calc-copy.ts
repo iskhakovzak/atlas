@@ -28,8 +28,6 @@ export type CalcCopy = {
   };
   customs: {
     title: string; allowanceTitle: (limit: string) => string; allowanceNote: string; overNote: (over: string, estimate: string) => string; overIncluded: (over: string, estimate: string) => string;
-    /** The item page's preview: who pays the duty is chosen later, in the cart. */
-    overPreview: (over: string, estimate: string) => string;
     recipient: string; limitShort: string; atlasShort: string; outsideShort: string; notNeeded: string;
     outside: string; outsideAmount: string; outsideUnknown: string; dutiable: string; estimate: string;
     help: string; helpFee: (percent: string, fee: string) => string;
@@ -76,7 +74,6 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
     },
     customs: {
       title: 'Таможенная пошлина', allowanceTitle: limit => `Без таможенной пошлины — до ${limit} в месяц`, allowanceNote: 'На одного получателя, включая покупки вне Atlas.', overNote: (over, estimate) => `В этой корзине ${over} сверх лимита: таможня начислит пошлину ≈ ${estimate}. Она не входит в сумму заказа.`, overIncluded: (over, estimate) => `В этой корзине ${over} сверх лимита: пошлина ≈ ${estimate} уже в счёте. Если таможня начислит меньше — остаток вернём на баланс.`,
-      overPreview: (over, estimate) => `Сверх лимита ${over}: пошлина ≈ ${estimate}. Кто её оплатит — Atlas или вы, — выберете в корзине.`,
       recipient: 'Получатель', limitShort: 'Лимит в этом месяце', atlasShort: 'Учтено заказов Atlas', outsideShort: 'Покупки вне Atlas', notNeeded: 'не нужна',
       outside: 'Я уже превысил(а) лимит в этом месяце (покупки вне Atlas)', outsideAmount: 'Сколько уже потрачено вне Atlas, $ (если знаете)', outsideUnknown: 'Сумма не указана — считаем, что лимит этого месяца уже использован полностью.',
       dutiable: 'Облагается сверх лимита', estimate: 'Таможенный платёж по расчёту',
@@ -134,7 +131,6 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
     },
     customs: {
       title: 'Bojxona boji', allowanceTitle: limit => `Bojxona bojisiz — oyiga ${limit} gacha`, allowanceNote: 'Bitta qabul qiluvchiga, Atlasdan tashqari xaridlar bilan birga.', overNote: (over, estimate) => `Bu savatda limitdan ${over} ortiq: bojxona taxminan ${estimate} boj hisoblaydi. U buyurtma summasiga kirmaydi.`, overIncluded: (over, estimate) => `Bu savatda limitdan ${over} ortiq: taxminan ${estimate} boj hisobga kiritildi. Bojxona kamroq hisoblasa — qoldiqni balansga qaytaramiz.`,
-      overPreview: (over, estimate) => `Limitdan ${over} ortiq: boj taxminan ${estimate}. Uni Atlas yoki o‘zingiz to‘lashingizni savatda tanlaysiz.`,
       recipient: 'Qabul qiluvchi', limitShort: 'Shu oy limiti', atlasShort: 'Atlas buyurtmalari hisobga olindi', outsideShort: 'Atlasdan tashqari xaridlar', notNeeded: 'kerak emas',
       outside: 'Shu oy limitni oshirib bo‘lganman (Atlasdan tashqari xaridlar)', outsideAmount: 'Atlasdan tashqari qancha sarflangan, $ (bilsangiz)', outsideUnknown: 'Summa ko‘rsatilmagan — shu oy limiti to‘liq ishlatilgan deb hisoblaymiz.',
       dutiable: 'Limitdan oshgan qism', estimate: 'Hisoblangan bojxona to‘lovi',
@@ -192,7 +188,6 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
     },
     customs: {
       title: 'Customs duty', allowanceTitle: limit => `No customs duty up to ${limit} a month`, allowanceNote: 'Per recipient, including purchases outside Atlas.', overNote: (over, estimate) => `This cart is ${over} over the allowance: customs will charge about ${estimate}. It is not part of the order amount.`, overIncluded: (over, estimate) => `This cart is ${over} over the allowance: about ${estimate} of duty is already in the bill. If customs charges less, the rest returns to your balance.`,
-      overPreview: (over, estimate) => `${over} over the allowance: duty ≈ ${estimate}. You choose in the cart whether Atlas pays it or you do.`,
       recipient: 'Recipient', limitShort: 'Allowance this month', atlasShort: 'Atlas orders counted', outsideShort: 'Purchases outside Atlas', notNeeded: 'not needed',
       outside: 'I have already gone over this month’s allowance (purchases outside Atlas)', outsideAmount: 'Already spent outside Atlas, $ (if you know)', outsideUnknown: 'No amount given — we treat this month’s allowance as fully used.',
       dutiable: 'Dutiable above the allowance', estimate: 'Calculated customs payment',

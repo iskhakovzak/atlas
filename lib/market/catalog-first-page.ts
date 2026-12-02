@@ -58,7 +58,7 @@ export function slimCatalogItem(item: CatalogItem): CatalogItem {
 
 /** The requested slice in the same order as a guest's browser, with the range for links in the server HTML. */
 export function catalogPage(products: MerchantFind[], collections: Array<CatalogCollection & { productIds: string[] }>, pricing: Pricing, query: CatalogQuery, locale: Locale) {
-  const context = { dutyLimitUsd: courierAllowanceUsd, collections, words: (item: CatalogItem) => [catalogCopy[locale].categories[item.product.category] ?? '', searchWords(item, locale)].join(' ') };
+  const context = { dutyLimitUsd: pricing.customsAllowanceUsd ?? courierAllowanceUsd, collections, words: (item: CatalogItem) => [catalogCopy[locale].categories[item.product.category] ?? '', searchWords(item, locale)].join(' ') };
   const list=applyCatalogQuery(catalogItems(products,pricing),query,context);
   const {items,...range}=paginate(list,query.page,query.per);
   return {items:items.length?items.map(slimCatalogItem):null,range:{...range,total:list.length}};

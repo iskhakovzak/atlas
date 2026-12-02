@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tariff, price, quote, repriceCart, blank } from '../lib/market/domain.ts';
+import { tariff, price, quote, orderBill, repriceCart, blank } from '../lib/market/domain.ts';
 import { catalogCategories } from '../lib/market/catalog-editor.ts';
 import { catalogAllowance } from '../lib/market/allowance.ts';
 import {
@@ -327,7 +327,7 @@ test('a product from a store already in the cart costs only what it adds to that
   assert.deepEqual(cartParcelStores(cart), ['amazon.com']);
   const gloss = products[3];
   const extra = parcelExtra(cart, gloss, 3, tariff, now);
-  const sum = (list) => repriceCart(list, now, tariff).reduce((total, entry) => total + entry.quote.total, 0);
+  const sum = (list) => orderBill(repriceCart(list, now, tariff).reduce((total, entry) => total + entry.quote.total, 0)).total;
   const candidate = { id: 'catalog-preview', product: { ...gloss, usd: 3 }, variant: gloss.variants[0], quantity: 1, requestedServiceIds: [], quote: quote(3, gloss.weight, now, 1, 10, tariff) };
   assert.equal(extra.store, 'amazon.com');
   assert.equal(extra.extra, sum([...cart, candidate]) - sum(cart));
@@ -335,13 +335,17 @@ test('a product from a store already in the cart costs only what it adds to that
   assert.ok(extra.extra < price(3, gloss.weight, 1, 10, tariff).total);
   assert.equal(parcelExtra(cart, products[0], 60, tariff, now), null, 'another store ships separately');
   assert.equal(parcelExtra([], gloss, 3, tariff, now), null);
+  const later = [{ ...cart[0], selected: false }];
+  assert.deepEqual(cartParcelStores(later), []);
+  assert.equal(parcelExtra(later, gloss, 3, tariff, now), null);
+  assert.deepEqual(parcelExtra([...cart, ...later.map(item => ({ ...item, id: 'later' }))], gloss, 3, tariff, now), extra);
   assert.equal(parcelExtra(cart, gloss, undefined, tariff, now), null);
 });
 
 test('the catalog shows the allowance of the primary recipient', () => {
   const now = Date.parse('2026-10-15T10:00:00Z');
   const state = blank();
-  assert.equal(catalogAllowance(state, tariff.fx, now), null);
+  assert.equal(catalogAllowance(state, tariff, now), null);
   state.deliveryProfiles = [
     { id: 'a', label: 'Uy', recipient: 'Ali Valiyev', phone: '+998901234567', region: 'Toshkent', city: 'Toshkent', address: 'Amir Temur 1', postalCode: '', comment: '', primary: false },
     { id: 'b', label: 'Ish', recipient: 'Zarina Karimova', phone: '+998901234568', region: 'Toshkent', city: 'Toshkent', address: 'Navoiy 2', postalCode: '', comment: '', primary: true },
@@ -349,7 +353,12 @@ test('the catalog shows the allowance of the primary recipient', () => {
   // Bought and paid orders count in their month of import: a delivered one in its delivery month, one on its way now.
   const order = (recipient, usd, createdAt, deliveredAt) => ({ createdAt, cancelled: false, status: deliveredAt ? 5 : 1, history: deliveredAt ? [{ at: deliveredAt, text: 'Доставлен' }] : [], payment: { status: 'paid' }, deliveryProfileId: undefined, delivery: { recipient }, quote: { merchandise: usd * tariff.fx, fx: tariff.fx } });
   state.orders = [order('Zarina Karimova', 120, now - 86_400_000), order('Zarina Karimova', 999, Date.parse('2026-09-10T10:00:00Z'), Date.parse('2026-09-30T10:00:00Z')), order('Ali Valiyev', 50, now)];
-  assert.deepEqual(catalogAllowance(state, tariff.fx, now), { name: 'Zarina Karimova', usedUsd: 120, remainingUsd: 80 });
+  assert.deepEqual(catalogAllowance(state, tariff, now), { name: 'Zarina Karimova', usedUsd: 120, remainingUsd: 80 });
+  const custom = { ...tariff, customsAllowanceUsd: 160 };
+  state.cartCustoms = { outsideUsed: true, outsideUsd: 15, help: false };
+  assert.deepEqual(catalogAllowance(state, custom, now), { name: 'Zarina Karimova', usedUsd: 120, remainingUsd: 25 });
+  state.cartCustoms = { outsideUsed: true, help: false };
+  assert.equal(catalogAllowance(state, custom, now).remainingUsd, 0);
 });
 
 test('store labels use brand names, name other storefronts by country and fall back to the domain', () => {

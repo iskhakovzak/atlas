@@ -9,7 +9,7 @@ import { useMarket } from "@/lib/market/store";
 import { toast } from "@/lib/market/toast";
 import { receiptPaymentAmount, receiptPaymentCopy } from "@/lib/market/receipt-payment-copy";
 import { isPaymentDueOnReceipt, balanceOf, blockingSourceIssue, cartDeliverySpeed, defaultDeliverySpeed, cartSignature, checkoutLines, customsHelpChosen, deliveryAddressLine, isPostalCode, totalOf, orderBill, withCustomsHelpFor, type CartItem, type Product, type DeliveryProfile, type DeliverySpeed, type Order } from "@/lib/market/domain";
-import { cartCustomsEstimate } from "@/lib/market/allowance";
+import { cartCustomsEstimate, cartGoodsUsd } from "@/lib/market/allowance";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { capitalizeFirst, capitalizeWords } from "@/lib/market/text-case";
 import { isServedRegion, onlyServedCity, regionLabel, streets, suggestions, uzPhone, uzPhoneDigits } from "@/lib/market/addresses";
@@ -354,9 +354,7 @@ export function CheckoutView({initiallyPaused}:{initiallyPaused:boolean}) {
   const nothing = signedIn ? !lines.length && !merging && !waitingGuest : !guestItems.length && status === "guest";
   const changes = signedIn ? lines.filter((item) => item.priceChange || item.sourceIssue) : [];
   const later = state.cart.filter((item) => item.selected === false).reduce((sum, item) => sum + item.quantity, 0);
-  const guestGoodsUsd = guestItems.reduce((sum, item) => sum + (item.product.usd ?? 0) * item.quantity, 0);
-  // A guest whose items are above the courier allowance owes a duty for sure: the total is shown as approximate, with a line saying so.
-  const guestDuty = !signedIn && guestGoodsUsd > (pricing.customsAllowanceUsd ?? courierAllowanceUsd);
+  const guestDuty = !signedIn && cartGoodsUsd(guestItems) > (pricing.customsAllowanceUsd ?? courierAllowanceUsd);
 
   const pauseNotice = orderIntakePaused && <section className="co-notice warn co-intake-notice" aria-labelledby="co-intake-message">
     <TriangleAlert size={16} aria-hidden="true" />

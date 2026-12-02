@@ -75,7 +75,8 @@ test('the product page copy exists in every language, Uzbek "dan" after the sum'
   for (const locale of ['ru', 'uz', 'oz', 'en']) {
     const t = productDetailCopy[locale];
     for (const key of ['toTashkent', 'breakdown', 'item', 'service', 'total', 'about', 'deliveryTitle', 'checkout', 'checkPrice']) assert.ok(t[key], `${locale}.${key}`);
-    assert.ok(t.noDuty('$200').includes('$200'));
+    assert.ok(t.dutyForSelection, `${locale}.dutyForSelection`);
+    assert.ok(t.cartDutyAfterAdd, `${locale}.cartDutyAfterAdd`);
     assert.match(t.deliveryWindow(7, 12), /7–12/);
   }
   assert.match(productDetailCopy.ru.deliveryWindow(5, 9), /зарубежного склада.*5–9/);
@@ -101,7 +102,8 @@ test('wiring: the catalog opens the shared product page in place, without asking
   assert.match(engine, /showCartAdded\(\{ title: message,[^\n]*action: pd\.checkout,[^\n]*onAction: \(\) => router\.push\("\/cart"\) \}\);/);
   assert.doesNotMatch(engine, /\n    router\.push\("\/cart"\);/);
   // No tabs: "Из чего сумма" open, "О товаре" and "Доставка" stacked.
-  assert.match(engine, /<SumBreakdown sums=\{previewSums\}/);
+  assert.match(engine, /<SumBreakdown sums=\{previewSums\}[^\n]+customs=\{customsPreview\?\.product\}/);
+  assert.match(engine, /<ProjectedCartDuty estimate=\{customsPreview\.cartAfterAdd\}/);
   assert.match(engine, /<DetailSection title=\{pd\.about\}/);
   assert.match(engine, /<DetailSection title=\{pd\.deliveryTitle\}/);
   assert.match(source('app/product-detail.tsx'), /<details className="pd-breakdown" open>/);

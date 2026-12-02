@@ -1,4 +1,4 @@
-import { quote, repriceCart, merchantParcelKey, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
+import { cartDeliverySpeed, checkoutLines, quote, orderBill, repriceCart, merchantParcelKey, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
 import { catalogDeliverySpeed, dealQuote } from './deals.ts';
 import type { MerchantFind } from './catalog.ts';
 import { variantSummaryOf } from './catalog-summary.ts';
@@ -513,15 +513,19 @@ export function relaxations(items: CatalogItem[], query: CatalogQuery, context: 
  * international shipment per store parcel, at least 1 kg). Null when no parcel is shared.
  */
 export function parcelExtra(cart: CartItem[], product: Product, usd: number | undefined, pricing: Pricing, now = Date.now()) {
-  if (!cart.length || usd === undefined || !(usd > 0) || !product.sourceUrl || product.boxedWeight === undefined) return null;
+  const selected = checkoutLines(cart);
+  if (!selected.length || usd === undefined || !(usd > 0) || !product.sourceUrl || product.boxedWeight === undefined) return null;
   const snapshot = { ...product, usd };
-  const candidate: CartItem = { id: 'catalog-preview', product: snapshot, variant: product.variants[0] ?? '', quantity: 1, requestedServiceIds: [], quote: quote(usd, product.weight, now, 1, product.sourceShippingUsd ?? 0, pricing) };
+  const speed = cartDeliverySpeed(cart);
+  const candidate: CartItem = { id: 'catalog-preview', product: snapshot, variant: product.variants[0] ?? '', quantity: 1, requestedServiceIds: [], deliverySpeed: speed, quote: quote(usd, product.weight, now, 1, product.sourceShippingUsd ?? 0, pricing, speed) };
   const key = merchantParcelKey(candidate);
-  if (!key.startsWith('store:') || !cart.some((item) => merchantParcelKey(item) === key)) return null;
-  const total = (items: CartItem[]) => repriceCart(items, now, pricing).reduce((sum, item) => sum + item.quote.total, 0);
-  return { store: key.split(':')[1], extra: total([...cart, candidate]) - total(cart) };
+  if (!key.startsWith('store:') || !selected.some((item) => merchantParcelKey(item) === key)) return null;
+  // Compare the same base totals as the catalog: VAT included, optional services and duty estimated in the cart.
+  const baseline = selected.map(item => ({ ...item, requestedServiceIds: [] }));
+  const total = (items: CartItem[]) => orderBill(repriceCart(items, now, pricing).reduce((sum, item) => sum + item.quote.total, 0)).total;
+  return { store: key.split(':')[1], extra: total([...baseline, candidate]) - total(baseline) };
 }
 /** Stores that already have a parcel in the cart. */
 export function cartParcelStores(cart: CartItem[]) {
-  return [...new Set(cart.map(merchantParcelKey).filter((key) => key.startsWith('store:')).map((key) => key.split(':')[1]))];
+  return [...new Set(checkoutLines(cart).map(merchantParcelKey).filter((key) => key.startsWith('store:')).map((key) => key.split(':')[1]))];
 }

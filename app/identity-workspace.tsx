@@ -149,6 +149,7 @@ export function DeclarationView({embedded=false}:{embedded?:boolean}={}){
   const d=docsCopy[lang];
   const total=selectedOrders.reduce((sum,order)=>sum+order.quote.merchandise,0);
   const totalUsd=Math.round(selectedOrders.reduce((sum,order)=>sum+order.quote.merchandise/(order.quote.fx??pricing.fx),0));
+  const overLimit = totalUsd > (pricing.customsAllowanceUsd ?? courierAllowanceUsd);
   // Orders are grouped the way the server checks them: one declaration per saved recipient.
   const groups=[...eligible.reduce((map,order)=>{const key=order.deliveryProfileId??"legacy";const list=map.get(key)??[];list.push(order);return map.set(key,list)},new Map<string,typeof eligible>())].map(([key,orders])=>{
     const profile=key==="legacy"?undefined:state.deliveryProfiles.find(item=>item.id===key);
@@ -194,7 +195,7 @@ export function DeclarationView({embedded=false}:{embedded?:boolean}={}){
           {group.orders.map(order=><label className="docs-order" key={order.id}><Checkbox checked={selected.includes(order.id)} onCheckedChange={value=>toggle(order,value===true)}/><span><b>{order.product.declarationDescription??order.product.name}</b><small>{order.id} · {order.product.country??(lang==='ru'?'Страна не указана':isUzbek(lang)?uzText(lang, 'Mamlakat ko‘rsatilmagan'):'Country not specified')} · {order.quantity} {lang==='ru'?'шт.':isUzbek(lang)?uzText(lang, 'dona'):'pcs'}</small></span><strong>{formatSum(order.quote.merchandise,lang)}</strong></label>)}
         </div>)}
         <div className="basket-total"><span>{c.value}</span><strong>{formatSum(total,lang)}</strong></div>
-        {selectedOrders.length>0&&<p className={'lo-note'+(totalUsd>courierAllowanceUsd?' warn':'')}>{d.usd(totalUsd)}{totalUsd>courierAllowanceUsd?` · ${d.overLimit}`:''}</p>}
+        {selectedOrders.length>0&&<p className={'lo-note'+(overLimit?' warn':'')}>{d.usd(totalUsd)}{overLimit?` · ${d.overLimit}`:''}</p>}
         <button type="button" className="btn primary basket-cta" disabled={busy||!displayIdentity||!displayDelivery||!selected.length} onClick={()=>void submit()}>{busy?<LoaderCircle className="spin" aria-hidden="true"/>:<FileCheck2 aria-hidden="true"/>}{c.create}</button>
         <p className="cabinet-note">{c.private}</p>
       </section>

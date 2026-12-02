@@ -1211,10 +1211,10 @@ function OrderGroupCard({ group, locale, pricing, busy, allowanceUsd, passports,
   // The customs estimate is the checkout's (one cart estimate on every line): said once, not per line.
   const customs = group.status !== undefined && group.status < 5 ? liveOrders.find((order) => order.customs && !order.customsSettlement && (order.customs.helpRequested || order.customs.dutiableUsd > 0))?.customs : undefined;
   const ship = group.stage !== "cancelled" ? group.delivery : undefined;
-  const allowanceOver = allowanceUsd !== undefined && allowanceUsd > courierAllowanceUsd ? "order-x-over" : undefined;
-  const allowance = allowanceUsd !== undefined && <span className={allowanceOver}>{c.allowance}: {c.allowanceValue(allowanceUsd, courierAllowanceUsd)}</span>;
-  // Under its own heading «Лимит получателя» the line says only the figures, not the heading again.
-  const allowanceFigures = allowanceUsd !== undefined && <span className={allowanceOver}>{c.allowanceValue(allowanceUsd, courierAllowanceUsd)}</span>;
+  const allowanceLimit = pricing.customsAllowanceUsd ?? courierAllowanceUsd;
+  const allowanceOver = allowanceUsd !== undefined && allowanceUsd > allowanceLimit ? "order-x-over" : undefined;
+  const allowance = allowanceUsd !== undefined && <span className={allowanceOver}>{c.allowance}: {c.allowanceValue(allowanceUsd, allowanceLimit)}</span>;
+  const allowanceFigures = allowanceUsd !== undefined && <span className={allowanceOver}>{c.allowanceValue(allowanceUsd, allowanceLimit)}</span>;
   return <section className="order-group" data-stage={group.stage} aria-label={title}>
     <header className="order-group-head">
       <div className="order-group-main">

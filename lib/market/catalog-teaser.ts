@@ -7,7 +7,7 @@ import type {Pricing} from './domain.ts';
 export type HomeCatalogPreview={products:MerchantFind[];total:number;pricing:Pricing};
 
 export function rankedHomeCatalog(products:MerchantFind[],pricing:Pricing){
-  return applyCatalogQuery(catalogItems(products,pricing),emptyCatalogQuery,{dutyLimitUsd:courierAllowanceUsd});
+  return applyCatalogQuery(catalogItems(products,pricing),emptyCatalogQuery,{dutyLimitUsd:pricing.customsAllowanceUsd??courierAllowanceUsd});
 }
 
 export function homeCatalogPreview(products:MerchantFind[],pricing:Pricing):HomeCatalogPreview{

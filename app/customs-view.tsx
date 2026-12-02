@@ -50,7 +50,7 @@ export function CustomsView() {
   const allowance = formatUsd(pricing.customsAllowanceUsd ?? courierAllowanceUsd, state.communication.language);
   // A signed-in customer: this month's counted Atlas orders prefill the calculator (only usedUsd — catalogAllowance's
   // remainingUsd counts from the law, not the tariff). Guests start from an unused allowance.
-  const usedUsd = status === 'authenticated' ? catalogAllowance(state, pricing.fx)?.usedUsd : undefined;
+  const usedUsd = status === 'authenticated' ? catalogAllowance(state, pricing)?.usedUsd : undefined;
   if(state.communication.language!=='ru')return <LocalizedCustoms locale={state.communication.language} pricing={pricing} allowance={allowance} usedUsd={usedUsd}/>;
   return <>
     <PageHeading overline="ДО ОФОРМЛЕНИЯ ЗАКАЗА" title="Таможня: что нужно учитывать." description="Памятка для личных некоммерческих покупок в Узбекистан. Проверена 11 сентября 2026 года." />

@@ -13,7 +13,7 @@ test('no allowance banner over the catalog and store pages; its copy and styles 
     assert.equal(catalogCopy[locale][key], undefined, `${locale} ${key}`);
   for (const css of ['app/styles/catalog-pages.css', 'app/catalog.css']) assert.doesNotMatch(source(css), /\.catalog-banner/, css);
   // The «Без пошлины» filter and the duty lines of the bills are not the banner: they stay.
-  assert.match(view, /const dutyHint = allowance && allowance\.usedUsd > 0 \? cc\.dutyMember/);
+  assert.match(view, /const dutyHint = allowance && allowance\.remainingUsd < limitUsd \? cc\.dutyMember/);
 });
 
 test('the profile keeps the allowance card per recipient', () => {

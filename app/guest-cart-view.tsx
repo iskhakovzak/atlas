@@ -5,6 +5,8 @@ import { ArrowRight, ArrowUpRight, ClipboardPaste, Info, Minus, Plus, ShoppingBa
 import { useMarket } from "@/lib/market/store";
 import { estimateGuestCart, maxGuestQuantity, type GuestLine } from "@/lib/market/guest-cart";
 import { defaultDeliverySpeed, orderBill, storeParcelKey, type CartItem } from "@/lib/market/domain";
+import { cartGoodsUsd } from "@/lib/market/allowance";
+import { courierAllowanceUsd } from "@/lib/market/customs";
 import { cartCopy, countryLabel, itemCount, parcelCount } from "@/lib/market/customer-copy";
 import { checkoutCopy } from "@/lib/market/checkout-copy";
 import { countryName } from "@/lib/market/world";
@@ -60,6 +62,7 @@ export function GuestCartView() {
   const units = items.reduce((sum, item) => sum + item.quantity, 0);
   const sums = sumQuotes(items.map((item) => item.quote));
   const payable = orderBill(sums.total).total;
+  const dutyAfterSignIn = cartGoodsUsd(items) > (pricing.customsAllowanceUsd ?? courierAllowanceUsd);
   const weight = Math.round(items.reduce((sum, item) => sum + item.quote.weight, 0) * 100) / 100;
   const parcels = items.reduce<{ key: string; title: string; country: string; items: CartItem[] }[]>((groups, item) => {
     const key = storeParcelKey(item);
@@ -116,6 +119,7 @@ export function GuestCartView() {
         <div className="folio-sheet">
           <h2 id="guest-summary-title">{c.summary.title}</h2>
           <CalcLines sums={sums} locale={locale} pricing={pricing} weightKg={weight} storeShippingState="none" speed={guest.cart.speed ?? defaultDeliverySpeed} />
+          {dutyAfterSignIn && <p className="guest-estimate"><Info size={16} aria-hidden="true" />{t.checkout.sum.dutyLater}</p>}
           <div className="basket-total bill-total"><span>{c.summary.payable}</span><strong>≈ <Money value={payable} locale={locale} /></strong></div>
           <p className="guest-estimate"><Info size={16} aria-hidden="true" />{launchCopy[locale].price}</p>
           <Link className="btn primary basket-cta" href="/cart/checkout">{t.guest.checkout}<ArrowRight size={18} aria-hidden="true" /></Link>
