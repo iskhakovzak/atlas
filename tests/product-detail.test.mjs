@@ -167,3 +167,13 @@ test('the volume axis is called Volume in English on the order-by-link and produ
   assert.match(order, /key === "объём" \|\| key === "объем" \? tx\("Объём", "Hajm", "Volume"\)/);
   assert.deepEqual(axisLabel('Объём'), ['Объём', 'Hajm', 'Volume']);
 });
+
+// Audit 8.12.2026: a store price in another currency was written the English way for uz/oz ("RON 129.90") next to
+// "$129,90"; Uzbek in both scripts now uses the Russian number style everywhere, as usdText and formatPriceUsd do.
+test('store prices in other currencies use one number style for ru, uz and oz', () => {
+  for (const [file, variable] of [['app/shopping.tsx', 'locale'], ['app/checkout-view.tsx', 'locale'], ['app/global-link-order.tsx', 'lang']]) {
+    const text = source(file);
+    assert.match(text, new RegExp(`new Intl\\.NumberFormat\\(${variable} === "en" \\? "en-US" : "ru-RU", \\{ style: "currency"`), file);
+    assert.doesNotMatch(text, new RegExp(`new Intl\\.NumberFormat\\(${variable} === "ru" \\? "ru-RU" : "en-US", \\{ style: "currency"`), file);
+  }
+});

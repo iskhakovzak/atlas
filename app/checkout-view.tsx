@@ -73,7 +73,8 @@ function focusCheckoutField(id: string) {
 
 const storeMoney = (amount: number, currency: string, locale: Locale) => {
   if (currency === "USD") return usdText(amount, locale);
-  try { return new Intl.NumberFormat(locale === "ru" ? "ru-RU" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount} ${currency}`; }
+  // Uzbek in both scripts writes numbers as Russian does ("129,90 RON"), like the dollars beside them (usdText).
+  try { return new Intl.NumberFormat(locale === "en" ? "en-US" : "ru-RU", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount} ${currency}`; }
 };
 /** A line's quote is past its 15 minutes (read when «Оплатить» is pressed, not during render). */
 const quoteExpired = (lines: CartItem[]) => lines.length > 0 && Date.now() >= Math.min(...lines.map((item) => item.quote.expiresAt));
