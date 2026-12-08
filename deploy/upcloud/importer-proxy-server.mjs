@@ -167,6 +167,13 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   // The installed-Chrome engine only where ATLAS_BROWSER_EXECUTABLE names one (the Tashkent desktop gateway).
   const browser=loadBrowserEngine({allowedHosts,log});
   const server=createImporterProxyServer({secret,allowedHosts,impersonator,browser,engineHints,log});
+  // A port already taken (8 December 2026: an orphaned earlier gateway process held 8789 and every restart by the
+  // supervisor died with a stack trace, 368 times): one line and exit code 98, which deploy/upcloud/gateway-autoupdate.mjs
+  // resolves by stopping the orphan. Any other listen error: one line and exit code 1.
+  server.on('error',error=>{
+    const inUse=error?.code==='EADDRINUSE';
+    process.stdout.write(inUse?`atlas importer proxy port ${port} in use\n`:`atlas importer proxy listen error ${error?.code??'unknown'}\n`,()=>process.exit(inUse?98:1));
+  });
   server.listen(port,'127.0.0.1',()=>{
     process.stdout.write(`atlas importer proxy ready (engines: fetch${impersonator?', impersonate':''}${browser?', browser':''})\n`);
     browser?.warm().catch(()=>log({browser:'start-failed'}));
