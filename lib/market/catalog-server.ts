@@ -4,6 +4,8 @@ import type {Product} from './domain';
 import type {Extracted} from '../importer/extract';
 import {prepareCatalogStorage,decodeCatalogStorage,catalogStorageChunkKeys,CatalogCapacityError} from './catalog-storage';
 import {catalogSourceUrls,customerLinkEntries,openAvailabilityReports,resolveStoredReports,saveCustomerLink,storeAvailabilityReports,storeCustomerLinks} from './catalog-signals-server';
+import {catalogCheckNeedsWrite,withCatalogChecks,type CatalogCheck} from './catalog-checks';
+import {readCatalogChecks,saveCatalogChecks} from './catalog-checks-server';
 
 // A catalog generation is immutable. Share the parsed snapshot for public reads and clone it for writers.
 type StoredCatalog={db:ReturnType<typeof database>;head:string;document:CatalogDocument;synchronized:boolean};
@@ -62,14 +64,26 @@ async function writeCatalog(next:CatalogDocument,previous:string|null,user:{user
   return {changed:true,value:prepared.value};
 }
 
+async function checkRecords(){
+  try{return await readCatalogChecks()}
+  catch(error){console.error('Catalog check records read failed',error);return new Map<string,CatalogCheck>()}
+}
+
+/** The stored snapshot, and a writer's copy with the newer check records and the open customer answers laid over it. */
+export async function readCatalogForChecks(options?:{backfill?:boolean}){
+  const [{raw,document},open,checks]=await Promise.all([readCatalogSnapshot(options),openAvailabilityReports(),checkRecords()]);
+  return {raw,stored:document,document:withAvailabilityReports(withCatalogChecks(structuredClone(document),checks),open)};
+}
+
 /**
- * The catalog for a writer: an independent copy with the open customer stock answers attached (they are stored apart
- * since 8 December 2026 and travel in `availabilityReports` for the editor functions; persistCatalog stores them back).
+ * The catalog for a writer: an independent copy with the newer store check records (stored apart since 8 December
+ * 2026, lib/market/catalog-checks.ts) and the open customer stock answers (they travel in `availabilityReports` for the
+ * editor functions; persistCatalog stores them back). A write of this copy carries the check records into the catalog.
  * `backfill` only from read-only paths: a background facet write would make a concurrent editor's CAS fail.
  */
 export async function readCatalog(options?:{backfill?:boolean}):Promise<{raw:string|null;document:CatalogDocument}>{
-  const [{raw,document},open]=await Promise.all([readCatalogSnapshot(options),openAvailabilityReports()]);
-  return {raw,document:withAvailabilityReports(structuredClone(document),open)};
+  const {raw,document}=await readCatalogForChecks(options);
+  return {raw,document};
 }
 
 /** The writer's copy as the operator sees it: open "unavailable" answers flag their cards for review. */
@@ -86,10 +100,10 @@ export async function operatorCatalogView(document:CatalogDocument):Promise<Cata
   return links.length?{...view,entries:[...view.entries,...links]}:view;
 }
 
-/** GET for the operator: the shared snapshot is not cloned; only flagged cards are copied. */
+/** GET for the operator: the shared snapshot is not cloned; only cards with newer check records or flags are copied. */
 export async function readOperatorCatalogView(){
-  const [{document},open]=await Promise.all([readCatalogSnapshot(),openAvailabilityReports()]);
-  return operatorCatalogView(withAvailabilityReports(document,open));
+  const [{document},open,checks]=await Promise.all([readCatalogSnapshot(),openAvailabilityReports(),checkRecords()]);
+  return operatorCatalogView(withAvailabilityReports(withCatalogChecks(document,checks),open));
 }
 
 /** Internal snapshot for public projections. Callers that edit a catalog need readCatalog instead. */
@@ -197,6 +211,26 @@ export async function persistCatalog(next:CatalogDocument,previous:string|null,u
 export async function addCustomerLinkDraft(product:Product,source:Extracted,now=Date.now()){
   const {document}=await readCatalogSnapshot();
   return saveCustomerLink(product,source,catalogSourceUrls(document),now);
+}
+
+/**
+ * Save a run of store checks read with readCatalogForChecks. When no checked card changed and no public date is due,
+ * only their check records are written; otherwise the catalog is (CAS, 409 on a lost race), carrying every newer
+ * record. A failed record write falls back to the catalog write.
+ */
+export async function saveCatalogCheckRun(latest:{raw:string|null;stored:Readonly<CatalogDocument>},document:CatalogDocument,checkedIds:string[],user:{userId:string;email:string},action:string,details?:Record<string,unknown>,now=Date.now()){
+  if(!catalogCheckNeedsWrite(latest.stored,document,checkedIds,now)){
+    try{
+      await saveCatalogChecks(document,checkedIds);
+      const reports=document.availabilityReports??[];
+      if(reports.some(report=>report.resolvedAt!==undefined)){
+        try{await resolveStoredReports(reports)}catch(error){console.error('Catalog stock answers resolution failed',error)}
+      }
+      return 'checks' as const;
+    }catch(error){console.error('Catalog check records write failed',error)}
+  }
+  await persistCatalog(document,latest.raw,user,action,details);
+  return 'catalog' as const;
 }
 
 const signalsActor={userId:'system:catalog-signals',email:'system@atlas.invalid'};

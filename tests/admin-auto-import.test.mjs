@@ -25,6 +25,10 @@ test('admin auto import publishes exact available prices and preserves options t
  let code=await readFile(new URL('../lib/market/catalog-server.ts',import.meta.url),'utf8');
  code=code.replace("'./server'",JSON.stringify(stub)).replace("'./catalog-editor'",editorUrl).replace("'./catalog-storage'",JSON.stringify(new URL('../lib/market/catalog-storage.ts',import.meta.url).href))
   .replace("'./catalog-signals-server'",JSON.stringify('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(signals))));
+ // Store check records too (migration 0029): absent here, so every check rewrites the catalog as before.
+ const checksUrl=JSON.stringify(new URL('../lib/market/catalog-checks.ts',import.meta.url).href);
+ const checks=(await readFile(new URL('../lib/market/catalog-checks-server.ts',import.meta.url),'utf8')).replace("'./server.ts'",JSON.stringify(stub)).replace("'./catalog-checks.ts'",checksUrl);
+ code=code.replace("'./catalog-checks'",checksUrl).replace("'./catalog-checks-server'",JSON.stringify('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(checks))));
  const server=await import('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(code)));
  await server.persistCatalog(doc,null,{userId:'operator',email:'operator@example.test'},'catalog.import-batch');
  const read=await server.readCatalog();const persisted=read.document.entries.find(e=>e.id===outcome.id);assert.ok(persisted);
