@@ -102,17 +102,33 @@ export async function POST(request: Request) {
       if (event) monitorImport(request, user, {host: new URL(url).hostname, url, ...event, quiet: warm, ...options});
     };
 
-    // Answers that ask no store, so they are given before the rate limit: a wall or an incomplete page from the last
-    // 90 s — with fresh (the link opened to order, or "Retry automatic import") only from the last 15 s, so a one-off
-    // wall does not answer the customer's retry, yet the store gets at most one live attempt per 15 s for the link —
-    // and the stored import. Automatic opens can reuse a just-completed warm check. An explicit retry needs a new
-    // answer. Amazon US prices depend on the delivery location and are never cached.
+    // The import rate limit, charged at most once per request: before a store is asked, and before a recent wall is
+    // answered again (each repeat tells the owner, so it must not be free: audit, 8 December 2026).
+    let charged = false;
+    const charge = async () => {
+      if (charged) return;
+      charged = true;
+      for (const bucket of await importRateBuckets(user?.userId, request.headers.get('cf-connecting-ip'), now)) {
+        const row = await db.prepare('INSERT INTO market_rate_limits (key,count,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count')
+          .bind(bucket.key, now + 120000).first<{ count: number }>();
+        if (!row || row.count > bucket.limit) throw new HttpError(429, 'err_20');
+      }
+      if (Math.random() < 0.02) await db.prepare('DELETE FROM market_rate_limits WHERE expires_at < ?').bind(now).run();
+    };
+
+    // Answers that ask no store: a wall or an incomplete page from the last 90 s — with fresh (the link opened to
+    // order, or "Retry automatic import") only from the last 15 s, so a one-off wall does not answer the customer's
+    // retry, yet the store gets at most one live attempt per 15 s for the link — and the stored import. A stored
+    // import is answered before the rate limit; a wall only after it is charged. Automatic opens can reuse a
+    // just-completed warm check. An explicit retry needs a new answer. Amazon US prices depend on the delivery
+    // location and are never cached.
     const known = async (cacheOnly = false) => {
       const page = new URL(sourceUrl);
       const host = page.hostname;
       if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host) || isKnownNonProductImportUrl(page)) return undefined;
       const wall = cacheOnly ? undefined : flights.recentFailure(sourceUrl, fresh ? freshRetryGapMs : undefined);
       if (wall) {
+        await charge();
         if (!warm) reportFailure(wall, sourceUrl, {replay: true});
         return failed(wall);
       }
@@ -157,12 +173,7 @@ export async function POST(request: Request) {
       if (answer) { timings.lookup = performance.now() - started; return timed(answer); }
     }
 
-    for (const bucket of await importRateBuckets(user?.userId, request.headers.get('cf-connecting-ip'), now)) {
-      const row = await db.prepare('INSERT INTO market_rate_limits (key,count,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count')
-        .bind(bucket.key, now + 120000).first<{ count: number }>();
-      if (!row || row.count > bucket.limit) throw new HttpError(429, 'err_20');
-    }
-    if (Math.random() < 0.02) await db.prepare('DELETE FROM market_rate_limits WHERE expires_at < ?').bind(now).run();
+    await charge();
 
     if (short) {
       // a.co, amzn.to, amzn.eu, amzn.asia, ebay.us: at most 3 redirects in about 3 s, and the result must be a

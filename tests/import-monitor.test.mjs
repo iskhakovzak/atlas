@@ -14,6 +14,7 @@ import {monitorPath, runMonitor} from '../workers/import-monitor/src/index.ts';
 function harness(now = Date.UTC(2026, 9, 30, 9, 0)) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('CREATE TABLE market_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT NOT NULL);');
+  sqlite.exec('CREATE TABLE market_rate_limits(key TEXT PRIMARY KEY NOT NULL,count INTEGER NOT NULL,expires_at INTEGER NOT NULL);');
   sqlite.exec(readFileSync(new URL('../drizzle/0016_import_outcomes.sql', import.meta.url), 'utf8').replaceAll('--> statement-breakpoint', ''));
   const statement = (sql, args = []) => ({
     bind: (...values) => statement(sql, values),
@@ -59,23 +60,25 @@ test('the customer block gives every way to call back; a guest is named as one; 
   assert.match(message, /Покупателю открылась ручная форма/);
 });
 
-test('every failed attempt is told with the customer; 2 in a row mark the store down once; a success brings it back', async () => {
+test('a failure is told with the customer once per store and reason in 30 minutes; 2 in a row mark the store down once; a success brings it back', async () => {
   const h = harness();
   const fail = {host: 'www.zara.com', url: 'https://www.zara.com/p1', kind: 'failed', reason: 'blocked', detail: 'Магазин заблокировал загрузку.', customer};
   await recordImport(h.deps(), fail);
   assert.equal(h.sent.length, 1, 'one failure: the customer message, no alarm yet');
   h.state.now += 60_000;
   await recordImport(h.deps(), fail);
-  assert.equal(h.sent.length, 3);
-  assert.match(h.sent[2], /^🔴 <b>zara\.com<\/b> не импортируется: 2 неудачи подряд/);
+  assert.equal(h.sent.length, 2, 'the same customer again within 30 minutes: counted, not told again');
+  assert.match(h.sent[1], /^🔴 <b>zara\.com<\/b> не импортируется: 2 неудачи подряд/);
   h.state.now += 60_000;
-  await recordImport(h.deps(), fail);
-  assert.equal(h.sent.length, 4, 'still down: the customer is told, the alarm is not repeated');
+  await recordImport(h.deps(), {...fail, customer: {...customer, userId: 'email:other@example.com', name: 'Другой'}});
+  assert.equal(h.sent.length, 3, 'another customer is told: the owner can call each one back');
+  assert.match(h.sent[2], /Покупатель: Другой/);
+  assert.equal(h.sent.filter(m => m.startsWith('🔴')).length, 1, 'still down: the alarm is not repeated');
   h.state.now += 40 * 60_000;
   await recordImport(h.deps(), {host: 'www.zara.com', url: 'https://www.zara.com/p2', kind: 'ok'});
-  assert.match(h.sent[4], /^🟢 <b>zara\.com<\/b> снова импортируется\. Не работал 41 мин\.$/);
+  assert.match(h.sent[3], /^🟢 <b>zara\.com<\/b> снова импортируется\. Не работал 41 мин\.$/);
   await recordImport(h.deps(), {host: 'www.zara.com', url: 'https://www.zara.com/p2', kind: 'ok'});
-  assert.equal(h.sent.length, 5, 'a success while up says nothing');
+  assert.equal(h.sent.length, 4, 'a success while up says nothing');
   assert.deepEqual(h.rows().map(row => row.kind), ['failed', 'failed', 'failed', 'ok', 'ok']);
   assert.equal(h.rows()[0].user_id, customer.userId, 'the account id is kept, never the contact');
 });
@@ -101,10 +104,13 @@ test('a store Atlas does not read is told with who asked; the first of the day i
   const ask = {host: 'www.shein.com', url: 'https://www.shein.com/x', kind: 'unsupported', customer};
   await recordImport(h.deps(), ask);
   await recordImport(h.deps(), ask);
+  assert.equal(h.sent.length, 1, 'the same customer and store: once a day');
+  await recordImport(h.deps(), {...ask, customer: {...customer, userId: 'tg:5', name: 'Второй'}});
   assert.match(h.sent[0], /^🆕 Хотели магазин, которого у нас нет: <b>shein\.com<\/b> \(сегодня впервые\)/);
   assert.match(h.sent[0], /Можно предложить выкуп вручную/);
   assert.match(h.sent[1], /^🛍 Хотели магазин/);
   assert.doesNotMatch(h.sent[1], /впервые/);
+  assert.equal(h.rows().length, 3, 'every ask is counted for the summary');
 });
 
 test('quiet attempts count without a customer message; a replayed failure is told but not counted', async () => {
@@ -116,6 +122,35 @@ test('quiet attempts count without a customer message; a replayed failure is tol
   assert.equal(h.sent.length, 1, 'the customer who got the same failure again is told about');
   assert.equal(h.rows().length, 1, 'no new attempt, no new row');
   assert.equal(h.sent.filter(m => m.startsWith('🔴')).length, 0, 'one real failure is not two');
+});
+
+test('flood: guests are told once per store and reason in 30 minutes, then with the count; replays and made-up stores are thinned; an hourly cap', async () => {
+  const h = harness();
+  const guest = {host: 'www.nike.com', url: 'https://www.nike.com/t/x', kind: 'failed', reason: 'blocked', detail: 'x'};
+  for (let i = 0; i < 6; i++) { await recordImport(h.deps(), guest); h.state.now += 1000; }
+  assert.equal(h.sent.filter(m => m.startsWith('⚠️')).length, 1, 'six guests, one message');
+  assert.match(h.sent[0], /Покупатель: не вошёл в аккаунт/);
+  h.state.now += 30 * 60_000;
+  await recordImport(h.deps(), guest);
+  assert.match(h.sent.at(-1), /^⚠️ Импорт не удался[\s\S]*\nЕщё 5 таких же попыток гостей за прошлые 30 минут — без отдельных сообщений\.$/);
+  assert.equal(h.rows().filter(row => row.kind === 'failed').length, 7, 'every attempt is still counted');
+  // The same wall answered again and again (the route's replay) tells the owner once.
+  const before = h.sent.length;
+  for (let i = 0; i < 20; i++) await recordImport(h.deps(), {...guest, host: 'www.gap.com', url: 'https://www.gap.com/p', replay: true, customer});
+  assert.equal(h.sent.length - before, 1);
+  // Links to made-up stores: the first of the day for each store, and never more than the hourly cap.
+  const flood = harness();
+  for (let i = 0; i < 50; i++) await recordImport(flood.deps(), {host: `shop${i}.example`, url: `https://shop${i}.example/p`, kind: 'unsupported'});
+  assert.equal(flood.sent.length, 31);
+  assert.match(flood.sent.at(-1), /^🔇 Сообщений об импорте за час больше 30/);
+  assert.equal(flood.rows().length, 50, 'the summary still sees all of them');
+  for (let i = 0; i < 3; i++) await recordImport(flood.deps(), {host: 'shop0.example', url: 'https://shop0.example/p', kind: 'unsupported'});
+  assert.equal(flood.sent.length, 31, 'a store asked again the same day says nothing more');
+  flood.state.now += 60 * 60_000;
+  await recordImport(flood.deps(), {host: 'shop99.example', url: 'https://shop99.example/p', kind: 'unsupported'});
+  assert.equal(flood.sent.length, 32, 'the next hour speaks again');
+  // A customer's account id never lands in the limit keys.
+  assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM market_rate_limits WHERE key LIKE '%phone:%' OR key LIKE '%998901234567%'").get().n, 0);
 });
 
 test('the gateway: 🔴 at once when it does not answer, once; 🟢 when it answers (415 is up)', async () => {

@@ -104,8 +104,26 @@ test('customers: rows, search by name / phone / email / order, CSV without passp
  assert.equal(searchCustomers([a,b],'  ').length,2);
  const csv=customersCsv([row,customerRow(b)]);
  assert.ok(csv.startsWith('﻿id;Имя;Email'));
- assert.ok(csv.includes('anna@x.uz;+998901234567;ru;review;2;1;1000000;50000'));
+ // The phone keeps its "+" as text (as in the orders export); numbers stay numbers.
+ assert.ok(csv.includes("anna@x.uz;'+998901234567;ru;review;2;1;1000000;50000"));
  assert.ok(!csv.includes('AA1234567')&&!csv.includes('Secret Passport'),'no passport data in the export');
+});
+
+test('CSV exports never hand a spreadsheet a formula: customer names, contacts and audit text are escaped',()=>{
+ const evil=account('email:x@x.uz',{communication:{emailEnabled:false,smsEnabled:false,email:'@SUM(1+1)*cmd|x',phone:'-2+3',language:'ru'}});
+ const row={...customerRow(evil),name:'=HYPERLINK("https://evil.example","Нажмите")',balance:-5000};
+ const csv=customersCsv([row]);
+ assert.ok(csv.includes(`;"'=HYPERLINK(""https://evil.example"",""Нажмите"")";'@SUM(1+1)*cmd|x;'-2+3;`),csv);
+ assert.ok(csv.includes(';-5000;'),'a negative balance is still a number');
+ for(const [name,value] of [['tab','\t=1+1'],['space','  +1'],['zero-width','​=1'],['fullwidth','＝1']]){
+  const cell=customersCsv([{...row,name:value}]).split('\r\n')[1].split(';')[1];
+  assert.ok(cell.startsWith("'")||cell.startsWith(`"'`),name);
+ }
+ const audit=auditCsv([{id:'1',actorEmail:'=cmd|/c calc',action:'+order.advance',entityType:'@customer',entityId:'-1',details:'=1+1',createdAt:0}]);
+ const cells=audit.split('\r\n')[1].split(';');
+ assert.deepEqual(cells.slice(1),["'=cmd|/c calc","'+order.advance","'@customer","'-1","'=1+1"]);
+ // Already escaped cells (the orders export) are not escaped twice.
+ assert.ok(customersCsv([{...row,name:"'=1"}]).includes(";'=1;"));
 });
 
 test('audit: filters by actor, entity, day range and text; pages; CSV; details; policy history',()=>{

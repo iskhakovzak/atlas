@@ -18,7 +18,8 @@ const likePrefix=(value:string)=>likeEscape(value)+':%';
 
 /**
  * Deletes a customer account. Personal data goes (profile document, recipients, passport scans and their
- * rows, sessions, attached sign-in methods, the customer row); the order and accounting records the law
+ * rows, sessions, attached sign-in methods, the customer row, staff notes about the customer, the account on
+ * its import attempts); the order and accounting records the law
  * requires to be kept stay under a pseudonym keyed by ATLAS_AUTH_SECRET (lib/market/account-delete.ts):
  * without the server secret it cannot be matched to an e-mail or phone number by enumeration. Without the
  * secret the deletion is refused (generic 503) rather than written under an enumerable alias. Callers check
@@ -77,6 +78,12 @@ export async function deleteAccount(user:{userId:string;email:string;contact?:st
   ['Telegram conversations',`DELETE FROM market_telegram_dialogs WHERE subject IN (${inList}) AND NOT EXISTS (SELECT 1 FROM market_order_requests r WHERE r.telegram_subject=market_telegram_dialogs.subject)`,ids],
   // Browser push addresses of this account's devices (lib/market/push-server.ts): nothing is sent there any more.
   ['push subscriptions','DELETE FROM market_push_subscriptions WHERE user_id=?',[id]],
+  // Staff notes about the customer (admin card) are free text about a person and cannot be pseudonymised: they go.
+  // Notes this account wrote as staff stay, under the pseudonym (audit, 8 December 2026).
+  ['customer notes',`DELETE FROM market_customer_notes WHERE customer_id IN (${inList})`,ids],
+  ['customer note authors','UPDATE market_customer_notes SET author_id=?,author_email=? WHERE author_id=?',[alias,alias,id]],
+  // Import attempts keep counting for the store statistics, without the account.
+  ['import outcomes',`UPDATE market_import_outcomes SET user_id=NULL WHERE user_id IN (${inList})`,ids],
   // Promo uses keep counting under the pseudonym (the account ID names the e-mail or phone).
   ['promo redemptions','UPDATE market_promo_redemptions SET user_id=? WHERE user_id=?',[alias,id]],
   ['order finance','UPDATE market_order_finance SET customer_id=?,updated_at=? WHERE customer_id=?',[alias,now,id]],

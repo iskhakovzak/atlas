@@ -200,7 +200,15 @@ export function searchCustomers<T extends DashboardAccount>(accounts: T[], query
     return account.state.orders.some((order) => order.id.toLocaleLowerCase("ru").includes(q));
   });
 }
-const csvCell = (value: unknown) => { const text = value == null ? "" : String(value); return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, "\"\"")}"` : text; };
+// Escape formula prefixes even after whitespace or invisible controls. Keep long or zero-padded identifiers as text.
+export function spreadsheetText(value: string | null, identifier = false) {
+  if (!value) return '';
+  const formula = /^[\t\r\n]|^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]/u.test(value);
+  return formula || (identifier && /^\d+$/.test(value)) ? "'" + value : value;
+}
+/** Every text cell is formula-escaped (a customer name such as "=HYPERLINK(…)" stays text). Escaping twice changes
+ * nothing, so cells escaped earlier (orders-export.ts) stay as they are; numbers stay numbers. */
+const csvCell = (value: unknown) => { const text = value == null ? "" : typeof value === "string" ? spreadsheetText(value) : String(value); return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, "\"\"")}"` : text; };
 export const csvOf = (rows: unknown[][]) => "﻿" + rows.map((row) => row.map(csvCell).join(";")).join("\r\n") + "\r\n";
 /** Contacts and totals only: never identity documents, addresses or passport data. */
 export function customersCsv(rows: CustomerRow[]) {
