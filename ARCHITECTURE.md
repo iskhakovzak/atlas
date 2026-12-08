@@ -20,6 +20,11 @@
 
 Почасовой вызов `/api/internal/catalog-refresh` раньше шёл с таймера выведенного сервера UpCloud, а Worker `workers/catalog-refresh` указывал на прежний адрес Sites; монитор импорта `workers/import-monitor` развёрнут не был. Оба Worker удалены. На VPS добавлены `deploy/vps/atlas-catalog-refresh.{service,timer}` (раз в час) и `deploy/vps/atlas-import-monitor.{service,timer}` (каждые 10 минут). Как и `atlas-catalog-stock`, они запускают скрипт внутри `atlas-web`; `scripts/vps-internal-job.mjs` берёт секрет из смонтированной конфигурации и подписывает запрос на `127.0.0.1:3000` (время, метод и путь). Обновление повторяет ответ 409 (аренду держит проверка наличия) каждые 15 секунд до трёх минут. Монитор подписывает отдельным `ATLAS_IMPORT_MONITOR_SECRET` и передаёт публичное имя и HTTPS в `X-Forwarded-*`: сервер доверяет им только для `VINEXT_TRUSTED_HOSTS`, и маршрут работает как на рабочем сайте (Telegram владельцу). Установка и секрет — `deploy/vps/README.md`. Юниты `deploy/upcloud/atlas-catalog-refresh.*` больше не используются; эта ветка каталог `deploy/upcloud/` не меняет (его ведёт работа над автообновлением шлюза).
 
+### Сторож сервера
+
+`deploy/vps/watchdog.py` перезапускает `atlas-web` только под замком выкладки `/opt/atlas/.compose-update.lock` (неблокирующий `flock`); во время выкладки перезапуск откладывается, счётчик неудачных проверок сохраняется. Проверка здоровья — `GET /api/auth/methods` на `127.0.0.1:18792` с `Host: atlasmarket.uz`, как в `deploy-main.sh`. Общий для сервера `docker builder prune` убран: кэш сборок нельзя ограничить проектом Atlas. Уведомление владельцу о недоступности по-прежнему уходит после двух неудачных проверок подряд.
+
+
 
 
 ## Пошлина в карточке товара и корзине · 2 декабря 2026

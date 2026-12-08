@@ -10,6 +10,8 @@
 - [ ] Удалить из аккаунта Cloudflare Worker `atlas-catalog-refresh`, если он был развёрнут: он вызывает прежний адрес Sites.
 - [ ] В ветке автообновления шлюза удалить `deploy/upcloud/atlas-catalog-refresh.{service,timer}` и остальные файлы выведенного сервера UpCloud (`Caddyfile`, `sshd-hardening.conf`, разделы `importer-proxy.md` о сервере; `*.mjs` шлюза оставить). Проверить, нужен ли ещё `atlas-import-proxy.service`.
 - [ ] Обновить комментарии о `workers/import-monitor` в `lib/market/import-monitor.ts` и `app/api/internal/import-monitor/route.ts` (не тронуты здесь, чтобы не мешать ветке безопасности).
+- [x] Сторож: перезапуск `atlas-web` под замком выкладки, лёгкая проверка `/api/auth/methods`, без общего `docker builder prune`.
+- [ ] Владелец: переустановить `/opt/atlas/watchdog.py` из выложенной ревизии (шаги в отчёте 8.12.2026 и `deploy/vps/README.md`).
 
 ## Уведомления и отмена до выкупа · 1 декабря 2026
 
