@@ -23,10 +23,12 @@ test('merchant records retain unique identity, safe sources and unconfirmed ship
     assert.throws(() => applyAction(blank(), {type:'cart-add',product:p,variant:p.variants[0]}, false), /доставку магазина/);
   }
 });
+// With the guarantee a new parcel starts with (8.12.2026): 3.9 % of the goods and delivery, at least 25 000 soum.
 function retailCosts(usd, weight, pricing, speed) {
   const net = price(usd, weight, 1, usd < 100 ? 7.99 : 0, pricing, speed);
-  const vat = Math.round(net.total * 0.12);
-  return { ...net, vat, total: net.total + vat };
+  const guarantee = Math.max(25_000, Math.round((net.merchandise + net.shipping + net.deliveryMargin + net.sourceShipping) * 0.039));
+  const vat = Math.round((net.total + guarantee) * 0.12);
+  return { ...net, guarantee, vat, total: net.total + guarantee + vat };
 }
 test('merchant totals match checkout pricing and source-only discounts', () => {
   const p = merchantFinds.find(p => p.referenceUsd);
@@ -38,7 +40,7 @@ test('merchant totals match checkout pricing and source-only discounts', () => {
   assert.equal(dealQuote({ ...p, usd: 20 }, tariff).costs.sourceShipping, Math.ceil(7.99 * tariff.fx));
   assert.equal(deal.savingsUsd, p.referenceUsd - p.usd);
   assert.equal(deal.discount, Math.round((p.referenceUsd - p.usd) / p.referenceUsd * 100));
-  assert.equal(deal.costs.total, deal.costs.merchandise + deal.costs.service + deal.costs.sourceShipping + deal.costs.shipping + deal.costs.reserve + deal.costs.vat);
+  assert.equal(deal.costs.total, deal.costs.merchandise + deal.costs.service + deal.costs.sourceShipping + deal.costs.shipping + deal.costs.reserve + deal.costs.guarantee + deal.costs.vat);
   assert.equal(dealQuote(p, {...tariff, fx:14000}).discount, deal.discount);
 });
 test('stale catalog snapshots still get a clearly unconfirmed server-rate estimate',()=>{

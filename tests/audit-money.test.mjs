@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
-  pendingBatchPaymentAmount, receiveOrder, renewCart, serviceFeesOf, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, normalizePricing, orderBill, setCartDeliverySpeed, serviceFeesOf, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
 import { cartCustomsEstimate, countsTowardAllowance } from '../lib/market/allowance.ts';
 import { paddedWeight } from "../lib/market/world.ts";
@@ -13,6 +13,7 @@ import { invoiceData, syncOrderLedger } from "../lib/market/finance-auto.ts";
 import { feeLines, writeProjection } from "../lib/market/projection.ts";
 import { summarizeSavedQuotes } from "../lib/market/admin-finance.ts";
 import { routeHarness } from "./support/route-harness.mjs";
+import { catalogCosts, dealQuote } from "../lib/market/deals.ts";
 import { orderCustomerTotal } from '../lib/market/order-groups.ts';
 import { customsVersion } from '../lib/market/world.ts';
 
@@ -386,4 +387,29 @@ test('7: a CSV text cell never starts a formula; numbers stay numbers', () => {
   assert.ok(row.includes(';5000;'));
   const negative = ordersCsv([{ ...orderFinance(dutyOrder().s.orders[0], 'u'), services: -1 }]).split('\r\n')[1];
   assert.ok(negative.includes(';-1;'), 'a negative amount is a number, not escaped text');
+});
+
+test('8: the catalog card prices like a new cart: the country tariff and the guarantee every parcel starts with', () => {
+  const cartTotal = (p, config) => {
+    let s = addToCart(blank(), p, 'A', 1000, config);
+    s = renewCart({ ...s, cartCustoms: { outsideUsed: false, help: false } }, 1000, config);
+    return orderBill(s.cart.reduce((total, line) => total + line.quote.total, 0)).total;
+  };
+  // Germany at $19.98/kg and a 12 % fee (s4: card 1 610 704 vs cart 1 712 978).
+  const config = normalizePricing({ ...tariff, version: 'ov', countryOverrides: { 'Германия': { perKgUsd: 19.98, margin: 0.12 } } });
+  const de = product('de', 80, 1.2, { country: 'Германия', sourceUrl: 'https://www.zalando.de/x' });
+  assert.equal(dealQuote(de, config, []).costs.total, cartTotal(de, config));
+  // A $16 adidas item: the guarantee's 25 000 minimum is in the card as in the cart (s: 579 795 vs 607 795).
+  const adidas = product('ad', 16, 0.5, { brand: 'adidas', sourceUrl: 'https://www.adidas.com/us/x' });
+  const card = dealQuote(adidas, tariff, []).costs;
+  assert.ok(card.guarantee >= 25_000);
+  assert.equal(card.total, cartTotal(adidas, tariff));
+  // The card at the other speed (catalog-card.tsx costsAt) uses the same pricing.
+  let standard = addToCart(blank(), adidas, 'A', 1000);
+  standard = setCartDeliverySpeed({ ...standard, cartCustoms: { outsideUsed: false, help: false } }, 'standard', 1000);
+  assert.equal(catalogCosts(adidas, 16, tariff, 'standard').total, orderBill(standard.cart[0].quote.total).total);
+  // An eBay seller's stated delivery is in the card too.
+  const ebayItem = product('e1', 40, 0.5, { sourceUrl: 'https://www.ebay.com/itm/1', sourceSellerId: 's1', sourceShippingUsd: 25, sourceShipping: 25, sourceShippingEstimated: false });
+  assert.equal(dealQuote(ebayItem, tariff, []).costs.sourceShipping, Math.ceil(25 * tariff.fx));
+  assert.equal(dealQuote(ebayItem, tariff, []).costs.total, cartTotal(ebayItem, tariff));
 });
