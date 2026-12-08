@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { orderVatRateBps, splitVat } from './vat-scenario.ts';
 
 /**
  * Promo codes (redesign stage 6, 1 November 2026). The operator creates them in the admin («Промокоды»); the customer
@@ -85,8 +86,13 @@ type LineLike = { id: string; quote: QuoteLike };
 /** The part of a line the code may lower: the Atlas fee in Сервис Atlas (the delivery inside that line is not discounted). */
 export const promoBase = (quote: Pick<QuoteLike, 'service' | 'buyout' | 'conversion'>) => Math.max(0, quote.service + (quote.buyout ?? 0) + (quote.conversion ?? 0));
 
-/** The order sum a minimum is compared with: everything in the bill except a prepaid duty, before the discount. */
-export const promoOrderSum = (lines: { quote: QuoteLike }[]) => lines.reduce((sum, line) => sum + line.quote.total - (line.quote.customsDuty ?? 0), 0);
+/**
+ * The order sum a minimum is compared with: what the customer sees before the discount — the bill with VAT, without a
+ * prepaid duty (8.12.2026, audit: it was compared without VAT, so a "from 1 000 000" code refused a bill of 1 100 000).
+ */
+export const promoOrderSum = (lines: { quote: QuoteLike }[]) => splitVat({
+  amountUzs: lines.reduce((sum, line) => sum + line.quote.total - (line.quote.customsDuty ?? 0), 0), rateBps: orderVatRateBps, amountIncludesVat: false,
+}).gross;
 
 /**
  * Why the code cannot be used now (an error code), or undefined. `orderSum` is checked against the minimum only when

@@ -6,7 +6,7 @@ import { isServedRegion } from "./addresses.ts";
 import type {Locale} from './i18n.ts';
 import { promoDiscount, promoErrors, promoKinds, type AppliedPromo } from "./promo.ts";
 import { buildCheckoutSnapshot, checkoutSnapshotSchema } from "./checkout-snapshot.ts";
-import { splitVat } from "./vat-scenario.ts";
+import { orderVatRateBps, splitVat } from "./vat-scenario.ts";
 import { launchContactSchema } from "./launch-contact.ts";
 
 export const money = (n: number) =>
@@ -551,7 +551,7 @@ const quoteSchema = z.object({
   deliveryMarginRate: z.number().finite().min(0).max(1).optional(),
 });
 export type Quote = z.infer<typeof quoteSchema>;
-export const orderVatRateBps = 1200;
+export { orderVatRateBps };
 /** VAT applies to the sales total after discounts. A customs advance and balance are separate funding items. */
 export function orderBill(net: number, customsAdvance = 0) {
   const { vat, gross } = splitVat({ amountUzs: net, rateBps: orderVatRateBps, amountIncludesVat: false });

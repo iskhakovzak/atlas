@@ -14,6 +14,7 @@ import { feeLines, writeProjection } from "../lib/market/projection.ts";
 import { summarizeSavedQuotes } from "../lib/market/admin-finance.ts";
 import { routeHarness } from "./support/route-harness.mjs";
 import { catalogCosts, dealQuote } from "../lib/market/deals.ts";
+import { promoOrderSum, promoProblem } from "../lib/market/promo.ts";
 import { orderCustomerTotal } from '../lib/market/order-groups.ts';
 import { customsVersion } from '../lib/market/world.ts';
 
@@ -421,4 +422,18 @@ test('10: a later revision bump keeps the free store-delivery threshold an opera
   assert.equal(saved(7).storeShippingFreeFromUsd, 100, 'revision 8 introduced the $100 threshold');
   assert.equal(saved(5).storeShippingFreeFromUsd, 100);
   assert.equal(saved(tariff.revision).storeShippingFreeFromUsd, 150);
+});
+
+test('11: a promo code\'s minimum is compared with the bill the customer sees, VAT included, duty apart', () => {
+  let s = addToCart(blank(), product('p', 90, 1), 'A', 1000);
+  s = renewCart({ ...s, cartCustoms: { outsideUsed: false, help: false } }, 1000);
+  const net = s.cart[0].quote.total, shown = orderBill(net).total;
+  assert.ok(shown > net);
+  assert.equal(promoOrderSum(s.cart), shown);
+  const minimum = { active: true, uses: 0, minOrder: shown };
+  assert.equal(promoProblem(minimum, 1000, promoOrderSum(s.cart)), undefined, 'a bill of exactly the minimum qualifies');
+  assert.equal(promoProblem({ ...minimum, minOrder: shown + 1 }, 1000, promoOrderSum(s.cart)), 'err_90');
+  // A prepaid duty is not part of the sum the minimum looks at.
+  const withDuty = [{ quote: { ...s.cart[0].quote, customsDuty: 50_000, total: net + 50_000 } }];
+  assert.equal(promoOrderSum(withDuty), shown);
 });
