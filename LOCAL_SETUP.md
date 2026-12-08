@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js 22.13+.
+- Node.js 22.16+ (`StatementSync.columns()` in `scripts/vps-bindings.mjs`).
 - npm and Git.
 - Repository copy including .openai/hosting.json, drizzle and package-lock.json.
 
