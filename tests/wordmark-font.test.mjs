@@ -89,3 +89,19 @@ test('Manrope draws only letters the subset has', () => {
     for (const m of source(file).matchAll(/([^{}]*)\{[^}]*Manrope[^}]*\}/g)) assert.match(m[1], /wordmark|ambient-mark/, file + ': Manrope on ' + m[1].trim());
   }
 });
+
+// Audit 8.12.2026: Inter's Cyrillic files load where the page needs them, not for a footer label.
+test('Uzbek Latin and English pages draw «ЎЗ» in the system face; Uzbek Cyrillic preloads the extended Cyrillic file', () => {
+  const css = source('app/footer.css');
+  assert.match(css, /html:root:is\(\[lang="uz"\], \[lang="en"\]\) \.home-footer-langs a\[lang="uz-Cyrl"\] \{ font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; \}/);
+  assert.match(source('app/site-footer.tsx'), /\{code:'oz',short:'ЎЗ',lang:'uz-Cyrl',name:'Ўзбекча'\}/);
+  const layout = source('app/layout.tsx');
+  assert.match(layout, /import interCyrillicExt from "@fontsource-variable\/inter\/files\/inter-cyrillic-ext-opsz-normal\.woff2\?url";/);
+  assert.match(layout, /if \(locale === "ru" \|\| locale === "oz"\) preload\(interCyrillic, font\);/);
+  assert.match(layout, /if \(locale === "oz"\) preload\(interCyrillicExt, font\);/);
+  // Қ, Ғ and Ҳ are in that file's range.
+  const opsz = readFileSync(new URL('node_modules/@fontsource-variable/inter/opsz.css', root), 'utf8');
+  const ext = /inter-cyrillic-ext-opsz-normal[\s\S]*?unicode-range: ([^;]+);/.exec(opsz)[1];
+  const [from, to] = ext.split(',')[0].replace(/U\+/g, '').split('-').map((hex) => parseInt(hex, 16));
+  for (const letter of 'ҚҒҲқғҳ') assert.ok(letter.codePointAt(0) >= from && letter.codePointAt(0) <= to, letter);
+});
