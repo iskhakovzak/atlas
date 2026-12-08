@@ -103,7 +103,8 @@ import { formatKg, formatPercent, formatSum, ruPlural } from "@/lib/market/forma
 import { localizeLegacyStoredCopy, pickupReadyCopy, renderHistory, renderNoticeRow, renderNotification } from "@/lib/market/history-copy";
 import { deliveryDaysFor, deliveryRegions, siteContent, type DeliveryRegion } from "@/lib/market/site-content";
 import { groupOrders, groupStageText, groupStoreNames, isParcelServiceRequest, orderCustomerTotal, orderGroupCopy, parcelServicesFor, shipAddressText, storeGroupName, storeShortName, type OrderGroup, type ParcelServiceRequest } from "@/lib/market/order-groups";
-import { balanceCopy, countryLabel, formatDateTime, formatShortDate, itemCount, noticesCopy, orderCount, ordersCopy } from "@/lib/market/customer-copy";
+import { countryLabel, formatDateTime, formatShortDate, itemCount, noticesCopy, orderCount } from "@/lib/market/customer-copy";
+import { balanceCopy, ordersCopy } from "@/lib/market/account-copy";
 import { allowanceMonth, countsTowardAllowance, monthOf, monthlyUsedFor, orderPerson } from "@/lib/market/allowance";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { calcCopy } from "@/lib/market/calc-copy";

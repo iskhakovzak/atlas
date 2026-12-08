@@ -116,3 +116,27 @@ test('showcase photos on /stores take a smaller copy with a fixed `sizes` (not "
   assert.match(stores, /return Math\.round\(300 \/ Math\.min\(3, Math\.max\(1, count\)\)\) \+ 'px';/);
   assert.match(stores, /<ShowcasePhoto key=\{item\.product\.id\} src=\{item\.product\.image\} brand=\{brand\} count=\{photos\.length\} \/>/);
 });
+
+// Audit 8.12.2026: the product page, /order-by-link and the cart no longer load the customs popover (Radix + its
+// positioning library) or the account's words with their first screen.
+test('the customs popover and the account copy are not in the first load of the product, link and cart pages', () => {
+  const stub = source('app/customs-how.tsx');
+  assert.doesNotMatch(stub, /radix-ui/);
+  assert.match(stub, /const load=\(\)=>import\('\.\/customs-how-popover'\);/);
+  assert.match(stub, /onPointerEnter=\{preload\} onPointerDown=\{preload\} onFocus=\{preload\} onClick=\{\(\)=>setWanted\(true\)\}/);
+  assert.match(stub, /return wanted\?<Suspense fallback=\{link\}><Popover \{\.\.\.props\} initialOpen\/><\/Suspense>:link;/);
+  const popover = source('app/customs-how-popover.tsx');
+  assert.match(popover, /import \{Popover as PopoverPrimitive\} from 'radix-ui';/);
+  assert.match(popover, /useLayoutEffect\(\(\)=>\{if\(initialOpen\)change\(true\)\},\[\]\);/);
+  for (const file of ['app/global-link-order.tsx', 'app/calc-summary.tsx']) {
+    assert.match(source(file), /import \{ ?CustomsHow ?\} from ["']\.\/customs-how["'];/, file);
+    assert.doesNotMatch(source(file), /customs-how-popover/, file);
+  }
+  // The account's words have their own module and are imported from it directly: a re-export through customer-copy.ts
+  // would keep both in one chunk (the build groups modules by the pages that reach them).
+  const copy = source('lib/market/customer-copy.ts');
+  assert.doesNotMatch(copy, /account-copy/);
+  assert.doesNotMatch(copy, /export const (accountCopy|ordersCopy|balanceCopy|recipientCopy|docsCopy)\b/);
+  for (const name of ['accountCopy', 'ordersCopy', 'balanceCopy', 'recipientCopy', 'docsCopy']) assert.match(source('lib/market/account-copy.ts'), new RegExp(`export const ${name}\\b`), name);
+  assert.doesNotMatch(source('app/global-link-order.tsx'), /accountCopy|ordersCopy|balanceCopy|recipientCopy|docsCopy/);
+});
