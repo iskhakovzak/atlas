@@ -20,22 +20,31 @@ const notes = {
   en: 'The page was read on your device. Check the price and option against the store page and confirm — an Atlas operator checks them before buying.',
 };
 
+/**
+ * The largest body: a page of maxDevicePageChars (3 M characters; the apps send up to that, Lululemon's page is ~2 MB)
+ * once JSON-escaped. The bookmarklet trims to 1.5 M characters (lib/market/device-page.ts maxPackedPageChars).
+ */
+const maxBodyBytes = 4_000_000;
+
 export async function POST(request: Request) {
   try {
+    // The cheap checks come before the (large) body is read (audit, 8 December 2026): same origin, the declared
+    // size, then the rate limit, so a flood is refused without parsing megabytes of HTML.
     sameOrigin(request);
-    const [user, body] = await Promise.all([currentUser(), requestJson(request, 4_000_000)]);
-    const payload = schema.safeParse(body);
-    if (!payload.success) throw new HttpError(400, 'err_19');
-    const locale = requestLocale(request);
-    let sourceUrl: string;
-    try { sourceUrl = canonicalProductUrl(desktopStoreUrl(validateManualSourceUrl(payload.data.url)).href); }
-    catch { throw new HttpError(400, 'Введите полную ссылку, начиная с https://.'); }
+    if (Number(request.headers.get('content-length') ?? 0) > maxBodyBytes) throw new HttpError(413, 'err_8');
+    const user = await currentUser();
     const now = Date.now(), db = database();
     for (const bucket of await importRateBuckets(user?.userId, request.headers.get('cf-connecting-ip'), now)) {
       const row = await db.prepare('INSERT INTO market_rate_limits (key,count,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count')
         .bind(bucket.key.replace(':import:', ':import-device:'), now + 120000).first<{ count: number }>();
       if (!row || row.count > bucket.limit) throw new HttpError(429, 'err_20');
     }
+    const payload = schema.safeParse(await requestJson(request, maxBodyBytes));
+    if (!payload.success) throw new HttpError(400, 'err_19');
+    const locale = requestLocale(request);
+    let sourceUrl: string;
+    try { sourceUrl = canonicalProductUrl(desktopStoreUrl(validateManualSourceUrl(payload.data.url)).href); }
+    catch { throw new HttpError(400, 'Введите полную ссылку, начиная с https://.'); }
     let answer;
     try { answer = extractDevicePage(sourceUrl, payload.data.html); }
     catch (error) {

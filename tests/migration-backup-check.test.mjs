@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {inspectBackup,requiredTables} from '../scripts/check-migration-backup.mjs';
-import {routeHarness} from './support/route-harness.mjs';
+import {memoryD1, routeHarness} from './support/route-harness.mjs';
 
 test('a partial backup must not be accepted as complete', () => {
   const result = inspectBackup({tables: {market_accounts: []}});
@@ -18,8 +18,15 @@ test('all required tables must be present and arrays', () => {
   assert.deepEqual(inspectBackup({tables}).invalid, ['market_accounts']);
 });
 
+test('a complete backup needs every table the migrations create', () => {
+  const {sqlite} = memoryD1();
+  const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(row => row.name);
+  sqlite.close();
+  assert.deepEqual([...requiredTables].sort(), tables);
+});
+
 test('historical v1 backup validation uses the historical table list', () => {
-  const newTables = ['market_promo_codes', 'market_promo_redemptions', 'market_vat_scenarios'];
+  const newTables = requiredTables.slice(requiredTables.indexOf('market_promo_codes'));
   const tables = Object.fromEntries(requiredTables.filter(name => !newTables.includes(name)).map(name => [name, []]));
   const legacy = inspectBackup({format: 'atlas-backup-v1', tables});
   assert.equal(legacy.legacy, true);

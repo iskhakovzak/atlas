@@ -1,8 +1,11 @@
 import {database,deferBackground,HttpError} from './server';
-import {catalogDocumentSchema,initialCatalog,synchronizeBundledCatalog,type CatalogDocument,canonicalCatalogUrl,catalogMaxEntries,customerLinkDraft,catalogEntryNeedsFacets,planCatalogFacetBackfill,applyCatalogFacetBackfill} from './catalog-editor';
+import {catalogDocumentSchema,initialCatalog,synchronizeBundledCatalog,type CatalogAvailabilityReport,type CatalogDocument,catalogEntryNeedsFacets,planCatalogFacetBackfill,applyCatalogFacetBackfill,isWaitingCustomerLink,withAvailabilityReports,withCustomerReportReasons} from './catalog-editor';
 import type {Product} from './domain';
 import type {Extracted} from '../importer/extract';
 import {prepareCatalogStorage,decodeCatalogStorage,catalogStorageChunkKeys,CatalogCapacityError} from './catalog-storage';
+import {catalogSourceUrls,customerLinkEntries,openAvailabilityReports,resolveStoredReports,saveCustomerLink,storeAvailabilityReports,storeCustomerLinks} from './catalog-signals-server';
+import {catalogCheckNeedsWrite,withCatalogChecks,type CatalogCheck} from './catalog-checks';
+import {readCatalogChecks,saveCatalogChecks} from './catalog-checks-server';
 
 // A catalog generation is immutable. Share the parsed snapshot for public reads and clone it for writers.
 type StoredCatalog={db:ReturnType<typeof database>;head:string;document:CatalogDocument;synchronized:boolean};
@@ -61,10 +64,46 @@ async function writeCatalog(next:CatalogDocument,previous:string|null,user:{user
   return {changed:true,value:prepared.value};
 }
 
-/** `backfill` only from read-only paths: a background facet write would make a concurrent editor's CAS fail. */
+async function checkRecords(){
+  try{return await readCatalogChecks()}
+  catch(error){console.error('Catalog check records read failed',error);return new Map<string,CatalogCheck>()}
+}
+
+/** The stored snapshot, and a writer's copy with the newer check records and the open customer answers laid over it. */
+export async function readCatalogForChecks(options?:{backfill?:boolean}){
+  const [{raw,document},open,checks]=await Promise.all([readCatalogSnapshot(options),openAvailabilityReports(),checkRecords()]);
+  return {raw,stored:document,document:withAvailabilityReports(withCatalogChecks(structuredClone(document),checks),open)};
+}
+
+/**
+ * The catalog for a writer: an independent copy with the newer store check records (stored apart since 8 December
+ * 2026, lib/market/catalog-checks.ts) and the open customer stock answers (they travel in `availabilityReports` for the
+ * editor functions; persistCatalog stores them back). A write of this copy carries the check records into the catalog.
+ * `backfill` only from read-only paths: a background facet write would make a concurrent editor's CAS fail.
+ */
 export async function readCatalog(options?:{backfill?:boolean}):Promise<{raw:string|null;document:CatalogDocument}>{
-  const {raw,document}=await readCatalogSnapshot(options);
-  return {raw,document:structuredClone(document)};
+  const {raw,document}=await readCatalogForChecks(options);
+  return {raw,document};
+}
+
+/** The writer's copy as the operator sees it: open "unavailable" answers flag their cards for review. */
+export async function readOperatorCatalog(){
+  const {raw,document}=await readCatalog();
+  return {raw,document:withCustomerReportReasons(document)};
+}
+
+/** The operator's catalog: flagged cards, then the newest customer links waiting in their own table. */
+export async function operatorCatalogView(document:CatalogDocument):Promise<CatalogDocument>{
+  const view=withCustomerReportReasons(document);
+  let links:Awaited<ReturnType<typeof customerLinkEntries>>=[];
+  try{links=await customerLinkEntries(view)}catch(error){console.error('Customer catalog links read failed',error)}
+  return links.length?{...view,entries:[...view.entries,...links]}:view;
+}
+
+/** GET for the operator: the shared snapshot is not cloned; only cards with newer check records or flags are copied. */
+export async function readOperatorCatalogView(){
+  const [{document},open,checks]=await Promise.all([readCatalogSnapshot(),openAvailabilityReports(),checkRecords()]);
+  return operatorCatalogView(withAvailabilityReports(withCatalogChecks(document,checks),open));
 }
 
 /** Internal snapshot for public projections. Callers that edit a catalog need readCatalog instead. */
@@ -140,36 +179,75 @@ export async function backfillCatalogFacets(now=Date.now()){
   }
 }
 
+/**
+ * The CAS write of an edited catalog. Customer stock answers are not part of the stored document: answers an older
+ * document still kept are copied to their table first (an answer copied twice stays once), and answers the edit
+ * resolved are closed after the write succeeds. If the table cannot be written, the answers stay in the document.
+ */
 export async function persistCatalog(next:CatalogDocument,previous:string|null,user:{userId:string;email:string},action:string,details?:Record<string,unknown>){
-  const result=await writeCatalog(next,previous,user,action,details);
+  const reports=next.availabilityReports??[];
+  let kept:readonly CatalogAvailabilityReport[]=[];
+  if(previous)try{kept=(await storedCatalog(previous,database())).document.availabilityReports??[]}catch{/* an unreadable head fails the CAS below */}
+  let separate=true;
+  if(kept.length){
+    const latest=new Map(reports.map(report=>[report.id,report]));
+    try{await storeAvailabilityReports(kept.map(report=>latest.get(report.id)??report))}
+    catch(error){separate=false;console.error('Catalog stock answers copy failed',error)}
+  }
+  const document=separate?{...next,availabilityReports:undefined}:next;
+  const result=await writeCatalog(document,previous,user,action,details);
   if(!result.changed)throw new HttpError(409,'Каталог изменён в другой вкладке. Обновите список и повторите действие.');
+  if(separate&&reports.some(report=>report.resolvedAt!==undefined)){
+    try{await resolveStoredReports(reports)}catch(error){console.error('Catalog stock answers resolution failed',error)}
+  }
 }
 
 /**
- * Preserve a successful customer link import as an operator-reviewable draft.
- * This is intentionally a narrow server-side side effect of cart-add: it can
- * never publish a card and it only accepts the already verified source/product
- * snapshot produced by the authenticated action route.
+ * Preserve a successful customer link import as an operator-reviewable draft, in its own table (migration 0029):
+ * the catalog document is not rewritten and its 2000 places stay for the operator's cards. This is a narrow
+ * server-side side effect of cart-add: it never publishes a card and only takes the verified source snapshot
+ * produced by the authenticated action route. A page the catalog already has is skipped.
  */
-export async function addCustomerLinkDraft(product:Product,source:Extracted,user:{userId:string;email:string},now=Date.now()){
-  if(!product.sourceUrl)return {added:false as const};
-  const sourceUrl=canonicalCatalogUrl(product.sourceUrl);
-  for(let attempt=0;attempt<2;attempt++){
-    const {document,raw}=await readCatalog();
-    const existing=document.entries.find(entry=>{
-      try{return canonicalCatalogUrl(entry.draft.sourceUrl)===sourceUrl}catch{return entry.draft.sourceUrl===sourceUrl}
-    });
-    if(existing)return {added:false as const,id:existing.id};
-    if(document.entries.length>=catalogMaxEntries)return {added:false as const,reason:'limit' as const};
-    const draft=customerLinkDraft({...product,sourceUrl},source,now),id='customer-'+crypto.randomUUID();
-    const next=catalogDocumentSchema.parse({...document,revision:document.revision+1,entries:[...document.entries,{id,draft,createdAt:now,origin:'customer-link',queueState:'queued'}]});
+export async function addCustomerLinkDraft(product:Product,source:Extracted,now=Date.now()){
+  const {document}=await readCatalogSnapshot();
+  return saveCustomerLink(product,source,catalogSourceUrls(document),now);
+}
+
+/**
+ * Save a run of store checks read with readCatalogForChecks. When no checked card changed and no public date is due,
+ * only their check records are written; otherwise the catalog is (CAS, 409 on a lost race), carrying every newer
+ * record. A failed record write falls back to the catalog write.
+ */
+export async function saveCatalogCheckRun(latest:{raw:string|null;stored:Readonly<CatalogDocument>},document:CatalogDocument,checkedIds:string[],user:{userId:string;email:string},action:string,details?:Record<string,unknown>,now=Date.now()){
+  if(!catalogCheckNeedsWrite(latest.stored,document,checkedIds,now)){
     try{
-      await persistCatalog(next,raw,user,'catalog.customer-link');
-      return {added:true as const,id};
-    }catch(error){
-      if(error instanceof HttpError&&error.status===409&&attempt===0)continue;
-      throw error;
-    }
+      await saveCatalogChecks(document,checkedIds);
+      const reports=document.availabilityReports??[];
+      if(reports.some(report=>report.resolvedAt!==undefined)){
+        try{await resolveStoredReports(reports)}catch(error){console.error('Catalog stock answers resolution failed',error)}
+      }
+      return 'checks' as const;
+    }catch(error){console.error('Catalog check records write failed',error)}
   }
-  throw new HttpError(409,'Каталог изменился.');
+  await persistCatalog(document,latest.raw,user,action,details);
+  return 'catalog' as const;
+}
+
+const signalsActor={userId:'system:catalog-signals',email:'system@atlas.invalid'};
+/**
+ * Once after 8 December 2026: customer link drafts nobody acted on and stored stock answers leave the catalog document
+ * for their tables (persistCatalog copies the answers). Cheap when there is nothing left to move; a lost CAS retries
+ * on the next scheduled run. Drafts the operator edited, published or hid stay in the catalog.
+ */
+export async function moveCustomerSignalsOutOfCatalog(now=Date.now()){
+  const snapshot=(await readCatalogSnapshot()).document;
+  if(!snapshot.entries.some(isWaitingCustomerLink)&&!snapshot.availabilityReports?.length)return {links:0,reports:0};
+  const {document,raw}=await readCatalog();
+  const links=document.entries.filter(isWaitingCustomerLink),reports=snapshot.availabilityReports?.length??0;
+  await storeCustomerLinks(links,now);
+  const moved=new Set(links.map(entry=>entry.id));
+  document.entries=document.entries.filter(entry=>!moved.has(entry.id));
+  document.revision++;
+  await persistCatalog(document,raw,signalsActor,'catalog.customer-signals.move',{links:links.length,reports});
+  return {links:links.length,reports};
 }

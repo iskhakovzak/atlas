@@ -73,7 +73,8 @@ export async function POST(request:Request){try{
   ]);
   if(status==='blocked')throw new HttpError(403, 'err_11');
   if(parsed.data.type==='checkout'&&needsContactPhone(user.method,current.state.launchContact?.phone))throw new HttpError(400,'err_100');
-  if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
+  // Approving a доплата on a prepaid order marks its invoice paid (domain.ts invoiceApprovedExtra): a payment like the rest.
+  if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay','approve-extra','approve-customs-extra','approve-store-shipping-extra'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
   if(identityAction){
     if(identityAction.documentId&&!owned)throw new HttpError(404, 'err_13');
     if(identityAction.recipientProfileId&&!current.state.deliveryProfiles.some(profile=>profile.id===identityAction.recipientProfileId))throw new HttpError(400, 'err_14');
@@ -135,7 +136,7 @@ export async function POST(request:Request){try{
   if(event)deferBackground(customerEvent(database(),user.userId,event,null,Date.now()),'Customer activity write failed');
   const addedProduct=parsed.data.type==='cart-add'?parsed.data.product:parsed.data.type==='cart-add-many'?parsed.data.items[0].product:undefined;
   if(addedProduct?.sourceUrl&&verifiedSource){
-    deferBackground(addCustomerLinkDraft(addedProduct,verifiedSource,user),'Customer catalog draft sync failed');
+    deferBackground(addCustomerLinkDraft(addedProduct,verifiedSource),'Customer catalog draft sync failed');
   }
   if(action.type==='identity-confirm'&&action.documentId){
     // The full series, number and PINFL stay as text in the owner's document row (not in the account JSON, which holds the last digits).
@@ -144,6 +145,12 @@ export async function POST(request:Request){try{
     await (documentId.startsWith('ID-')
       ?database().prepare("INSERT INTO market_identity_documents (id,user_id,object_key,filename,content_type,size,status,confirmed_data,created_at,updated_at) VALUES (?,?,'','passport-text','text/plain',0,'confirmed',?,?,?) ON CONFLICT(id) DO UPDATE SET confirmed_data=excluded.confirmed_data,status='confirmed',updated_at=excluded.updated_at WHERE market_identity_documents.user_id=excluded.user_id").bind(documentId,user.userId,data,now,now)
       :database().prepare('UPDATE market_identity_documents SET status=?, confirmed_data=?, updated_at=? WHERE id=? AND user_id=?').bind('confirmed',data,now,documentId,user.userId)).run();
+  }
+  if(action.type==='delivery-profile-remove'||action.type==='identity-clear'){
+    // The removed recipient's or passport's full details leave D1 too, not only the account JSON (lib/market/identity-documents.ts).
+    const {droppedIdentityDocuments,forgetIdentityDocuments}=await import('@/lib/market/identity-documents');
+    const gone=[...droppedIdentityDocuments(current.state,next),...(action.type==='identity-clear'?[action.documentId]:[])];
+    await forgetIdentityDocuments(database(),user.userId,gone).catch(error=>console.error('Passport details not removed',error));
   }
   if(parsed.data.type==='consent-accept'){
     // Proof of consent outside the account document (migration 0004); kept, pseudonymised, after the account is deleted.

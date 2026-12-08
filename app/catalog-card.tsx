@@ -4,8 +4,8 @@ import { popHeart } from '@/lib/market/heart-pop';
 import { useId, type MouseEvent } from 'react';
 import { BadgeCheck, Check, Flame, Heart, Plus, ShoppingBag } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { price, orderBill, storeOrderShippingUsd, tariff, type DeliverySpeed, type Product } from '@/lib/market/domain';
-import { catalogDeliverySpeed } from '@/lib/market/deals';
+import { tariff, type DeliverySpeed, type Product } from '@/lib/market/domain';
+import { catalogCosts, catalogDeliverySpeed } from '@/lib/market/deals';
 import { officialBadgeLabel, officialListing, officialStoreBrand, officialStoreText } from '@/lib/market/official-stores';
 import { dealCopy } from '@/lib/market/deal-copy';
 import { catalogCopy, shortDate } from '@/lib/market/catalog-copy';
@@ -202,8 +202,8 @@ function costsAt(item: CatalogItem, speed: DeliverySpeed, pricing = tariff): Cos
   if (!item.costs) return null;
   if (speed === catalogDeliverySpeed || item.usd === undefined) return item.costs;
   try {
-    const costs = price(item.usd, item.product.weight, 1, item.product.sourceUrl ? storeOrderShippingUsd(item.usd, pricing) : 0, pricing, speed);
-    return {...costs, ...orderBill(costs.total)};
+    // Priced as the cart prices it (lib/market/deals.ts catalogCosts): country tariff, store delivery, guarantee, VAT.
+    return catalogCosts(item.product, item.usd, pricing, speed);
   } catch { return item.costs; }
 }
 

@@ -108,7 +108,7 @@ test('the discount is taken off the Atlas fee only, never more than it and never
   // Uneven shares: three lines, rounding goes to a line with room, the total stays exact.
   const three = promoDiscount({ kind: 'fixed', value: 1_000 }, [{ id: '1', quote: { service: 333, total: 1 } }, { id: '2', quote: { service: 333, total: 1 } }, { id: '3', quote: { service: 334, total: 1 } }]);
   assert.equal(three.total, 1_000);
-  assert.equal(promoOrderSum([{ quote: { service: 1, total: 500, customsDuty: 100 } }]), 400, 'a prepaid duty is not part of the minimum');
+  assert.equal(promoOrderSum([{ quote: { service: 1, total: 500, customsDuty: 100 } }]), 448, 'a prepaid duty is not part of the minimum; VAT is, as the customer sees the bill (8.12.2026)');
 });
 
 test('D1: one code per text, only eligible checkouts count and their discounts sum in the admin list', async () => {

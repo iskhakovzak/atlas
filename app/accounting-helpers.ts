@@ -353,6 +353,8 @@ export function invoiceFromOrder(order: OrderFinance, issuedOn = todayTashkent()
   lines.push({ label: 'Международная доставка', amount: order.delivery });
   if (order.services) lines.push({ label: 'Дополнительные услуги', amount: order.services });
   if (order.reserve) lines.push({ label: 'Возвратный резерв на доставку', amount: order.reserve, transit: true });
+  if (order.customsAdvance) lines.push({ label: 'Предоплата пошлины', amount: order.customsAdvance, transit: true });
+  if (order.vat) lines.push({ label: 'НДС', amount: order.vat, transit: true });
   const sum = lines.reduce((total, line) => total + line.amount, 0);
   if (sum !== order.payable) lines.push({ label: sum < order.payable ? 'Прочие начисления по смете' : 'Корректировки по смете', amount: order.payable - sum });
   return { number: `СР-${order.orderId.replace(/^AT-/, '')}`, orderId: order.orderId, customerId: order.customerId, issuedOn, status: order.status, lines, total: order.payable, note: 'Счёт-расчёт по сохранённой смете заказа. Atlas действует как агент: суммы за товар и доставку магазина — транзит магазину. Оплата на сайте симулируется; документ не подтверждает получение денег и не является счётом-фактурой.' };

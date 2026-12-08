@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { quoteFxGain, type CheckoutSnapshot } from "./checkout-snapshot.ts";
-import type { Order } from "./domain.ts";
+import { spreadsheetText } from "./admin-dashboard.ts";
+import { declinedCheckoutServices, extraSettlements, type ExtraChargeKind, type Order } from "./domain.ts";
 
 /**
  * Accounting for Atlas as a purchasing agent.
@@ -82,6 +83,11 @@ export type OrderFinance = {
   status: "pending" | "paid" | "refunded" | "cancelled";
   paidAt?: number; month?: string;
   goods: number; storeShipping: number; reserve: number; payable: number;
+  /**
+   * Transit too (8.12.2026): the duty the customer prepaid for customs (after the assessment, what customs charged as far
+   * as it was collected; the rest went back to the balance), and the VAT charged on the order, owed to the state.
+   */
+  customsAdvance?: number; vat?: number;
   commission: number; delivery: number; fxGain: number; services: number; revenue: number;
   /** A promo code's discount on the Atlas fee (redesign stage 6), already taken off `commission`; shown, never added back. */
   promoDiscount?: number;
@@ -90,14 +96,18 @@ export type OrderFinance = {
 };
 export const monthOf = (at: number) => new Date(at + 5 * 3600_000).toISOString().slice(0, 7); // Tashkent time
 
-export function orderFinance(order: Order, customerId: string): OrderFinance {
+/** `orders` are the account's orders (the projection passes them): a parcel service declined on a sibling order is found there. */
+export function orderFinance(order: Order, customerId: string, orders: readonly Order[] = [order]): OrderFinance {
   const q = order.quote;
   // The markup on the Central Bank rate is part of the goods line; it is Atlas income, the rest is transit.
   const fxGain = quoteFxGain(q);
   const approved = (order.changeRequests ?? []).filter((item) => item.status === "approved" && item.amountDelta !== 0);
   const delta = (kinds: string[]) => approved.filter((item) => kinds.includes(item.kind)).reduce((sum, item) => sum + item.amountDelta, 0);
+  // A доплата (weighing, duty, store delivery) counts once Atlas received it: on its invoice or in a receipt bill.
+  const extras = extraSettlements(order);
+  const uncollected = (kind: ExtraChargeKind) => { const item = extras.of(kind); return item.extra - item.collected; };
   // After weighing, the final shipping replaces the estimate; the unused reserve went back to the customer.
-  const shipping = order.settlement ? order.settlement.shipping : q.shipping;
+  const shipping = order.settlement ? order.settlement.shipping - uncollected("shipping") : q.shipping;
   // A promo code lowers the Atlas fee only: Atlas's own income, never the goods (transit).
   const promoDiscount = q.promoDiscount ?? 0;
   const commission = q.service + (q.buyout ?? 0) + (q.conversion ?? 0) - promoDiscount;
@@ -106,19 +116,23 @@ export function orderFinance(order: Order, customerId: string): OrderFinance {
   // Insurance on later goods price changes rides on the change request or the extra invoice: income too, not goods.
   const paidExtras = (order.extraCharges ?? []).filter((charge) => charge.status === "paid");
   const insuranceLater = approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + paidExtras.reduce((sum, charge) => sum + (charge.insuranceAmount ?? 0), 0);
-  // Parcel services paid with the order (29.11.2026) are income too; one the warehouse could not do went back to the balance.
-  const parcelServices = (q.parcelServiceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0)
-    - (order.warehouseServiceRequests ?? []).filter((request) => request.prepaid && request.status === "declined").reduce((sum, request) => sum + (request.quotedAmount ?? 0), 0);
+  // Parcel services paid with the order (29.11.2026) are income too; one the warehouse could not do went back: this order's
+  // own share of it, wherever the parcel keeps the request (8.12.2026: no longer the whole parcel's amount on the holder).
+  const parcelServices = (q.parcelServiceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0) - declinedCheckoutServices({ orders }, order);
   const services = (q.optionalServices ?? 0) + (q.customsHelp ?? 0) + (q.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0) + parcelServices + delta(["warehouse-service"]) + insuranceLater;
-  // A paid extra invoice covers what the store charged above the estimate (goods or its delivery): transit, not income.
-  const extras = paidExtras.reduce((sum, charge) => sum + charge.amount - (charge.insuranceAmount ?? 0), 0);
-  const goods = q.merchandise - fxGain + delta(["price", "variant", "substitution"]) - approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + extras;
-  const storeShipping = (order.storeShippingSettlement ? order.storeShippingSettlement.actual : q.sourceShipping ?? 0) + delta(["source-shipping"]);
+  // A paid extra invoice for the goods covers what the store charged above the estimate: transit, not income. One not for
+  // the goods bills an approved доплата (booked with it above and below) or else the store delivery or a fee: transit too.
+  const goodsExtras = paidExtras.filter((charge) => charge.goods !== false).reduce((sum, charge) => sum + charge.amount - (charge.insuranceAmount ?? 0), 0);
+  const goods = q.merchandise - fxGain + delta(["price", "variant", "substitution"]) - approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + goodsExtras;
+  const storeShipping = (order.storeShippingSettlement ? order.storeShippingSettlement.actual - uncollected("store-shipping") : q.sourceShipping ?? 0) + delta(["source-shipping"]) + extras.otherPaid;
+  const customsAdvance = order.customsSettlement ? order.customsSettlement.actual - uncollected("customs") : q.customsDuty ?? 0;
   const status = order.cancelled ? "cancelled" : order.payment?.status === "paid" ? "paid" : order.payment?.status === "refunded" ? "refunded" : "pending";
   const paidAt = status === "paid" ? order.payment?.updatedAt : undefined;
   return {
     orderId: order.id, customerId, createdAt: order.createdAt, status, paidAt, month: paidAt ? monthOf(paidAt) : undefined,
-    goods, storeShipping, reserve: order.settlement ? 0 : q.reserve, payable: q.total,
+    // What the customer was billed and paid on record: the checkout total and the paid invoices (customer_payment entries).
+    goods, storeShipping, reserve: order.settlement ? 0 : q.reserve, payable: q.total + paidExtras.reduce((sum, charge) => sum + charge.amount, 0),
+    customsAdvance, vat: q.vat ?? 0,
     commission, delivery, fxGain, services, revenue: commission + delivery + fxGain + services,
     ...(promoDiscount ? { promoDiscount } : {}),
     ...(order.checkoutSnapshot ? { checkoutSnapshot: order.checkoutSnapshot } : {}),
@@ -130,7 +144,8 @@ export type MonthSummary = {
   income: { commission: number; delivery: number; fxGain: number; services: number; other: number; total: number;
     /** Promo-code discounts of the month's paid orders, already inside `commission` (informational). */
     promoDiscounts?: number };
-  transit: { goodsCharged: number; storeShippingCharged: number; in: number; out: number };
+  /** Charged to customers with the month's paid orders and passed on: goods, store delivery, prepaid duty, VAT (8.12.2026). */
+  transit: { goodsCharged: number; storeShippingCharged: number; customsCharged: number; vatCharged: number; in: number; out: number };
   expenses: Partial<Record<LedgerKind, number>> & { total: number };
   profit: number; taxRate: number; tax: number; net: number; taxPaid: number;
 };
@@ -153,21 +168,23 @@ export function monthSummary(month: string, orders: OrderFinance[], entries: Led
   const profit = income.total - expenses.total, tax = Math.round(Math.max(0, profit) * taxRate);
   return {
     month, orders: paid.length, income,
-    transit: { goodsCharged: sum(paid.map((order) => order.goods)), storeShippingCharged: sum(paid.map((order) => order.storeShipping)), in: sum(of("transit", "in").map((entry) => entry.amountUzs)), out: sum(of("transit", "out").map((entry) => entry.amountUzs)) },
+    transit: { goodsCharged: sum(paid.map((order) => order.goods)), storeShippingCharged: sum(paid.map((order) => order.storeShipping)), customsCharged: sum(paid.map((order) => order.customsAdvance ?? 0)), vatCharged: sum(paid.map((order) => order.vat ?? 0)), in: sum(of("transit", "in").map((entry) => entry.amountUzs)), out: sum(of("transit", "out").map((entry) => entry.amountUzs)) },
     expenses, profit, taxRate, tax, net: profit - tax, taxPaid: sum(of("tax").map((entry) => entry.amountUzs)),
   };
 }
 
 // ---------- CSV for the accountant: ";" separated, UTF-8 with BOM, opens directly in Excel ----------
-const cell = (value: unknown) => { const text = value === undefined || value === null ? "" : String(value); return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
+// Text goes through spreadsheetText (CSV injection, 8.12.2026: a note or a counterparty starting with "=", "+", "-" or "@" must
+// not run as a formula in Excel); numbers stay numbers, negative ones included.
+const cell = (value: unknown) => { const text = value === undefined || value === null ? "" : typeof value === "number" ? String(value) : spreadsheetText(String(value)); return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text; };
 export const toCsv = (rows: unknown[][]) => "﻿" + rows.map((row) => row.map(cell).join(";")).join("\r\n") + "\r\n";
 const day = (at?: number) => at ? new Date(at + 5 * 3600_000).toISOString().slice(0, 10) : "";
 const statusRu = { pending: "ожидает оплаты", paid: "оплачен", refunded: "возвращён", cancelled: "отменён" } as const;
 
 export function ordersCsv(orders: OrderFinance[]) {
   return toCsv([
-    ["Заказ", "Клиент", "Создан", "Оплачен", "Статус", "Товар (транзит)", "Доставка магазина (транзит)", "Резерв (транзит)", "Комиссия Atlas", "Международная доставка", "Курсовая наценка", "Услуги", "Доход Atlas", "К оплате клиентом", "Скидка по промокоду (уже в комиссии)"],
-    ...orders.map((o) => [o.orderId, o.customerId, day(o.createdAt), day(o.paidAt), statusRu[o.status], o.goods, o.storeShipping, o.reserve, o.commission, o.delivery, o.fxGain, o.services, o.revenue, o.payable, o.promoDiscount ?? 0]),
+    ["Заказ", "Клиент", "Создан", "Оплачен", "Статус", "Товар (транзит)", "Доставка магазина (транзит)", "Резерв (транзит)", "Пошлина (транзит)", "НДС (транзит)", "Комиссия Atlas", "Международная доставка", "Курсовая наценка", "Услуги", "Доход Atlas", "К оплате клиентом", "Скидка по промокоду (уже в комиссии)"],
+    ...orders.map((o) => [o.orderId, o.customerId, day(o.createdAt), day(o.paidAt), statusRu[o.status], o.goods, o.storeShipping, o.reserve, o.customsAdvance ?? 0, o.vat ?? 0, o.commission, o.delivery, o.fxGain, o.services, o.revenue, o.payable, o.promoDiscount ?? 0]),
   ]);
 }
 
@@ -184,8 +201,8 @@ export const entrySourceRu = (id: string) => ({ auto: "авто", bank: "вып�
 export function summaryCsv(months: MonthSummary[]) {
   const expenseKinds = (Object.keys(ledgerKinds) as LedgerKind[]).filter((kind) => ledgerKinds[kind].group === "expense");
   return toCsv([
-    ["Месяц", "Оплаченных заказов", "Комиссия Atlas", "Доставка", "Курсовая наценка", "Услуги", "Прочий доход", "Доход всего", ...expenseKinds.map((kind) => ledgerKinds[kind].ru), "Расходы всего", "Прибыль до налога", "Ставка налога", "Налог на прибыль", "Чистая прибыль", "Налог уплачен", "Товар получен (транзит)", "Доставка магазина получена (транзит)"],
-    ...months.map((m) => [m.month, m.orders, m.income.commission, m.income.delivery, m.income.fxGain, m.income.services, m.income.other, m.income.total, ...expenseKinds.map((kind) => m.expenses[kind] ?? 0), m.expenses.total, m.profit, `${Math.round(m.taxRate * 1000) / 10}%`, m.tax, m.net, m.taxPaid, m.transit.goodsCharged, m.transit.storeShippingCharged]),
+    ["Месяц", "Оплаченных заказов", "Комиссия Atlas", "Доставка", "Курсовая наценка", "Услуги", "Прочий доход", "Доход всего", ...expenseKinds.map((kind) => ledgerKinds[kind].ru), "Расходы всего", "Прибыль до налога", "Ставка налога", "Налог на прибыль", "Чистая прибыль", "Налог уплачен", "Товар получен (транзит)", "Доставка магазина получена (транзит)", "Пошлина получена (транзит)", "НДС получен (транзит)"],
+    ...months.map((m) => [m.month, m.orders, m.income.commission, m.income.delivery, m.income.fxGain, m.income.services, m.income.other, m.income.total, ...expenseKinds.map((kind) => m.expenses[kind] ?? 0), m.expenses.total, m.profit, `${Math.round(m.taxRate * 1000) / 10}%`, m.tax, m.net, m.taxPaid, m.transit.goodsCharged, m.transit.storeShippingCharged, m.transit.customsCharged, m.transit.vatCharged]),
   ]);
 }
 
@@ -210,7 +227,7 @@ export function sumSummaries(label: string, months: MonthSummary[]): PeriodTotal
   return {
     label, months: months.map((m) => m.month), orders: sum((m) => m.orders),
     income: { commission: sum((m) => m.income.commission), delivery: sum((m) => m.income.delivery), fxGain: sum((m) => m.income.fxGain), services: sum((m) => m.income.services), other: sum((m) => m.income.other), total: sum((m) => m.income.total), promoDiscounts: sum((m) => m.income.promoDiscounts ?? 0) },
-    transit: { goodsCharged: sum((m) => m.transit.goodsCharged), storeShippingCharged: sum((m) => m.transit.storeShippingCharged), in: sum((m) => m.transit.in), out: sum((m) => m.transit.out) },
+    transit: { goodsCharged: sum((m) => m.transit.goodsCharged), storeShippingCharged: sum((m) => m.transit.storeShippingCharged), customsCharged: sum((m) => m.transit.customsCharged ?? 0), vatCharged: sum((m) => m.transit.vatCharged ?? 0), in: sum((m) => m.transit.in), out: sum((m) => m.transit.out) },
     expenses, profit: sum((m) => m.profit), tax: sum((m) => m.tax), net: sum((m) => m.net), taxPaid: sum((m) => m.taxPaid),
   };
 }
@@ -237,8 +254,11 @@ export type Obligations = {
   pendingOrders: { count: number; amount: number };
   /** Internal customer balances (credit Atlas owes back or will apply to a next order). */
   customerBalances: { count: number; amount: number };
-  /** Paid by the customer but not yet bought from the store: goods and store delivery still to be paid out. */
-  transitToStores: { count: number; goods: number; storeShipping: number; total: number };
+  /**
+   * Paid by the customer but not yet bought from the store: goods and store delivery still to be paid out (`total`). The
+   * prepaid duty and the VAT collected with them are held too, for customs and the state (8.12.2026): shown apart.
+   */
+  transitToStores: { count: number; goods: number; storeShipping: number; total: number; customsAdvance: number; vat: number };
 };
 /** `stages` maps order id → order stage ("0" = waiting for buyout, "1" = bought …, "cancelled"); balances are per customer. */
 /**
@@ -252,10 +272,11 @@ export function obligations(orders: OrderFinance[], stages: Record<string, strin
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
   const positive = balances.filter((value) => value > 0);
   const goods = sum(unbought.map((order) => order.goods)), storeShipping = sum(unbought.map((order) => order.storeShipping));
+  const customsAdvance = sum(unbought.map((order) => order.customsAdvance ?? 0)), vat = sum(unbought.map((order) => order.vat ?? 0));
   return {
     pendingOrders: { count: pending.length, amount: sum(pending.map((order) => order.payable)) },
     customerBalances: { count: positive.length, amount: sum(positive) },
-    transitToStores: { count: unbought.length, goods, storeShipping, total: goods + storeShipping },
+    transitToStores: { count: unbought.length, goods, storeShipping, total: goods + storeShipping, customsAdvance, vat },
   };
 }
 
@@ -298,13 +319,13 @@ export function sparkline(values: number[], width = 320, height = 64, pad = 4): 
 // ---------- More CSV: orders with their margin, and the year by months ----------
 export function orderMarginCsv(orders: OrderFinance[], entries: LedgerEntry[]) {
   return toCsv([
-    ["Заказ", "Клиент", "Создан", "Оплачен", "Статус", "Доход Atlas", "Комиссия Atlas", "Международная доставка", "Курсовая наценка", "Услуги", "Привязанные расходы", "Фактическая маржа", "Транзит привязан: расход", "Транзит привязан: приход", "Товар (транзит)", "Доставка магазина (транзит)", "Записей журнала"],
-    ...orders.map((o) => { const m = orderMargin(o, entries); return [o.orderId, o.customerId, day(o.createdAt), day(o.paidAt), statusRu[o.status], o.revenue, o.commission, o.delivery, o.fxGain, o.services, m.linkedExpenses, m.margin, m.linkedTransitOut, m.linkedTransitIn, o.goods, o.storeShipping, m.entries.length]; }),
+    ["Заказ", "Клиент", "Создан", "Оплачен", "Статус", "Доход Atlas", "Комиссия Atlas", "Международная доставка", "Курсовая наценка", "Услуги", "Привязанные расходы", "Фактическая маржа", "Транзит привязан: расход", "Транзит привязан: приход", "Товар (транзит)", "Доставка магазина (транзит)", "Пошлина (транзит)", "НДС (транзит)", "Записей журнала"],
+    ...orders.map((o) => { const m = orderMargin(o, entries); return [o.orderId, o.customerId, day(o.createdAt), day(o.paidAt), statusRu[o.status], o.revenue, o.commission, o.delivery, o.fxGain, o.services, m.linkedExpenses, m.margin, m.linkedTransitOut, m.linkedTransitIn, o.goods, o.storeShipping, o.customsAdvance ?? 0, o.vat ?? 0, m.entries.length]; }),
   ]);
 }
 export function yearCsv(summary: YearSummary) {
-  const row = (label: string, p: PeriodTotal | MonthSummary) => [label, p.orders, p.income.commission, p.income.delivery, p.income.fxGain, p.income.services, p.income.other, p.income.total, p.expenses.total, p.profit, p.tax, p.net, p.taxPaid, p.transit.goodsCharged, p.transit.storeShippingCharged];
-  const rows: unknown[][] = [["Период", "Оплаченных заказов", "Комиссия Atlas", "Доставка", "Курсовая наценка", "Услуги", "Прочий доход", "Доход всего", "Расходы всего", "Прибыль до налога", `Налог на прибыль (${Math.round(summary.taxRate * 1000) / 10}%, ориентир)`, "Чистая прибыль", "Налог уплачен", "Товар получен (транзит)", "Доставка магазина получена (транзит)"]];
+  const row = (label: string, p: PeriodTotal | MonthSummary) => [label, p.orders, p.income.commission, p.income.delivery, p.income.fxGain, p.income.services, p.income.other, p.income.total, p.expenses.total, p.profit, p.tax, p.net, p.taxPaid, p.transit.goodsCharged, p.transit.storeShippingCharged, p.transit.customsCharged, p.transit.vatCharged];
+  const rows: unknown[][] = [["Период", "Оплаченных заказов", "Комиссия Atlas", "Доставка", "Курсовая наценка", "Услуги", "Прочий доход", "Доход всего", "Расходы всего", "Прибыль до налога", `Налог на прибыль (${Math.round(summary.taxRate * 1000) / 10}%, ориентир)`, "Чистая прибыль", "Налог уплачен", "Товар получен (транзит)", "Доставка магазина получена (транзит)", "Пошлина получена (транзит)", "НДС получен (транзит)"]];
   summary.quarters.forEach((quarter, index) => { summary.months.slice(index * 3, index * 3 + 3).forEach((m) => rows.push(row(m.month, m))); rows.push(row(quarter.label, quarter)); });
   rows.push(row(summary.total.label, summary.total));
   return toCsv(rows);

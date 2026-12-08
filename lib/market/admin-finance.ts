@@ -17,6 +17,13 @@ export function summarizeSavedQuotes(orders:Order[]){
   {key:'optional-services',label:'Дополнительные услуги',amount:sum(order=>order.quote.optionalServices??0)},
   // Promo codes take money off the Atlas fee only (redesign stage 6): a negative line, and less in Atlas's fees.
   {key:'promo-discount',label:'Скидки по промокодам',amount:0-sum(order=>order.quote.promoDiscount??0)||0},
+  // Atlas's own fees too (8.12.2026): the fee for paying customs through Atlas, the guarantee, the parcel services.
+  {key:'customs-help',label:'Оплата таможни через Atlas',amount:sum(order=>order.quote.customsHelp??0)},
+  {key:'guarantee',label:'Гарантия сохранности Atlas',amount:sum(order=>(order.quote.serviceFees??[]).reduce((total,fee)=>total+fee.amount,0))},
+  {key:'parcel-services',label:'Услуги склада',amount:sum(order=>(order.quote.parcelServiceFees??[]).reduce((total,fee)=>total+fee.amount,0))},
+  // Transit in the bill: the prepaid duty and the VAT. With them the lines add up to the saved totals.
+  {key:'customs-duty',label:'Предоплата пошлины',amount:sum(order=>order.quote.customsDuty??0)},
+  {key:'vat',label:'НДС',amount:sum(order=>order.quote.vat??0)},
  ];
  const paymentStates={pending:{count:0,amount:0},paid:{count:0,amount:0},refunded:{count:0,amount:0},unrecorded:{count:0,amount:0}};
  for(const order of included){
@@ -30,7 +37,7 @@ export function summarizeSavedQuotes(orders:Order[]){
   includedCount:included.length,
   cancelledCount:orders.length-included.length,
   quoteTotal:sum(order=>order.quote.total),
-  atlasFees:lines.filter(line=>['service','buyout','conversion','delivery-margin','optional-services','promo-discount'].includes(line.key)).reduce((total,line)=>total+line.amount,0),
+  atlasFees:lines.filter(line=>['service','buyout','conversion','delivery-margin','optional-services','promo-discount','customs-help','guarantee','parcel-services'].includes(line.key)).reduce((total,line)=>total+line.amount,0),
   lines,
   paymentStates,
  };

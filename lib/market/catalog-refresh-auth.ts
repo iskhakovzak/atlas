@@ -28,10 +28,10 @@ async function signature(secret:string,timestamp:string,method:string,path:strin
   return new Uint8Array(signed);
 }
 
-/** The import monitor's 10-minute call (workers/import-monitor); signed the same way, bound to its own path. */
+/** The import monitor's 10-minute call (deploy/vps/atlas-import-monitor.timer); signed the same way, bound to its own path. */
 export const importMonitorPath='/api/internal/import-monitor';
 
-/** Used by the separate cron workers; the secret never enters browser code. The path is part of what is signed. */
+/** Used by the VPS timer scripts (scripts/vps-*.mjs); the secret never enters browser code. The path is part of what is signed. */
 export async function signCatalogRefreshRequest(secret:string,timestamp:string,path=catalogRefreshPath){
   return hex(await signature(secret,timestamp,'POST',path));
 }

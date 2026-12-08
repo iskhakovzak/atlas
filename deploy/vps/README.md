@@ -11,21 +11,27 @@ The production image sets `ATLAS_AMAZON_US_VPS_DIRECT=1` to use Contabo's US egr
 ## Runtime and storage
 
 - `/opt/atlas/compose.yml`: `atlas-web`, Node 22 + the **production** Vinext server; no Wrangler dev process. Automatic Docker restart, non-root user, 2 CPU / 2 GiB ceiling, loopback-only port 18792.
-- `/opt/atlas/source`: source used to build the deployed image `atlas-web:20261031b`.
+- `/opt/atlas/source`: source of the first manual build (31 October 2026). Since then `atlas-main-deploy` builds `atlas-web:main-<commit>` from GitHub main and rewrites the image line of `/opt/atlas/compose.yml`.
 - `/opt/atlas/data/atlas.sqlite`: persistent SQLite, WAL, busy timeout, atomic D1-compatible batches. `scripts/vps-bindings.mjs` implements the D1 operations used by Atlas. Application API, identity checks, projections and server pricing stay intact.
 - `/opt/atlas/data/objects`: private document objects. Existing authenticated routes still authorize every read. Keys are hashed into opaque filenames; writes use an atomic rename.
 - `/opt/atlas/config/environment.json`: integration configuration, file mode 0600, readable inside the container through a read-only mount. Never print, archive into source, or commit this file.
-- `ATLAS_OPERATOR_EMAIL=ishakovzakir0@gmail.com`. Administrator access still requires a verified sign-in with that exact email. Google and Telegram are configured; email OTP, phone and Apple were not configured on the old site and are not claimed to work.
+- `ATLAS_OPERATOR_EMAIL` is the owner's address in the runtime configuration (not repeated in the repository). Administrator access still requires a verified sign-in with that exact email. Google and Telegram are configured; email OTP, phone and Apple were not configured on the old site and are not claimed to work.
 
 The owner requested a fresh launch. Old Sites: 26 application tables cleared and 4 R2 objects deleted; account/session/order/document reads verified empty. Its audience is now owner-only custom access, all 17 environment entries removed, and the temporary maintenance endpoint removed from the active deployment. The platform deployment remains provisioned; it is no longer the public application. No old customer accounts, orders or documents were migrated. The new authentication secret invalidates old sessions.
 
 The fresh catalog has `bundledSyncDisabled=true`, so reading it does not restore demo cards. Existing stored catalogs without this optional flag remain compatible.
 
-## Shared edge
+## Shared edge (обновлено 8.12.2026)
 
-`prop-deskos-edge-1` already owns ports 80/443. It routes Atlas to `atlas-web:3000` on `prop-deskos_default`, sets the trusted upstream host/protocol and remote client IP, and obtains ordinary public Let's Encrypt certificates for the apex and www. The Node server accepts forwarded hosts only for those names.
+Порты 80/443 держит общий Caddy другого проекта (`prop-deskos-edge-1`, сеть `prop-deskos_default`). Маршрут Atlas — файл `/opt/edge/sites/atlas.caddy`, его подключает конфигурация этого Caddy; правится он на сервере, в репозитории его нет. Прежняя схема (`atlas-edge.service`, `watch-edge.py`, `atlas.Caddyfile`, дописывание маршрута в чужой Caddyfile) выведена из работы, файлы удалены 8.12.2026.
 
-Funded Lime deployments were observed to replace the Caddy container and source Caddyfile. `atlas-edge.service` watches for a new running container ID every three seconds, appends `/opt/atlas/edge/atlas.Caddyfile` to that container's existing configuration, validates it before installation and reloads without restarting the other project. It does not edit Funded Lime's source. An unknown pre-existing Atlas route makes it refuse to overwrite the configuration. Final ownership of a shared durable Caddy configuration should be agreed with the other project's maintainer; brief shared-edge restarts still affect both sites.
+Маршрут обязан сохранять:
+
+- `reverse_proxy atlas-web:3000` с `header_up Host atlasmarket.uz`, `header_up X-Forwarded-Host atlasmarket.uz`, `header_up X-Forwarded-Proto https`;
+- `header_up CF-Connecting-IP {remote_host}`. Сервер берёт адрес клиента из этого заголовка (лимиты входа и защита от перебора, `lib/auth/server.ts`). Caddy должен перезаписывать заголовок адресом соединения: без этой строки все клиенты выглядят одним адресом, а заголовок клиента прошёл бы как есть;
+- `www.atlasmarket.uz` → постоянное перенаправление на `https://atlasmarket.uz{uri}`, `request_body max_size 10MB`, `encode zstd gzip`, `header -Server`.
+
+Перезапуск общего Caddy затрагивает оба сайта; окончательное владение общей конфигурацией согласуется с владельцем другого проекта.
 
 ## Deployment from GitHub main
 
@@ -36,6 +42,8 @@ The release must include the catalog changes from PR #138. The VPS builds and ch
 The service shares `/opt/atlas/.compose-update.lock` with manual releases. It checks that GitHub still points at the built SHA and that Compose and the active container are the versions it read before the build. Only the Atlas `web` service is recreated. State, integration configuration and the edge network use the existing mounts and connections. A failed production check restores the previous image. The journal records the full SHA and outcome. A failed SHA is eligible for another automatic attempt after 30 minutes. A new main commit can proceed on the next tick.
 
 Applied SQL files must stay byte-identical. For new SQL files the deployer runs the existing backup service before promotion. Keep new migrations compatible with the previous image for rollback.
+
+После успешной выкладки (8.12.2026) `deploy-main.sh` оставляет три образа Atlas: работающий, образ для отката (`atlas-rollback:previous`) и один более ранний. Остальные теги `atlas-web:*` и висящие образы с меткой источника Atlas удаляются; ошибка удаления выкладку не прерывает. Кэш сборок Docker общий с другим проектом, скрипт его не чистит; при нехватке места владелец решает вручную (`docker system df`).
 
 ### Install and operate
 
@@ -63,6 +71,55 @@ The image workdir must remain `/srv/atlas`. The Linux build checks that the home
 
 Install the two unit files from this directory after deploying the corresponding image, then run `systemctl daemon-reload`, `systemctl enable --now atlas-catalog-stock.timer` and `systemctl list-timers atlas-catalog-stock.timer --no-pager`. Review results using `journalctl -u atlas-catalog-stock.service --no-pager -n 10`. Disable the timer before rolling back to a build without `/api/internal/catalog-stock`.
 
+## Почасовое обновление каталога и монитор импорта (8.12.2026)
+
+Раньше почасовой вызов `/api/internal/catalog-refresh` шёл с таймера на выведенном из работы сервере UpCloud (`deploy/upcloud/atlas-catalog-refresh.*`), а Cloudflare Worker `workers/catalog-refresh` указывал на старый адрес Sites; монитор импорта (`workers/import-monitor`) не был развёрнут. Оба Worker удалены из репозитория, юниты UpCloud больше не используются. Теперь оба вызова делают таймеры этого сервера, по образцу `atlas-catalog-stock`: скрипт выполняется внутри `atlas-web` (`docker exec`), подписывает запрос на `http://127.0.0.1:3000` секретом из смонтированной конфигурации (`scripts/vps-internal-job.mjs`) и пишет в журнал только счётчики и статусы.
+
+- `atlas-catalog-refresh.timer` — раз в час (случайная задержка до 5 минут): `scripts/vps-catalog-refresh.mjs` → `/api/internal/catalog-refresh` с `ATLAS_CATALOG_REFRESH_SECRET`. Маршрут проверяет карточки, которым пора, проводит задания Bright Data в учёт и удаляет партию старых сканов паспортов. Проверка наличия каждые 2 минуты держит ту же аренду, поэтому ответ 409 повторяется каждые 15 секунд до трёх минут.
+- `atlas-import-monitor.timer` — каждые 10 минут: `scripts/vps-import-monitor.mjs` → `/api/internal/import-monitor` с отдельным `ATLAS_IMPORT_MONITOR_SECRET`. Запрос передаёт `X-Forwarded-Host: atlasmarket.uz` и `X-Forwarded-Proto: https` (сервер доверяет им для своих имён, `VINEXT_TRUSTED_HOSTS`), поэтому маршрут считает вызов рабочим сайтом и отправляет владельцу 🔴/🟢 о шлюзе и сводку в 10:00 по Ташкенту.
+
+Установка — в разделе «Установка таймеров 8.12.2026» ниже. Перед откатом на сборку без `scripts/vps-catalog-refresh.mjs` и `scripts/vps-import-monitor.mjs` отключите оба таймера.
+
+### Установка таймеров 8.12.2026
+
+1. Секрет монитора (один раз, лучше до выкладки: новая сборка пересоздаст контейнер и прочитает его). Значение не выводится:
+
+~~~sh
+python3 - <<'PY'
+import json, secrets
+path = '/opt/atlas/config/environment.json'
+with open(path, 'r+', encoding='utf-8') as file:
+    data = json.load(file)
+    if str(data.get('ATLAS_IMPORT_MONITOR_SECRET', '')).strip():
+        print('ATLAS_IMPORT_MONITOR_SECRET already set')
+    else:
+        data['ATLAS_IMPORT_MONITOR_SECRET'] = secrets.token_hex(32)
+        file.seek(0); json.dump(data, file, indent=2); file.truncate()
+        print('ATLAS_IMPORT_MONITOR_SECRET added')
+PY
+~~~
+
+   Если сборка с этими скриптами уже работает, перечитайте конфигурацию перезапуском под замком выкладки: `flock /opt/atlas/.compose-update.lock docker restart atlas-web`.
+
+2. После того как `atlas-main-deploy` выложил коммит с этими файлами, установите юниты из выложенной ревизии:
+
+~~~sh
+rev=$(cat /var/lib/atlas-main-deploy/deployed-revision)
+tmp=$(mktemp -d)
+git --git-dir=/var/lib/atlas-main-deploy/repository.git archive "$rev" deploy/vps | tar -x -C "$tmp"
+docker exec atlas-web sh -c 'test -f scripts/vps-catalog-refresh.mjs && test -f scripts/vps-import-monitor.mjs' \
+  && echo 'scripts present' || echo 'STOP: atlas-web does not run the new build yet'
+install -m 0644 "$tmp"/deploy/vps/atlas-catalog-refresh.{service,timer} "$tmp"/deploy/vps/atlas-import-monitor.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now atlas-catalog-refresh.timer atlas-import-monitor.timer
+systemctl start atlas-import-monitor.service atlas-catalog-refresh.service
+journalctl -u atlas-import-monitor.service -u atlas-catalog-refresh.service -n 20 --no-pager
+systemctl list-timers 'atlas-*' --no-pager
+rm -rf "$tmp"
+~~~
+
+   В журнале ожидается `atlas_import_monitor` с `"live":true` и `atlas_catalog_refresh` с `"outcome":"success"`. `"stage":"http_401"` у монитора значит, что контейнер ещё не прочитал новый секрет (шаг 1).
+
 ## Backups and verification
 
 `atlas-backup.timer` runs at 02:15 UTC with up to 120 s jitter, retaining seven days in `/opt/atlas/backups`. The backup includes an online SQLite snapshot (integrity checked), private objects and configuration; files are root-private. Object copying is not transactionally synchronized with database writes; pause document writes for a strict point-in-time restore. Off-server backup is not configured.
@@ -73,8 +130,9 @@ Validated: 1160 tests, lint, default Worker build, VPS Linux build and chunk che
 
 `atlas-watchdog.timer` каждые 2 минуты запускает `/opt/atlas/watchdog.py` (`deploy/vps/watchdog.py`). Он появился после аварии 3.11.2026: Redis другого проекта на общем сервере разросся до 10,6 ГБ памяти и 151 ГБ незавершённых снимков, диск заполнился, сайт перестал отвечать.
 
-- Диск занят больше чем на 85 %: удаляет снимки Redis `temp-*.rdb` и `temp-rewriteaof-*.aof` старше 2 часов, кэш сборок Docker старше 3 дней, старые образы и архивы Atlas, журнал больше 200 МБ. Базы, `dump.rdb`, `appendonly` и чужие контейнеры не трогает.
-- Atlas не ответил 3 проверки подряд: перезапускает `atlas-web`.
+- Диск занят больше чем на 85 %: удаляет снимки Redis `temp-*.rdb` и `temp-rewriteaof-*.aof` старше 2 часов, старые образы и архивы Atlas, журнал больше 200 МБ. Базы, `dump.rdb`, `appendonly` и чужие контейнеры не трогает. С 8.12.2026 не чистит кэш сборок Docker: он общий с другим проектом, и ограничить очистку кэшем Atlas нельзя.
+- Здоровье проверяет лёгким `GET /api/auth/methods` с `Host: atlasmarket.uz` (как `deploy-main.sh`), а не главной страницей с каталогом.
+- Atlas не ответил 3 проверки подряд: перезапускает `atlas-web` под тем же замком, что и выкладка (`/opt/atlas/.compose-update.lock`). Пока идёт выкладка, перезапуск откладывается: она сама возвращает прежний образ при сбое, а счётчик сохраняется до следующей проверки.
 - Шлёт в Telegram владельцу (тот же адрес, что у монитора импорта), не чаще раза в час на каждую проблему, и отдельно — когда проблема ушла:
   - диск занят от 90 %;
   - свободной памяти меньше 700 МБ (с тремя самыми тяжёлыми контейнерами);
