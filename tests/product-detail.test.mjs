@@ -159,3 +159,11 @@ test('owner decision 2 November 2026: the bar button has one look on every width
   assert.doesNotMatch(css, /\.(lo-sticky|pd-bar-sheet)[^{]*\.btn > svg:last-child \{ display: none; \}/, 'no width hides an arrow any more');
   assert.match(css, /\.basket-sticky:not\(\.pd-bar\) \.btn > svg \{ display: none; \}/, 'the product bar keeps its spinner on narrow phones');
 });
+
+// Audit 8.12.2026: an importer's «Объём» axis read "Size" in English; it is "Volume", as in lib/market/variant-axes.ts.
+test('the volume axis is called Volume in English on the order-by-link and product pages', async () => {
+  const { axisLabel } = await import('../lib/market/variant-axes.ts');
+  const order = readFileSync(new URL('../app/global-link-order.tsx', import.meta.url), 'utf8');
+  assert.match(order, /key === "объём" \|\| key === "объем" \? tx\("Объём", "Hajm", "Volume"\)/);
+  assert.deepEqual(axisLabel('Объём'), ['Объём', 'Hajm', 'Volume']);
+});

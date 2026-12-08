@@ -653,7 +653,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     const key = label.replace(/\s+/g, " ").trim().toLowerCase();
     return key === "размер" || key === "size" ? tx("Размер", "O‘lcham", "Size")
       : key === "size us" ? tx("Размер · US", "O‘lcham · US", "Size · US")
-      : key === "объём" || key === "объем" ? tx("Объём", "Hajm", "Size")
+      : key === "объём" || key === "объем" ? tx("Объём", "Hajm", "Volume")
       : key === "вариант" ? tx("Вариант", "Variant", "Option")
       : key === "band / cup" ? tx("Обхват / чашка", "Aylana / chashka", "Band / cup")
       : tx(...axisLabel(label));
