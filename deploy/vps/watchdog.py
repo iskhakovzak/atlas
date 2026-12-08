@@ -33,6 +33,9 @@ DISK_ALERT_PCT = 90
 MEM_ALERT_MB = 700
 ALERT_EVERY_S = 3600
 ATLAS_FAILS_BEFORE_RESTART = 3
+# One slow answer is not an outage (8 Dec 2026: an hourly drop_caches cron made the first request after it take
+# 18 s). The owner hears about Atlas only after two failed checks in a row, about four minutes.
+ATLAS_FAILS_BEFORE_ALERT = 2
 
 
 def run(*args, timeout=120):
@@ -189,8 +192,8 @@ def main():
     if atlas_ok():
         state['atlas_fails'] = 0
     else:
-        state['atlas_fails'] = state.get('atlas_fails', 0) + 1
-        if state['atlas_fails'] >= ATLAS_FAILS_BEFORE_RESTART:
+        state['atlas_fails'] = fails = state.get('atlas_fails', 0) + 1
+        if fails >= ATLAS_FAILS_BEFORE_RESTART:
             running = run('docker', 'inspect', 'atlas-web', '--format', '{{.State.Running}}') == 'true'
             if not DRY:
                 if running:
@@ -199,7 +202,9 @@ def main():
                     run('docker', 'compose', '-p', 'atlas', '-f', str(ROOT / 'compose.yml'), 'up', '-d', timeout=300)
             actions.append('Atlas не отвечал 3 проверки подряд — контейнер перезапущен')
             state['atlas_fails'] = 0
-        problems['atlas'] = 'atlasmarket.uz не отвечает на сервере.'
+        # Already reported and still failing (also right after a restart reset the count): not «устранена» yet.
+        if fails >= ATLAS_FAILS_BEFORE_ALERT or 'atlas' in state.get('sent', {}):
+            problems['atlas'] = 'atlasmarket.uz не отвечает на сервере.'
 
     sent = state.setdefault('sent', {})
     for key, text in problems.items():
