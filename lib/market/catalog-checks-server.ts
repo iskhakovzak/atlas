@@ -2,10 +2,10 @@ import {database} from './server.ts';
 import {catalogCheckOf,catalogCheckSchema,type CatalogCheck} from './catalog-checks.ts';
 import type {CatalogDocument} from './catalog-editor.ts';
 
-// Check records of catalog cards (migration 0029); see lib/market/catalog-checks.ts.
+// Check records of catalog cards (migration 0030); see lib/market/catalog-checks.ts.
 const missingTable=(error:unknown)=>/no such table/i.test(String((error as Error)?.message??error));
 
-/** Every stored check record; none before migration 0029. */
+/** Every stored check record; none before migration 0030. */
 export async function readCatalogChecks(db=database()):Promise<Map<string,CatalogCheck>>{
   let rows:{entry_id:string;state:string}[];
   try{rows=(await db.prepare('SELECT entry_id,state FROM market_catalog_checks').all<{entry_id:string;state:string}>()).results??[]}

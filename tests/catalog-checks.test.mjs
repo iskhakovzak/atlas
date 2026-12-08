@@ -5,7 +5,7 @@ import {importDraft} from '../lib/market/catalog-editor.ts';
 import {catalogCheckFlushAge,catalogCheckNeedsWrite,catalogCheckOf,catalogContentFingerprint,withCatalogChecks} from '../lib/market/catalog-checks.ts';
 import {tariff} from '../lib/market/domain.ts';
 
-// Store checks that find a card unchanged are recorded apart from the catalog (8 December 2026, migration 0029).
+// Store checks that find a card unchanged are recorded apart from the catalog (8 December 2026, migration 0030).
 const hour = 3_600_000;
 const owner = {userId:'email:owner@atlas.test',email:'owner@atlas.test'};
 const sourceUrl = 'https://www.hoka.com/products/check-fixture';

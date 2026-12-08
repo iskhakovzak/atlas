@@ -133,7 +133,7 @@ export const promoRedemptions=sqliteTable('market_promo_redemptions',{
  id:text('id').primaryKey(),codeId:text('code_id').notNull(),code:text('code').notNull(),userId:text('user_id').notNull(),batchId:text('batch_id').notNull(),orderIds:text('order_ids').notNull(),discount:integer('discount').notNull(),createdAt:integer('created_at').notNull(),returnedAt:integer('returned_at'),
 },table=>[uniqueIndex('idx_market_promo_redemptions_batch').on(table.batchId),index('idx_market_promo_redemptions_code').on(table.codeId,table.createdAt),index('idx_market_promo_redemptions_user').on(table.codeId,table.userId)]);
 
-// ---------- Tables of migrations 0021–0029 (brought into this file 8 December 2026) ----------
+// ---------- Tables of migrations 0021–0030 (brought into this file 8 December 2026) ----------
 // Those migrations were written by hand (triggers, partial and descending indexes, CHECK and foreign keys); the
 // definitions below describe the same tables so `npm run db:generate` diffs from the real schema (drizzle/meta,
 // tests/drizzle-schema.test.mjs). Triggers live only in the SQL files. Two differences drizzle cannot express: a
@@ -197,14 +197,14 @@ export const telegramOrderNoticeQueue=sqliteTable('market_telegram_order_notice_
  messageIndex:integer('message_index').notNull().default(0),attempts:integer('attempts').notNull().default(0),lease:text('lease'),
 },table=>[primaryKey({columns:[table.accountId,table.revision]}),index('market_telegram_order_notice_due').on(table.dueAt,table.queuedAt)]);
 
-// Customer catalog signals (0028, lib/market/catalog-signals-server.ts): 30 days and at most 5000 rows each.
+// Customer catalog signals (0029, lib/market/catalog-signals-server.ts): 30 days and at most 5000 rows each.
 export const catalogCustomerLinks=sqliteTable('market_catalog_customer_links',{
  id:text('id').primaryKey(),sourceUrl:text('source_url').notNull(),draft:text('draft').notNull(),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),
 },table=>[uniqueIndex('idx_market_catalog_customer_links_url').on(table.sourceUrl),index('idx_market_catalog_customer_links_updated').on(table.updatedAt)]);
 export const catalogAvailabilityReports=sqliteTable('market_catalog_availability_reports',{
  id:text('id').primaryKey(),productId:text('product_id').notNull(),sourceUrl:text('source_url').notNull(),answer:text('answer').notNull(),variant:text('variant'),reporterId:text('reporter_id').notNull(),createdAt:integer('created_at').notNull(),resolvedAt:integer('resolved_at'),
 },table=>[index('idx_market_catalog_availability_reports_product').on(table.productId,table.reporterId),index('idx_market_catalog_availability_reports_created').on(table.createdAt)]);
-// Store check records of catalog cards (0029, lib/market/catalog-checks.ts).
+// Store check records of catalog cards (0030, lib/market/catalog-checks.ts).
 export const catalogChecks=sqliteTable('market_catalog_checks',{
  entryId:text('entry_id').primaryKey(),state:text('state').notNull(),checkedAt:integer('checked_at').notNull(),
 });

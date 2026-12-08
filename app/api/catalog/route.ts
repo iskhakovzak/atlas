@@ -105,7 +105,7 @@ export async function POST(request:Request){try{
   }
   const {document,raw}=await readOperatorCatalog();
   if(document.revision!==revision)throw new HttpError(409, 'err_31');
-  // Customer links wait in their own table (migration 0028). Deleting one never touches the catalog; any other
+  // Customer links wait in their own table (migration 0029). Deleting one never touches the catalog; any other
   // command brings the named links into the catalog first and forgets them once the catalog write succeeds.
   if(command.kind==='delete-drafts'){
     const present=new Set(document.entries.map(entry=>entry.id)),ids=[...new Set(command.ids)];

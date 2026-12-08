@@ -203,7 +203,7 @@ export async function persistCatalog(next:CatalogDocument,previous:string|null,u
 }
 
 /**
- * Preserve a successful customer link import as an operator-reviewable draft, in its own table (migration 0028):
+ * Preserve a successful customer link import as an operator-reviewable draft, in its own table (migration 0029):
  * the catalog document is not rewritten and its 2000 places stay for the operator's cards. This is a narrow
  * server-side side effect of cart-add: it never publishes a card and only takes the verified source snapshot
  * produced by the authenticated action route. A page the catalog already has is skipped.

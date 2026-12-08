@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {catalogRefreshSchema,type CatalogDocument,type CatalogEntry} from './catalog-editor.ts';
 
 /**
- * Store checks outside the catalog document (8 December 2026, migration 0029). A scheduled check used to rewrite the
+ * Store checks outside the catalog document (8 December 2026, migration 0030). A scheduled check used to rewrite the
  * whole catalog even when the store confirmed the card unchanged (500–700 full copies a day, each kept a day). Now the
  * check bookkeeping of such a card (its `refresh`, the draft's `lastCheckError`, the confirmed dates and the
  * publication time a check renews) is a row of

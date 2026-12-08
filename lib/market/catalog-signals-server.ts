@@ -7,7 +7,7 @@ import type {Product} from './domain.ts';
 import type {Extracted} from '../importer/extract.ts';
 
 /**
- * Customer signals about the catalog (8 December 2026, migration 0028): link drafts from customer carts and customer
+ * Customer signals about the catalog (8 December 2026, migration 0029): link drafts from customer carts and customer
  * stock answers. They used to live in the shared catalog document, so every new cart link and every answer rewrote the
  * whole catalog and took one of its 2000 places. Each table now keeps 30 days and at most 5000 rows of its own.
  */
@@ -128,7 +128,7 @@ function reportFromRow(row:ReportRow){
   return parsed.success?[parsed.data]:[];
 }
 
-/** The newest open answers; none before migration 0028. */
+/** The newest open answers; none before migration 0029. */
 export async function openAvailabilityReports(db=database()):Promise<CatalogAvailabilityReport[]>{
   try{
     const rows=await db.prepare('SELECT id,product_id,source_url,answer,variant,reporter_id,created_at,resolved_at FROM market_catalog_availability_reports WHERE resolved_at IS NULL ORDER BY created_at DESC,id DESC LIMIT ?').bind(openReportLimit).all<ReportRow>();

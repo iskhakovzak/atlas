@@ -61,7 +61,7 @@ function applyResult(document:CatalogDocument,result:SourceCheck,now:number,rate
  * Rechecks at most five due, distinct-store cards. It reads the catalog again
  * after network work, so an editor's changes win over an older worker view.
  * Cards the store confirmed unchanged only get their check records (migration
- * 0029); the catalog is rewritten when a card changed or a public date is due.
+ * 0030); the catalog is rewritten when a card changed or a public date is due.
  */
 export async function refreshDueCatalog(now=Date.now(),fetcher:MerchantFetch=fetch):Promise<CatalogRefreshResult>{
   // Once after 8 December 2026 (and a no-op after): customer drafts and answers leave the catalog document.

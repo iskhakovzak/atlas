@@ -20,12 +20,12 @@ test('admin auto import publishes exact available prices and preserves options t
  globalThis.__adminAutoTestDb=db;
  const stub='data:text/javascript,'+encodeURIComponent('export const database=()=>globalThis.__adminAutoTestDb; export const deferBackground=task=>{task.catch(()=>{})}; export class HttpError extends Error {constructor(status,message){super(message);this.status=status}}');
  const editorUrl=JSON.stringify(new URL('../lib/market/catalog-editor.ts',import.meta.url).href);
- // Customer signals live in their own tables (migration 0028); this fixture database has none, which reads as empty.
+ // Customer signals live in their own tables (migration 0029); this fixture database has none, which reads as empty.
  const signals=(await readFile(new URL('../lib/market/catalog-signals-server.ts',import.meta.url),'utf8')).replace("'./server.ts'",JSON.stringify(stub)).replace("'./catalog-editor.ts'",editorUrl);
  let code=await readFile(new URL('../lib/market/catalog-server.ts',import.meta.url),'utf8');
  code=code.replace("'./server'",JSON.stringify(stub)).replace("'./catalog-editor'",editorUrl).replace("'./catalog-storage'",JSON.stringify(new URL('../lib/market/catalog-storage.ts',import.meta.url).href))
   .replace("'./catalog-signals-server'",JSON.stringify('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(signals))));
- // Store check records too (migration 0029): absent here, so every check rewrites the catalog as before.
+ // Store check records too (migration 0030): absent here, so every check rewrites the catalog as before.
  const checksUrl=JSON.stringify(new URL('../lib/market/catalog-checks.ts',import.meta.url).href);
  const checks=(await readFile(new URL('../lib/market/catalog-checks-server.ts',import.meta.url),'utf8')).replace("'./server.ts'",JSON.stringify(stub)).replace("'./catalog-checks.ts'",checksUrl);
  code=code.replace("'./catalog-checks'",checksUrl).replace("'./catalog-checks-server'",JSON.stringify('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(checks))));

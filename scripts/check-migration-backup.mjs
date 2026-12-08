@@ -20,7 +20,7 @@ export const requiredTables = Object.freeze([
   'market_telegram_outbox', 'market_customer_activity', 'market_telegram_tickets', 'market_telegram_prompts',
   'market_telegram_preferences', 'market_customer_engagement', 'market_telegram_contacts',
   'market_telegram_order_notice_queue',
-  // 0028–0029: customer catalog signals and catalog check records.
+  // 0029–0030: customer catalog signals and catalog check records.
   'market_catalog_customer_links', 'market_catalog_availability_reports', 'market_catalog_checks',
 ]);
 

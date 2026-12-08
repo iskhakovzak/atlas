@@ -202,14 +202,14 @@
       "idx": 28,
       "version": "6",
       "when": 1796688000000,
-      "tag": "0028_catalog_customer_signals",
+      "tag": "0029_catalog_customer_signals",
       "breakpoints": true
     },
     {
       "idx": 29,
       "version": "6",
       "when": 1796725569311,
-      "tag": "0029_catalog_checks",
+      "tag": "0030_catalog_checks",
       "breakpoints": true
     }
   ]

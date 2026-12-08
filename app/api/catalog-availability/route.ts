@@ -9,7 +9,7 @@ const reportSchema=z.object({
   answer:z.enum(['available','unavailable']),variant:z.string().trim().max(140).optional(),
 });
 
-/** A customer's stock answer goes to its own table (migration 0028); the shared catalog is not rewritten. */
+/** A customer's stock answer goes to its own table (migration 0029); the shared catalog is not rewritten. */
 export async function POST(request:Request){try{
   sameOrigin(request);const user=await identity(),payload=reportSchema.safeParse(await requestJson(request,10000));
   if(!payload.success)throw new HttpError(400,'Не удалось сохранить ответ о наличии.');

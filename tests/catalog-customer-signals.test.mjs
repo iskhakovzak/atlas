@@ -4,7 +4,7 @@ import {routeHarness} from './support/route-harness.mjs';
 import {importDraft} from '../lib/market/catalog-editor.ts';
 import {tariff} from '../lib/market/domain.ts';
 
-// Customer link drafts and stock answers live in their own tables (8 December 2026, migration 0028).
+// Customer link drafts and stock answers live in their own tables (8 December 2026, migration 0029).
 const owner = {userId:'email:owner@atlas.test',email:'owner@atlas.test'};
 const buyer = {userId:'email:buyer@atlas.test',email:'buyer@atlas.test'};
 const sourceUrl = 'https://www.hoka.com/products/customer-signal-fixture';
