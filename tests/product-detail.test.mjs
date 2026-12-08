@@ -146,7 +146,7 @@ test('review fixes: a browsed catalog card leaves no draft, the dated sum is an 
   for (const locale of ['ru', 'uz', 'oz', 'en']) assert.ok(productDetailCopy[locale].approxTotal, locale);
   const page = source('app/catalog/p/[id]/page.tsx');
   assert.match(page, /const findProduct = cache\(/, 'one catalog read per request');
-  assert.match(page, /<Marketplace view="products" crumb=\{productTitle\(product\.name, product\.brand\)\} crumbPath=\{productPath\(product\.id\)\}>/);
+  assert.match(page, /<Marketplace view="products" crumb=\{productTitle\(product\.name, product\.brand\)\} crumbPath=\{productPath\(product\.id\)\} consentGhost=\{<ConsentGhost\/>\}>/);
 });
 
 test('owner decision 2 November 2026: the bar button has one look on every width, no arrow on the page or in the sheet', () => {
@@ -158,4 +158,22 @@ test('owner decision 2 November 2026: the bar button has one look on every width
   const css = source('app/styles/link-pages.css');
   assert.doesNotMatch(css, /\.(lo-sticky|pd-bar-sheet)[^{]*\.btn > svg:last-child \{ display: none; \}/, 'no width hides an arrow any more');
   assert.match(css, /\.basket-sticky:not\(\.pd-bar\) \.btn > svg \{ display: none; \}/, 'the product bar keeps its spinner on narrow phones');
+});
+
+// Audit 8.12.2026: an importer's «Объём» axis read "Size" in English; it is "Volume", as in lib/market/variant-axes.ts.
+test('the volume axis is called Volume in English on the order-by-link and product pages', async () => {
+  const { axisLabel } = await import('../lib/market/variant-axes.ts');
+  const order = readFileSync(new URL('../app/global-link-order.tsx', import.meta.url), 'utf8');
+  assert.match(order, /key === "объём" \|\| key === "объем" \? tx\("Объём", "Hajm", "Volume"\)/);
+  assert.deepEqual(axisLabel('Объём'), ['Объём', 'Hajm', 'Volume']);
+});
+
+// Audit 8.12.2026: a store price in another currency was written the English way for uz/oz ("RON 129.90") next to
+// "$129,90"; Uzbek in both scripts now uses the Russian number style everywhere, as usdText and formatPriceUsd do.
+test('store prices in other currencies use one number style for ru, uz and oz', () => {
+  for (const [file, variable] of [['app/shopping.tsx', 'locale'], ['app/checkout-view.tsx', 'locale'], ['app/global-link-order.tsx', 'lang']]) {
+    const text = source(file);
+    assert.match(text, new RegExp(`new Intl\\.NumberFormat\\(${variable} === "en" \\? "en-US" : "ru-RU", \\{ style: "currency"`), file);
+    assert.doesNotMatch(text, new RegExp(`new Intl\\.NumberFormat\\(${variable} === "ru" \\? "ru-RU" : "en-US", \\{ style: "currency"`), file);
+  }
 });

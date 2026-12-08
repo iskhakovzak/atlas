@@ -56,7 +56,8 @@ const parcelsDiffer = (countries: string[]) => new Set(countries).size > 1;
 /** An amount in the store's currency, e.g. "$29,99" or "129,90 RON"; dollars sign first, as everywhere on the site (usdText). */
 function sourceMoney(amount: number, currency: string, locale: Locale) {
   if (currency === "USD") return usdText(amount, locale);
-  try { return new Intl.NumberFormat(locale === "ru" ? "ru-RU" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
+  // Uzbek in both scripts writes numbers as Russian does ("129,90 RON"), like the dollars beside them (usdText).
+  try { return new Intl.NumberFormat(locale === "en" ? "en-US" : "ru-RU", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
   catch { return `${amount} ${currency}`; }
 }
 /** Store price as the shop shows it. */

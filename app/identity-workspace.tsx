@@ -10,7 +10,8 @@ import {AlertTriangle,ArrowRight,Check,FileCheck2,LoaderCircle,Plus,ShieldCheck,
 import { toast } from "@/lib/market/toast";
 import {useMarket} from "@/lib/market/store";
 import {formatSum} from "@/lib/market/format";
-import {docsCopy,formatDateTime,formatLongDate,orderCount,recipientCopy} from "@/lib/market/customer-copy";
+import {formatDateTime,formatLongDate,orderCount} from "@/lib/market/customer-copy";
+import {docsCopy,recipientCopy} from "@/lib/market/account-copy";
 import {courierAllowanceUsd} from "@/lib/market/customs";
 import {Empty} from "./market-ui";
 import {Modal} from "./modal";

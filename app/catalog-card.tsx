@@ -83,7 +83,7 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
   const costs = costsAt(item, speed, pricing);
   const priceRange=catalogPriceSpread(product);
   const from=locale==='ru'?'от ':locale==='en'?'from ':'';
-  const storePriceText = needsPrice ? (hasRecordedPrice ? fmt(product.sourcePrice!, product.sourceCurrency!) : cc.checkPrice) : (priceRange?from:'')+fmt(item.usd ?? product.usd, 'USD')+(priceRange&&locale!=='ru'&&locale!=='en'?' dan':'');
+  const storePriceText = needsPrice ? (hasRecordedPrice ? fmt(product.sourcePrice!, product.sourceCurrency!) : cc.checkPrice) : (priceRange?from:'')+fmt(item.usd ?? product.usd, 'USD')+(priceRange&&locale!=='ru'&&locale!=='en'?uzText(locale,' dan'):'');
   const open = (event: MouseEvent<HTMLElement>) => {
     event.currentTarget.focus({ preventScroll: true });
     select(product);

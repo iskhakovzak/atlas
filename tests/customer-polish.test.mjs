@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountCopy, cartCopy } from '../lib/market/customer-copy.ts';
+import { cartCopy } from '../lib/market/customer-copy.ts';
+import { accountCopy } from '../lib/market/account-copy.ts';
 import { dealCopy } from '../lib/market/deal-copy.ts';
 import { routeTitle, ui } from '../lib/market/i18n.ts';
 import { localizeLegacyStoredCopy } from '../lib/market/history-copy.ts';

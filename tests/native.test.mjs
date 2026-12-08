@@ -190,3 +190,22 @@ test('Android shell: shortcuts open site pages the app accepts, the release conf
  const ignored=read('android/.gitignore');
  for(const pattern of ['*.jks','*.keystore','keystore.properties'])assert(ignored.split(/\r?\n/).includes(pattern),pattern);
 });
+
+// Audit 8.12.2026: the app's offline page (server.errorPath) — Uzbek first and all four languages, «Retry» back to the
+// page that failed, and an AA-contrast caption.
+test('the offline page speaks the phone\'s language, retries the failed page and keeps AA contrast',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const page=readFileSync(new URL('../mobile/www/error.html',import.meta.url),'utf8');
+ assert.match(page,/<html lang="uz">/);
+ assert.ok(page.indexOf('<h1 id="title" lang="uz">')<page.indexOf('lang="ru">Нет соединения'),'Uzbek before Russian without scripts');
+ for(const key of ['uz','oz','ru','en'])assert.match(page,new RegExp(`\n  ${key}:\{lang:'`),key);
+ assert.match(page,/Atlas билан алоқа йўқ/);
+ assert.match(page,/var key=\/\^uz-cyrl\/\.test\(wanted\)\?'oz':\/\^ru\/\.test\(wanted\)\?'ru':\/\^en\/\.test\(wanted\)\?'en':'uz';/);
+ assert.match(page,/if\(window\.history\.length>1\)window\.history\.back\(\);\r?\n  else window\.location\.replace\(home\);/);
+ assert.doesNotMatch(page,/addEventListener\('click',function\(\)\{window\.location\.replace/);
+ // The caption: 5.13:1 on white and 5.37:1 on the dark card (was 3.16:1 and 4.02:1).
+ const contrast=(fg,bg)=>{const l=c=>{const v=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)/255).map(x=>x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4);return 0.2126*v[0]+0.7152*v[1]+0.0722*v[2]};const [a,b]=[l(fg),l(bg)].sort((x,y)=>y-x);return (a+0.05)/(b+0.05)};
+ const light=/small\{[^}]*color:(#[0-9a-f]{6})/.exec(page)[1],dark=/button\{background:#2f6a52\}small\{color:(#[0-9a-f]{6})\}/.exec(page)[1];
+ assert.ok(contrast(light,'#ffffff')>=4.5,light);
+ assert.ok(contrast(dark,'#121a16')>=4.5,dark);
+});

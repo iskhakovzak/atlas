@@ -27,12 +27,12 @@ export type HomeCopy = {
   /** Three steps (owner, 1.11.2026: was four): the link, the bill and payment, the parcel in Tashkent. */
   how: { title: string; steps: [Step, Step, Step]; paymentsLabel: string; deliveryLabel: string; courier: string; allStores: (count: number) => string };
   example: {
-    title: string; product: (usd: string) => string; days: (min: number, max: number) => string;
+    /** The days of the example's delivery, named by its speed (the example follows the default speed, express since 29.11.2026). */
+    title: string; product: (usd: string) => string; days: (min: number, max: number, speed: 'express' | 'standard') => string;
     item: string; itemNote: (usd: string) => string; totalUsd: (usd: string) => string;
     /** «Atlas service» and delivery as two lines, as in the real bill (cart, checkout, orders; owner, 2 November 2026). */
     service: string;
     /** Under the «Atlas service» line: what its sum holds. */
-    serviceNote: (percent: string) => string;
     delivery: string; deliveryNote: (weight: string, perKg: string) => string;
     reserve: string; reserveNote: (packaging: string) => string; reserveHelp: string; total: string;
     dutyTitle: (allowance: string) => string; dutyUsed: (used: string, left: string) => string;
@@ -84,12 +84,11 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     },
     example: {
       title: 'Пример счёта', product: usd => `кроссовки Nike за ${usd}`,
-      days: (min, max) => `обычная доставка, ${min}–${max} ${ruDays(max)}`,
+      days: (min, max, speed) => `${speed === 'express' ? 'экспресс-доставка' : 'обычная доставка'}, ${min}–${max} ${ruDays(max)}`,
       item: 'Цена товара',
       itemNote: usd => `${usd} по курсу Atlas`,
       totalUsd: usd => `≈ ${usd} вместе с доставкой в Ташкент`,
       service: 'Сервис Atlas',
-      serviceNote: (percent) => `Комиссия ${percent}: выкуп, проверка и упаковка`,
       delivery: 'Доставка', deliveryNote: (weight, perKg) => `${weight} кг × ${perKg}`,
       reserve: 'Возвратный резерв', reserveNote: packaging => `В расчёт веса заложено ${packaging} кг запаса на упаковку. После взвешивания неиспользованную сумму вернём на баланс.`,
       reserveHelp: 'Запас на случай, если посылка окажется тяжелее расчётной. После взвешивания на складе неиспользованную часть вернём на ваш баланс Atlas. Если доставка выйдет дороже резерва, сначала согласуем доплату с вами.',
@@ -165,12 +164,11 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     },
     example: {
       title: 'Hisob namunasi', product: usd => `Nike krossovkalari, ${usd}`,
-      days: (min, max) => `oddiy yetkazib berish, ${min}–${max} ish kuni`,
+      days: (min, max, speed) => `${speed === 'express' ? 'ekspress yetkazib berish' : 'oddiy yetkazib berish'}, ${min}–${max} ish kuni`,
       item: 'Tovar narxi',
       itemNote: usd => `${usd}, Atlas kursi bilan`,
       totalUsd: usd => `Toshkentga yetkazish bilan ≈ ${usd}`,
       service: 'Atlas xizmati',
-      serviceNote: (percent) => `Komissiya ${percent}: xarid, tekshiruv va qadoqlash`,
       delivery: 'Yetkazib berish', deliveryNote: (weight, perKg) => `${weight} kg × ${perKg}`,
       reserve: 'Qaytariladigan zaxira', reserveNote: packaging => `Vazn hisobiga qadoq uchun ${packaging} kg zaxira kiritilgan. Omborda tortilgach, ishlatilmagan summa balansga qaytariladi.`,
       reserveHelp: 'Jo‘natma hisoblangandan og‘irroq chiqsa, ehtiyot uchun qo‘yiladi. Omborda tortilgandan keyin ishlatilmagan qismi Atlas balansingizga qaytariladi. Yetkazib berish zaxiradan qimmatroq bo‘lsa, qo‘shimcha to‘lovni avval siz bilan kelishamiz.',
@@ -246,12 +244,11 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     },
     example: {
       title: 'Example bill', product: usd => `Nike sneakers, ${usd}`,
-      days: (min, max) => `standard delivery, ${min}–${max} business days`,
+      days: (min, max, speed) => `${speed === 'express' ? 'express delivery' : 'standard delivery'}, ${min}–${max} business days`,
       item: 'Item price',
       itemNote: usd => `${usd} at the Atlas rate`,
       totalUsd: usd => `≈ ${usd} including delivery to Tashkent`,
       service: 'Atlas service',
-      serviceNote: (percent) => `${percent} fee: purchase, inspection and packing`,
       delivery: 'Delivery', deliveryNote: (weight, perKg) => `${weight} kg × ${perKg}`,
       reserve: 'Refundable reserve', reserveNote: packaging => `Estimated weight includes a ${packaging} kg packaging allowance. Any unused amount returns to your balance after weighing.`,
       reserveHelp: 'A buffer in case the parcel is heavier than estimated. After warehouse weighing, any unused part returns to your Atlas balance. If delivery costs more than the reserve, we agree the extra payment with you first.',

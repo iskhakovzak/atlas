@@ -13,7 +13,8 @@ import { cartCustomsEstimate, cartGoodsUsd } from "@/lib/market/allowance";
 import { courierAllowanceUsd } from "@/lib/market/customs";
 import { capitalizeFirst, capitalizeWords } from "@/lib/market/text-case";
 import { isServedRegion, onlyServedCity, regionLabel, streets, suggestions, uzPhone, uzPhoneDigits } from "@/lib/market/addresses";
-import { cartCopy, recipientCopy } from "@/lib/market/customer-copy";
+import { cartCopy } from "@/lib/market/customer-copy";
+import { recipientCopy } from "@/lib/market/account-copy";
 import { checkoutCopy, promoCodeText } from "@/lib/market/checkout-copy";
 import { calcCopy } from "@/lib/market/calc-copy";
 import { deliverySpeedOptions, fasterText } from "@/lib/market/delivery-speed";
@@ -73,7 +74,8 @@ function focusCheckoutField(id: string) {
 
 const storeMoney = (amount: number, currency: string, locale: Locale) => {
   if (currency === "USD") return usdText(amount, locale);
-  try { return new Intl.NumberFormat(locale === "ru" ? "ru-RU" : "en-US", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount} ${currency}`; }
+  // Uzbek in both scripts writes numbers as Russian does ("129,90 RON"), like the dollars beside them (usdText).
+  try { return new Intl.NumberFormat(locale === "en" ? "en-US" : "ru-RU", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount} ${currency}`; }
 };
 /** A line's quote is past its 15 minutes (read when «Оплатить» is pressed, not during render). */
 const quoteExpired = (lines: CartItem[]) => lines.length > 0 && Date.now() >= Math.min(...lines.map((item) => item.quote.expiresAt));

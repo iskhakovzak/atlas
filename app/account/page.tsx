@@ -1,4 +1,5 @@
 import Marketplace from '../marketplace';
+import { ConsentGhost } from '../consent-ghost';
 import { AccountView } from '../account-views';
 import type { Metadata } from 'next';
 import { pageLocale } from '../page-locale';
@@ -13,4 +14,4 @@ import '../styles/catalog-cards.css';
 import '../profile.css';
 export async function generateMetadata(): Promise<Metadata> { return privateMetadata('account', await pageLocale()); }
 export const dynamic='force-dynamic';
-export default function Page(){return <Marketplace view="account"><AccountView/></Marketplace>;}
+export default function Page(){return <Marketplace view="account" consentGhost={<ConsentGhost/>}><AccountView/></Marketplace>;}

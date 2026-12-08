@@ -372,3 +372,9 @@ test('templates: filling, ranking, search in any language, every text complete',
   }
   assert.match(templateWords(template('passport').text,'oz'),/[А-Яа-яЎўҚқҒғҲҳ]/);
 });
+
+// Audit 8.12.2026: a new cart starts at express (29.11.2026), so the drafted replies must not call standard the default.
+test('the reply prompt names express as the default delivery speed',()=>{
+  assert.match(aiSystemPrompt,/International delivery per kg: express \$[\d.]+ \(the default\), standard \$[\d.]+\./);
+  assert.doesNotMatch(aiSystemPrompt,/standard \$[\d.]+ \(the default\)/);
+});

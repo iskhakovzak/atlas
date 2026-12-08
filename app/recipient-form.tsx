@@ -3,7 +3,7 @@ import {capitalizeFirst,capitalizeWords} from '@/lib/market/text-case';
 import {useId,useState,type FormEvent} from 'react';
 import {Check,Loader2} from 'lucide-react';
 import {Checkbox} from '@/components/ui/checkbox';
-import {recipientCopy} from '@/lib/market/customer-copy';
+import {recipientCopy} from '@/lib/market/account-copy';
 import {cities,isServedRegion,onlyServedCity,regionCapital,regionLabel,regions,streets,suggestions,uzPhone,uzPhoneDigits} from '@/lib/market/addresses';
 import {UzPhoneInput} from './phone-input';
 import {isPostalCode,type DeliveryProfile,type SavedDeliveryProfile} from '@/lib/market/domain';

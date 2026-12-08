@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {atlasServiceFee, deliveryPerKgUsd, standardDeliveryPerKgUsd} from './domain.ts';
+import {atlasServiceFee, defaultDeliverySpeed, deliveryPerKgUsd, standardDeliveryPerKgUsd} from './domain.ts';
 import {courierAllowanceUsd} from './customs.ts';
 
 /**
@@ -103,7 +103,8 @@ export const aiSystemPrompt = [
   '',
   'Facts you may use:',
   `- Atlas service fee: ${percent(atlasServiceFee)}% of the goods price only (not of delivery or customs).`,
-  `- International delivery per kg: standard $${standardDeliveryPerKgUsd} (the default), express $${deliveryPerKgUsd}. The exact delivery total is known after the parcel is weighed at the warehouse.`,
+  // The speed a new cart starts with (express since 29.11.2026) is named as the default.
+  `- International delivery per kg: express $${deliveryPerKgUsd}${defaultDeliverySpeed === 'express' ? ' (the default)' : ''}, standard $${standardDeliveryPerKgUsd}${defaultDeliverySpeed === 'standard' ? ' (the default)' : ''}. The exact delivery total is known after the parcel is weighed at the warehouse.`,
   `- Customs: purchases up to $${courierAllowanceUsd} a month per recipient enter duty-free; above that, duty applies and is shown in the cart before payment.`,
   '- Delivery only within Tashkent.',
   '- The customs declaration needs the recipient passport: the customer adds it on the website (Profile → Documents). Never ask for passport data, card details, SMS codes or passwords in the chat.',

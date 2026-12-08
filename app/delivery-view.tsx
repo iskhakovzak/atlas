@@ -3,7 +3,7 @@ import {useId,useState} from 'react';
 import {ArrowRight,Info,Link2,PackageCheck,Scale,ShieldCheck,Truck} from 'lucide-react';
 import Link from '@/components/site-link';
 import {useMarket} from '@/lib/market/store';
-import {deliveryPerKgUsdFor,deliverySpeeds,perKgSoumFor,pricingForCountry,type DeliverySpeed} from '@/lib/market/domain';
+import {defaultDeliverySpeed,deliveryPerKgUsdFor,deliverySpeeds,perKgSoumFor,pricingForCountry,type DeliverySpeed} from '@/lib/market/domain';
 import {courierAllowanceUsd} from '@/lib/market/customs';
 import {combinedShipmentWeight} from '@/lib/market/world';
 import {deliveryCopy} from '@/lib/market/delivery-copy';
@@ -97,7 +97,8 @@ function DeliveryCalculator({rows,locale}:{rows:TariffRow[];locale:Locale}){
  const id=useId();
  const [region,setRegion]=useState(rows[0]?.region.id??'us');
  const [weight,setWeight]=useState('1,2');
- const [speed,setSpeed]=useState<DeliverySpeed>('standard');
+ // Starts at the speed a new cart starts with (express since 29.11.2026), so the sum here is the cart's.
+ const [speed,setSpeed]=useState<DeliverySpeed>(defaultDeliverySpeed);
  const row=rows.find(entry=>entry.region.id===region)??rows[0];
  const kg=parseKg(weight);
  // The same country label the rates card reads (tariffRows): one with its own override wins.

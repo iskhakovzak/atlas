@@ -143,3 +143,17 @@ test('a service description keeps a number on one line with its percent sign',()
  assert.equal(serviceDescription(service,'uz'),'shikastlanishda 100\u00a0% qoplanadi');
  assert.equal(serviceDescription(service,'en'),'100% compensation');
 });
+
+// Audit 8.12.2026: every new parcel starts with the guarantee on (29.11.2026), so /customs no longer calls it optional.
+test('/customs says the guarantee is on by default and can be unticked per parcel, in every language',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const rules=readFileSync(new URL('../app/shipping-rules.tsx',import.meta.url),'utf8');
+  assert.match(rules,/insNote:"Включена по умолчанию; можно снять в корзине у каждой посылки\."/);
+  assert.match(rules,/insNote:"Sukut bo‘yicha yoqilgan; savatda har bir posilka uchun belgini olib tashlash mumkin\."/);
+  assert.match(rules,/insNote:"On by default; you can untick it per parcel in the cart\."/);
+  assert.doesNotMatch(rules,/По желанию|Ixtiyoriy —|Optional — tick/);
+  // Uzbek Cyrillic is the Latin copy transliterated (pickLocale).
+  assert.match(rules,/const t=pickLocale\(copy,locale\)/);
+  const {toCyrillic}=await import('../lib/market/uz-cyrl.ts');
+  assert.equal(toCyrillic('Sukut bo‘yicha yoqilgan; savatda har bir posilka uchun belgini olib tashlash mumkin.'),'Сукут бўйича ёқилган; саватда ҳар бир посилка учун белгини олиб ташлаш мумкин.');
+});

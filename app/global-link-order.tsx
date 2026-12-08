@@ -653,7 +653,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     const key = label.replace(/\s+/g, " ").trim().toLowerCase();
     return key === "размер" || key === "size" ? tx("Размер", "O‘lcham", "Size")
       : key === "size us" ? tx("Размер · US", "O‘lcham · US", "Size · US")
-      : key === "объём" || key === "объем" ? tx("Объём", "Hajm", "Size")
+      : key === "объём" || key === "объем" ? tx("Объём", "Hajm", "Volume")
       : key === "вариант" ? tx("Вариант", "Variant", "Option")
       : key === "band / cup" ? tx("Обхват / чашка", "Aylana / chashka", "Band / cup")
       : tx(...axisLabel(label));
@@ -1365,8 +1365,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const sizePricesDiffer = new Set(variantsForColor.filter(item => item.available && item.quantity !== 0).map(item => item.price).filter((value): value is number => value !== undefined)).size > 1;
   const countryText = country === "Другая страна" ? otherCountry.trim() || countryLabel(country, lang) : countryLabel(canonicalCountry(country), lang);
   // Store money is written one way on the whole page, as the catalog card writes it (app/catalog-card.tsx): dollars as
-  // "$42" / "$15,99", other currencies by Intl without empty cents ("120 RON").
-  const moneyIn = (value: number, code: string) => { if (code === "USD") return formatPriceUsd(value, lang); try { return new Intl.NumberFormat(lang === "ru" ? "ru-RU" : "en-US", { style: "currency", currency: code, minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value); } catch { return `${value} ${code}`; } };
+  // "$42" / "$15,99", other currencies by Intl without empty cents ("120 RON"); Uzbek writes numbers as Russian does.
+  const moneyIn = (value: number, code: string) => { if (code === "USD") return formatPriceUsd(value, lang); try { return new Intl.NumberFormat(lang === "en" ? "en-US" : "ru-RU", { style: "currency", currency: code, minimumFractionDigits: Number.isInteger(value) ? 0 : 2, maximumFractionDigits: 2 }).format(value); } catch { return `${value} ${code}`; } };
   const sourceFormat = (value: number) => moneyIn(value, currency);
   const typedMoney = (value: string, code: string) => value.trim() !== "" && Number.isFinite(Number(value)) ? moneyIn(Number(value), code) : `${value} ${code}`;
   // The heading follows the colour/size being viewed. The quote below still totals all cart picks.

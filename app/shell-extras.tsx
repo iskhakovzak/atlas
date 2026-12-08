@@ -1,6 +1,7 @@
 'use client';
 import {useSyncExternalStore} from 'react';
 import {listenEarlyErrors} from '@/lib/market/early-errors';
+import {consentAskAttribute} from '@/lib/market/cookie-consent';
 
 // The consent sheet (StorageNotice), the speed and error beacon (PerformanceProbe) and Impact (ImpactTracking) render
 // nothing until their own effects have run, so they come as one chunk requested right after hydration instead of
@@ -22,7 +23,7 @@ function load(){
   import('./shell-extras-parts').then(module=>{
     parts=module;
     listeners.forEach(notify=>notify());
-  },()=>{});
+  },()=>{document.documentElement.removeAttribute(consentAskAttribute)}); // no live card: the server's stand-in (app/consent-ghost.tsx) goes too
 }
 
 // Subscribing happens after hydration (the server and the hydration render draw nothing here): the chunk is requested then.

@@ -15,6 +15,7 @@ import "./tokens.css";
 import { preload } from "react-dom";
 import interLatin from "@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url";
 import interCyrillic from "@fontsource-variable/inter/files/inter-cyrillic-opsz-normal.woff2?url";
+import interCyrillicExt from "@fontsource-variable/inter/files/inter-cyrillic-ext-opsz-normal.woff2?url";
 import manropeWordmark from "./fonts/manrope-atlas.woff2?url";
 // Styles every page needs, in cascade order. Page-only layers are imported by their pages (app/admin, app/orders,
 // app/cart…) and load after these, so they are kept to rules no later layer here overrides (10.10.2026).
@@ -98,6 +99,8 @@ export default async function RootLayout({
   const font = { as: "font", type: "font/woff2", crossOrigin: "anonymous" } as const;
   preload(interLatin, font);
   if (locale === "ru" || locale === "oz") preload(interCyrillic, font);
+  // Қ, Ғ and Ҳ are in Inter's extended Cyrillic file (40.8 KB): every Uzbek Cyrillic page uses it on its first screen («Қидирув»).
+  if (locale === "oz") preload(interCyrillicExt, font);
   preload(manropeWordmark, font); // 5.9 KB: only the letters of "atlas" (scripts/wordmark-font.mjs), not the 24.8 KB Latin file
   return (
     <html lang={htmlLang(locale)} suppressHydrationWarning>
