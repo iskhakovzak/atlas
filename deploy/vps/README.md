@@ -11,21 +11,27 @@ The production image sets `ATLAS_AMAZON_US_VPS_DIRECT=1` to use Contabo's US egr
 ## Runtime and storage
 
 - `/opt/atlas/compose.yml`: `atlas-web`, Node 22 + the **production** Vinext server; no Wrangler dev process. Automatic Docker restart, non-root user, 2 CPU / 2 GiB ceiling, loopback-only port 18792.
-- `/opt/atlas/source`: source used to build the deployed image `atlas-web:20261031b`.
+- `/opt/atlas/source`: source of the first manual build (31 October 2026). Since then `atlas-main-deploy` builds `atlas-web:main-<commit>` from GitHub main and rewrites the image line of `/opt/atlas/compose.yml`.
 - `/opt/atlas/data/atlas.sqlite`: persistent SQLite, WAL, busy timeout, atomic D1-compatible batches. `scripts/vps-bindings.mjs` implements the D1 operations used by Atlas. Application API, identity checks, projections and server pricing stay intact.
 - `/opt/atlas/data/objects`: private document objects. Existing authenticated routes still authorize every read. Keys are hashed into opaque filenames; writes use an atomic rename.
 - `/opt/atlas/config/environment.json`: integration configuration, file mode 0600, readable inside the container through a read-only mount. Never print, archive into source, or commit this file.
-- `ATLAS_OPERATOR_EMAIL=ishakovzakir0@gmail.com`. Administrator access still requires a verified sign-in with that exact email. Google and Telegram are configured; email OTP, phone and Apple were not configured on the old site and are not claimed to work.
+- `ATLAS_OPERATOR_EMAIL` is the owner's address in the runtime configuration (not repeated in the repository). Administrator access still requires a verified sign-in with that exact email. Google and Telegram are configured; email OTP, phone and Apple were not configured on the old site and are not claimed to work.
 
 The owner requested a fresh launch. Old Sites: 26 application tables cleared and 4 R2 objects deleted; account/session/order/document reads verified empty. Its audience is now owner-only custom access, all 17 environment entries removed, and the temporary maintenance endpoint removed from the active deployment. The platform deployment remains provisioned; it is no longer the public application. No old customer accounts, orders or documents were migrated. The new authentication secret invalidates old sessions.
 
 The fresh catalog has `bundledSyncDisabled=true`, so reading it does not restore demo cards. Existing stored catalogs without this optional flag remain compatible.
 
-## Shared edge
+## Shared edge (обновлено 8.12.2026)
 
-`prop-deskos-edge-1` already owns ports 80/443. It routes Atlas to `atlas-web:3000` on `prop-deskos_default`, sets the trusted upstream host/protocol and remote client IP, and obtains ordinary public Let's Encrypt certificates for the apex and www. The Node server accepts forwarded hosts only for those names.
+Порты 80/443 держит общий Caddy другого проекта (`prop-deskos-edge-1`, сеть `prop-deskos_default`). Маршрут Atlas — файл `/opt/edge/sites/atlas.caddy`, его подключает конфигурация этого Caddy; правится он на сервере, в репозитории его нет. Прежняя схема (`atlas-edge.service`, `watch-edge.py`, `atlas.Caddyfile`, дописывание маршрута в чужой Caddyfile) выведена из работы, файлы удалены 8.12.2026.
 
-Funded Lime deployments were observed to replace the Caddy container and source Caddyfile. `atlas-edge.service` watches for a new running container ID every three seconds, appends `/opt/atlas/edge/atlas.Caddyfile` to that container's existing configuration, validates it before installation and reloads without restarting the other project. It does not edit Funded Lime's source. An unknown pre-existing Atlas route makes it refuse to overwrite the configuration. Final ownership of a shared durable Caddy configuration should be agreed with the other project's maintainer; brief shared-edge restarts still affect both sites.
+Маршрут обязан сохранять:
+
+- `reverse_proxy atlas-web:3000` с `header_up Host atlasmarket.uz`, `header_up X-Forwarded-Host atlasmarket.uz`, `header_up X-Forwarded-Proto https`;
+- `header_up CF-Connecting-IP {remote_host}`. Сервер берёт адрес клиента из этого заголовка (лимиты входа и защита от перебора, `lib/auth/server.ts`). Caddy должен перезаписывать заголовок адресом соединения: без этой строки все клиенты выглядят одним адресом, а заголовок клиента прошёл бы как есть;
+- `www.atlasmarket.uz` → постоянное перенаправление на `https://atlasmarket.uz{uri}`, `request_body max_size 10MB`, `encode zstd gzip`, `header -Server`.
+
+Перезапуск общего Caddy затрагивает оба сайта; окончательное владение общей конфигурацией согласуется с владельцем другого проекта.
 
 ## Deployment from GitHub main
 

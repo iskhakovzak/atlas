@@ -8,7 +8,7 @@
 - [x] Добавить таймеры VPS `atlas-catalog-refresh` (раз в час) и `atlas-import-monitor` (каждые 10 минут), удалить нерабочие Worker `workers/catalog-refresh` и `workers/import-monitor`.
 - [ ] Владелец: добавить `ATLAS_IMPORT_MONITOR_SECRET` в `/opt/atlas/config/environment.json` и установить юниты по `deploy/vps/README.md` («Установка таймеров 8.12.2026»).
 - [ ] Удалить из аккаунта Cloudflare Worker `atlas-catalog-refresh`, если он был развёрнут: он вызывает прежний адрес Sites.
-- [ ] В ветке автообновления шлюза удалить `deploy/upcloud/atlas-catalog-refresh.{service,timer}` и остальные файлы выведенного сервера UpCloud (`Caddyfile`, `sshd-hardening.conf`, разделы `importer-proxy.md` о сервере; `*.mjs` шлюза оставить). Проверить, нужен ли ещё `atlas-import-proxy.service`.
+- [ ] Отдельной правкой `deploy/upcloud/` (автообновление шлюза уже слито, PR #156) удалить `atlas-catalog-refresh.{service,timer}` и остальные файлы выведенного сервера UpCloud: `Caddyfile`, `sshd-hardening.conf`, `atlas-import-proxy.service`, разделы `importer-proxy.md` о сервере и «Catalog scheduler operations». `*.mjs` шлюза и `gateway-autoupdate.mjs` оставить.
 - [ ] Обновить комментарии о `workers/import-monitor` в `lib/market/import-monitor.ts` и `app/api/internal/import-monitor/route.ts` (не тронуты здесь, чтобы не мешать ветке безопасности).
 - [x] Сторож: перезапуск `atlas-web` под замком выкладки, лёгкая проверка `/api/auth/methods`, без общего `docker builder prune`.
 - [ ] Владелец: переустановить `/opt/atlas/watchdog.py` из выложенной ревизии (шаги в отчёте 8.12.2026 и `deploy/vps/README.md`).
@@ -19,6 +19,8 @@
 - [ ] Ветки, которые добавят свои миграции после 0029, должны обновить `db/schema.ts` и снимок (`npm run db:generate -- --name=…`), иначе упадёт `tests/drizzle-schema.test.mjs`.
 - [x] `engines` `>=22.16.0`, образ VPS на `node:22.23.5-bookworm-slim`.
 - [ ] Обновить строку «Node >=22.13» в `CLAUDE.md` (файл инструкций не правился в этой ветке); решить, закреплять ли `node:22-bookworm` в `.gitlab-ci.yml`.
+- [x] Убрать из репозитория `.pyc`, выведенную схему общего Caddy, `examples/d1/`, устаревший образ в `compose.yml` и почту владельца; описать обязательные строки живого маршрута `/opt/edge/sites/atlas.caddy`.
+- [ ] Владелец: сверить `/opt/edge/sites/atlas.caddy` со списком в `deploy/vps/README.md` («Shared edge»), особенно `header_up CF-Connecting-IP {remote_host}`; отключить `atlas-edge.service`, если он ещё включён (`systemctl disable --now atlas-edge.service`).
 
 ## Автообновление ташкентского шлюза · 8 декабря 2026
 
@@ -1749,7 +1751,7 @@ Regional warning made neutral: a first Tashkent request does not imply US was ra
 ## После переключения на VPS — 31 октября 2026
 - Перенос завершён: боевой Node runtime, пустая база, ключи, DNS/HTTPS и автозапуск настроены; старые демоданные и R2 Sites удалены, доступ Sites закрыт. Экспорт прежних данных больше не требуется по решению владельца.
 - Согласовать постоянное владение общим Caddy с Funded Lime. Служба atlas-edge.service уже восстанавливает Atlas-маршруты после пересоздания общего edge, но краткие его рестарты затрагивают оба проекта.
-- Проверить вручную полный Google-вход владельца и отображение администратора ishakovzakir0@gmail.com. Redirect/PKCE/callback и существующие тесты ролей проверены; email OTP/phone/Apple не настроены.
+- Проверить вручную полный Google-вход владельца и отображение администратора (адрес из `ATLAS_OPERATOR_EMAIL`). Redirect/PKCE/callback и существующие тесты ролей проверены; email OTP/phone/Apple не настроены.
 - Настроить резервные копии вне VPS. Сейчас есть только ежедневные локальные root-private копии SQLite, объектов и конфигурации с хранением 7 дней; для строгой согласованности объектов при восстановлении нужна пауза записи документов.
 - Новые релизы направлять на VPS по deploy/vps/README.md. Не возвращать боевой домен к пустой закрытой копии Sites и не использовать /app как корень сборки Linux.
 

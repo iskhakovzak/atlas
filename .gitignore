@@ -46,8 +46,10 @@ next-env.d.ts
 /output/
 /.playwright-cli/
 /work/
-/.playwright-cli/
-/output/playwright/
+
+# Python bytecode (deploy/vps/*.py)
+__pycache__/
+*.pyc
 
 # Incremental TypeScript cache
 *.tsbuildinfo
