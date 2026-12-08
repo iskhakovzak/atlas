@@ -57,3 +57,13 @@ test('derived dictionaries and helpers', () => {
   assert.ok(isUzbek('oz') && isUzbek('uz') && !isUzbek('ru'));
   assert.deepEqual([...locales].sort(), ['en', 'oz', 'ru', 'uz']);
 });
+
+// Audit 8.12.2026: the "from" suffix on a catalog card with a price range ($17 dan) is Cyrillic in Uzbek Cyrillic.
+test('the catalog card writes the price-from suffix in the visitor\'s script', async () => {
+  assert.equal(uzText('oz', ' dan'), ' дан');
+  assert.equal(uzText('uz', ' dan'), ' dan');
+  const { readFileSync } = await import('node:fs');
+  const card = readFileSync(new URL('../app/catalog-card.tsx', import.meta.url), 'utf8');
+  assert.match(card, /\?uzText\(locale,' dan'\):''\)/);
+  assert.doesNotMatch(card, /\?' dan':''/);
+});
