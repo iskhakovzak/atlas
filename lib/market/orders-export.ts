@@ -2,6 +2,7 @@ import { normalizeEmail, normalizeUzPhone } from '../auth/core.ts';
 import { telegramPublicProfile } from '../auth/telegram-contact.ts';
 import { csvOf } from './admin-dashboard.ts';
 import { deliveryAddressLine, parcelStageOf, parcelStages, type Payment, type TransitStage } from './domain.ts';
+import { spreadsheetText } from './spreadsheet-text.ts';
 
 type OrderExportRow = {
   id: string;
@@ -62,13 +63,6 @@ LEFT JOIN latest_contact c ON c.position=1 AND c.subject=CASE
 END
 WHERE json_type(o.value,'$.id')='text'
 ORDER BY createdAt DESC,a.user_id,id`;
-
-// Escape formula prefixes even after whitespace or invisible controls. Keep long or zero-padded identifiers as text.
-function spreadsheetText(value: string | null, identifier = false) {
-  if (!value) return '';
-  const formula = /^[\t\r\n]|^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]/u.test(value);
-  return formula || (identifier && /^\d+$/.test(value)) ? "'" + value : value;
-}
 
 const paymentLabels: Record<Payment['status'], string> = {
   pending: 'Ожидает оплаты',

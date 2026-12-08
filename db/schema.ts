@@ -76,6 +76,8 @@ export const orderFinance=sqliteTable('market_order_finance',{
  // Promo-code discount already taken off `commission` (migration 0017): shown in the books, never added back.
  promoDiscount:integer('promo_discount').notNull().default(0),
  checkoutSnapshot:text('checkout_snapshot'),
+ // Prepaid duty and VAT, transit (migration 0028); NULL on rows written before it: read from the checkout snapshot.
+ customsAdvance:integer('customs_advance'),vat:integer('vat'),
 },table=>[index('idx_market_order_finance_month').on(table.month),index('idx_market_order_finance_customer').on(table.customerId),index('idx_market_order_finance_created').on(table.createdAt),index('idx_market_order_finance_status_created').on(table.status,table.createdAt)]);
 
 // VAT scenarios are saved per accounting month, independently from ledger entries and customer charges.

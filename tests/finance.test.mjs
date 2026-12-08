@@ -124,7 +124,7 @@ test('obligations: unpaid orders, positive customer balances, paid orders waitin
   const o=obligations([paid,paidBought,pending,cancelled],{'AT-1':'0','AT-2':'1','AT-3':'0'},[150_000,0,-20_000,50_000]);
   assert.deepEqual(o.pendingOrders,{count:1,amount:1_360_000});
   assert.deepEqual(o.customerBalances,{count:2,amount:200_000},'negative balances are not an obligation');
-  assert.deepEqual(o.transitToStores,{count:1,goods:1_000_000,storeShipping:0,total:1_000_000},'AT-2 is already bought, AT-3 is not paid');
+  assert.deepEqual(o.transitToStores,{count:1,goods:1_000_000,storeShipping:0,total:1_000_000,customsAdvance:0,vat:0},'AT-2 is already bought, AT-3 is not paid');
 });
 
 test('ledger search and paging: kind, order, counterparty, text, voided; 100 per page',()=>{
@@ -161,7 +161,7 @@ test('new CSVs: orders with margin and the year by months with quarter rows',()=
   const f=orderFinance(order(),'c');
   const margins=orderMarginCsv([f],[entry('carrier',120_000,{orderId:'AT-1'})]);
   assert(margins.startsWith('﻿Заказ;Клиент;'));
-  assert(margins.includes('AT-1;c;2026-10-10;2026-10-10;оплачен;320000;98000;210000;12000;0;120000;200000;0;0;1000000;0;1'));
+  assert(margins.includes('AT-1;c;2026-10-10;2026-10-10;оплачен;320000;98000;210000;12000;0;120000;200000;0;0;1000000;0;0;0;1'));
   const y=yearCsv(yearSummary(2026,[f],[],0.15));
   const lines=y.trim().split('\r\n');
   assert.equal(lines.length,1+12+4+1,'header, 12 months, 4 quarters, the year');

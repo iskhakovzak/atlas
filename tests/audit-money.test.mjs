@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import {
   addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
-  pendingBatchPaymentAmount, receiveOrder, renewCart, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, serviceFeesOf, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
 import { cartCustomsEstimate, countsTowardAllowance } from '../lib/market/allowance.ts';
 import { paddedWeight } from "../lib/market/world.ts";
-import { orderFinance } from '../lib/market/finance.ts';
+import { ledgerCsv, monthSummary, obligations, orderFinance, ordersCsv } from "../lib/market/finance.ts";
 import { actionSchema, applyAction } from "../lib/market/actions.ts";
-import { syncOrderLedger } from '../lib/market/finance-auto.ts';
+import { invoiceData, syncOrderLedger } from "../lib/market/finance-auto.ts";
+import { feeLines, writeProjection } from "../lib/market/projection.ts";
+import { summarizeSavedQuotes } from "../lib/market/admin-finance.ts";
+import { routeHarness } from "./support/route-harness.mjs";
 import { orderCustomerTotal } from '../lib/market/order-groups.ts';
 import { customsVersion } from '../lib/market/world.ts';
 
@@ -290,4 +293,97 @@ test('6: each eBay seller is its own store order and charges the delivery it sta
   let nike = addToCart(blank(), product('n1', 30, 0.5), 'A', 1000);
   nike = addToCart(nike, product('n2', 30, 0.5), 'A', 1000);
   assert.equal(sum(nike.cart.map((line) => line.quote.sourceShipping)), Math.ceil(7.99 * tariff.fx));
+});
+
+/** A $450 order with the duty prepaid through Atlas and VAT, paid. */
+function dutyOrder() {
+  const now = Date.UTC(2026, 11, 8, 12);
+  let s = setCartCustoms(addToCart(blank(), product('d', 450, 1.2), 'A', now), { outsideUsed: false, help: true }, now);
+  const customs = cartCustomsEstimate(s, tariff, { name: 'Anna Karimova' }, s.cartCustoms, now);
+  s = checkoutCart(s, 'k9', cartSignature(s.cart), false, now, customsVersion, undefined, undefined, undefined, tariff, customs, customsDutySoum(customs, tariff.fx));
+  return { s: confirmDemoPayment(s, s.orders[0].id, now), now };
+}
+
+test('7: the books, the invoice, the CSV and the obligations carry the prepaid duty and the VAT', () => {
+  const { s, now } = dutyOrder();
+  const o = s.orders[0], f = orderFinance(o, 'u');
+  assert.ok(o.quote.customsDuty > 0 && o.quote.vat > 0);
+  assert.deepEqual([f.customsAdvance, f.vat], [o.quote.customsDuty, o.quote.vat]);
+  const lines = feeLines(o).map(([, kind, label, amount]) => ({ kind, label, amount }));
+  const invoice = invoiceData(f, lines, { id: 'u' }, orderPayable(o), now);
+  assert.equal(invoice.goods + invoice.services + invoice.delivery + invoice.customs + invoice.vat, invoice.total);
+  assert.deepEqual([invoice.customs, invoice.vat], [o.quote.customsDuty, o.quote.vat]);
+  assert.equal(invoice.split.transit + invoice.split.atlasIncome, invoice.total, 'every soum is transit or Atlas income');
+  const owed = obligations([f], { [o.id]: '0' }, []).transitToStores;
+  assert.deepEqual([owed.goods, owed.customsAdvance, owed.vat], [f.goods, o.quote.customsDuty, o.quote.vat]);
+  const month = monthSummary(f.month, [f], [], 0.15);
+  assert.deepEqual([month.transit.customsCharged, month.transit.vatCharged], [o.quote.customsDuty, o.quote.vat]);
+  const csv = ordersCsv([f]).split('\r\n');
+  assert.match(csv[0], /Резерв \(транзит\);Пошлина \(транзит\);НДС \(транзит\);Комиссия Atlas/);
+  assert.ok(csv[1].includes(`;${f.reserve};${o.quote.customsDuty};${o.quote.vat};${f.commission};`));
+});
+
+test('7: after the assessment the books keep what customs charged; the rest went back to the balance', () => {
+  let { s, now } = dutyOrder();
+  const id = s.orders[0].id, duty = s.orders[0].quote.customsDuty;
+  s = { ...s, orders: s.orders.map((o) => ({ ...o, status: 4, transitStage: 'tashkent' })) };
+  s = confirmCustomsDuty(s, id, 10, now);
+  assert.equal(orderFinance(s.orders[0], 'u').customsAdvance, Math.ceil(10 * tariff.fx));
+  assert.equal(balanceOf(s), duty - Math.ceil(10 * tariff.fx));
+});
+
+test('7: the books row stores the duty and the VAT; rows written before migration 0028 read them from the snapshot', async () => {
+  const h = routeHarness();
+  const { s } = dutyOrder();
+  const o = s.orders[0];
+  await writeProjection(h.db, 'email:anna@x.uz', s, { now: Date.now() });
+  const row = h.db.sqlite.prepare('SELECT customs_advance, vat FROM market_order_finance WHERE order_id=?').get(o.id);
+  assert.deepEqual({ ...row }, { customs_advance: o.quote.customsDuty, vat: o.quote.vat });
+  const { GET } = await h.route('app/api/finance/route.ts');
+  const cookie = h.signIn({ userId: 'email:owner@atlas.test', email: 'owner@atlas.test' });
+  const read = async () => (await (await h.call(GET, { url: '/api/finance?month=2026-12', cookie })).json()).orders.find((item) => item.orderId === o.id);
+  assert.deepEqual([(await read()).customsAdvance, (await read()).vat], [o.quote.customsDuty, o.quote.vat]);
+  h.db.sqlite.prepare('UPDATE market_order_finance SET customs_advance=NULL, vat=NULL WHERE order_id=?').run(o.id);
+  const legacy = await read();
+  assert.deepEqual([legacy.customsAdvance, legacy.vat], [o.checkoutSnapshot.customsAdvance, o.checkoutSnapshot.vat]);
+});
+
+test('7: service refunds and a paid доплата reach the auto journal; the invoice lines still add up', () => {
+  let { s, a, b } = parcelWithServices();
+  s = atWarehouse(atWarehouse(s, a.id), b.id);
+  for (const item of s.orders.find((o) => o.id === a.id).warehouseServiceRequests) s = declineWarehouseService(s, a.id, item.id, 'Склад не делает фото', 1007);
+  for (const order of s.orders) {
+    const refunds = syncOrderLedger(order, 'u', { balanceEntries: s.entries }).filter((entry) => entry.kind === 'balance_refund' && entry.id.includes('-service-'));
+    assert.equal(sum(refunds.map((entry) => entry.amountUzs)), parcelServiceFeesOf(order.quote), order.product.id);
+  }
+  // A paid weighing доплата is a delivery line on the invoice, so the lines add up to the invoice total.
+  let heavy = weighedHeavy({ manual: false });
+  heavy.s = approveExtra(heavy.s, heavy.id, heavy.s.orders[0].settlement.extra, 1007);
+  const o = heavy.s.orders[0], f = orderFinance(o, 'u');
+  const invoice = invoiceData(f, feeLines(o).map(([, kind, label, amount]) => ({ kind, label, amount })), { id: 'u' }, orderPayable(o));
+  assert.equal(invoice.goods + invoice.services + invoice.delivery + invoice.customs + invoice.vat, invoice.total);
+  assert.equal(invoice.split.transit + invoice.split.atlasIncome, invoice.total);
+});
+
+test('7: «Сборы Atlas» count the customs fee, the guarantee and the parcel services; the lines add up to the totals', () => {
+  const { s } = dutyOrder();
+  const { s: withServices } = parcelWithServices();
+  const orders = [...s.orders, ...withServices.orders];
+  const summary = summarizeSavedQuotes(orders);
+  assert.equal(sum(summary.lines.map((line) => line.amount)), summary.quoteTotal);
+  const own = (o) => o.quote.service + (o.quote.buyout ?? 0) + (o.quote.conversion ?? 0) + (o.quote.deliveryMargin ?? 0) + (o.quote.optionalServices ?? 0)
+    - (o.quote.promoDiscount ?? 0) + (o.quote.customsHelp ?? 0) + serviceFeesOf(o.quote) + parcelServiceFeesOf(o.quote);
+  assert.equal(summary.atlasFees, sum(orders.map(own)));
+  assert.ok(summary.lines.find((line) => line.key === 'guarantee').amount > 0 || summary.lines.find((line) => line.key === 'parcel-services').amount > 0);
+});
+
+test('7: a CSV text cell never starts a formula; numbers stay numbers', () => {
+  const csv = ledgerCsv([{ id: 'LED-1', kind: 'other_expense', amountUzs: 5000, occurredOn: '2026-12-08', counterparty: '+998901234567', note: '=HYPERLINK("http://x","y")', createdBy: '@op', createdAt: 1 }]);
+  const row = csv.split('\r\n')[1];
+  assert.ok(row.includes(";'+998901234567;"));
+  assert.ok(row.includes(`"'=HYPERLINK(""http://x"",""y"")"`));
+  assert.ok(row.includes(";'@op;"));
+  assert.ok(row.includes(';5000;'));
+  const negative = ordersCsv([{ ...orderFinance(dutyOrder().s.orders[0], 'u'), services: -1 }]).split('\r\n')[1];
+  assert.ok(negative.includes(';-1;'), 'a negative amount is a number, not escaped text');
 });
