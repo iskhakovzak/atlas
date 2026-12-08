@@ -19,6 +19,15 @@ declare namespace Cloudflare {
     ESKIZ_PASSWORD?: string;
     ESKIZ_FROM?: string;
     ATLAS_SMS_TEMPLATE?: string;
+    /**
+     * Ceiling on sign-in codes sent to all visitors together (lib/auth/server.ts otpSendCaps), per hour and per
+     * UTC day. Unset or invalid — 60/300 SMS and 120/600 e-mails. Past it, that channel answers 429 and the owner
+     * is told once per window.
+     */
+    ATLAS_SMS_CODES_PER_HOUR?: string;
+    ATLAS_SMS_CODES_PER_DAY?: string;
+    ATLAS_EMAIL_CODES_PER_HOUR?: string;
+    ATLAS_EMAIL_CODES_PER_DAY?: string;
     TELEGRAM_BOT_TOKEN?: string;
     TELEGRAM_BOT_USERNAME?: string;
     /**

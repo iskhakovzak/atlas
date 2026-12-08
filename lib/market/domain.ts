@@ -6,7 +6,7 @@ import { isServedRegion } from "./addresses.ts";
 import type {Locale} from './i18n.ts';
 import { promoDiscount, promoErrors, promoKinds, type AppliedPromo } from "./promo.ts";
 import { buildCheckoutSnapshot, checkoutSnapshotSchema } from "./checkout-snapshot.ts";
-import { splitVat } from "./vat-scenario.ts";
+import { orderVatRateBps, splitVat } from "./vat-scenario.ts";
 import { launchContactSchema } from "./launch-contact.ts";
 
 export const money = (n: number) =>
@@ -362,7 +362,8 @@ export function normalizePricing(config: Pricing): Pricing {
 export function upgradePricing(config: Pricing): Pricing {
   const revision = config.revision ?? 0;
   if (revision >= pricingRevision) return normalizePricing(config);
-  const current = { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd, revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}`, serviceCatalog: revision < 9 ? pricedParcelServices(config.serviceCatalog) : config.serviceCatalog };
+  // The $100 free store-delivery threshold came with revision 8; a threshold an operator set since stays (8.12.2026).
+  const current = { ...(revision < 8 ? { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd } : {}), revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}`, serviceCatalog: revision < 9 ? pricedParcelServices(config.serviceCatalog) : config.serviceCatalog };
   // Preserve subsequent FX settings on rows that already received the revision 7 markup.
   if (revision >= 5) return normalizePricing({ ...config, ...current, fxMarkup: revision < 7 ? atlasFxMarkup : config.fxMarkup });
   const earlier = revision >= 2 ? config : { ...config, margin: atlasServiceFee, fxSource: "cbu" as const };
@@ -550,7 +551,7 @@ const quoteSchema = z.object({
   deliveryMarginRate: z.number().finite().min(0).max(1).optional(),
 });
 export type Quote = z.infer<typeof quoteSchema>;
-export const orderVatRateBps = 1200;
+export { orderVatRateBps };
 /** VAT applies to the sales total after discounts. A customs advance and balance are separate funding items. */
 export function orderBill(net: number, customsAdvance = 0) {
   const { vat, gross } = splitVat({ amountUzs: net, rateBps: orderVatRateBps, amountIncludesVat: false });
@@ -889,8 +890,11 @@ const extraChargeSchema = z.object({
   insuranceAmount: amount.optional(),
   /** False when the invoice is not for the goods (store delivery, other costs): no insurance on it. Absent = goods. */
   goods: z.boolean().optional(),
+  /** The approved доплата this invoice bills (8.12.2026): the weighing, the duty or the store delivery (invoiceApprovedExtra). */
+  settles: z.enum(["shipping", "customs", "store-shipping"]).optional(),
 });
 export type ExtraCharge = z.infer<typeof extraChargeSchema>;
+export type ExtraChargeKind = NonNullable<ExtraCharge["settles"]>;
 /**
  * A claim for a lost or damaged parcel (owner's terms, 10 October 2026). Insured: up to 100% of the goods value.
  * Without insurance: $15 per kg for a loss, $3 per kg for damage, never more than the goods value. The server works
@@ -1452,25 +1456,29 @@ export function declineWarehouseService(state: State, id: string, requestId: str
     throw Error("Сначала обработайте ожидающее согласование услуги.");
   const note = reason.trim();
   if (note.length < 2 || note.length > 500) throw Error("Укажите причину недоступности услуги.");
-  // A checkout service on a receipt bill is deducted from the amount still due.
-  // If a different line of that parcel was already paid, release only that line's funded share.
+  // Each order of the parcel gets back its own share (8.12.2026, audit: the holder used to get the whole parcel's amount,
+  // though a sibling cancelled before the purchase had its share back already). A cancelled order had all of it back on
+  // cancel; a share on a receipt bill is deducted from the amount still due (receiptNetDue).
   const affected = (request.parcelOrderIds ?? [id]).flatMap((orderId) => state.orders.filter((item) => item.id === orderId));
   const receipt = affected.some(isPaymentDueOnReceipt);
-  const credited = !prepaid ? [] : receipt
-    ? affected.flatMap((item) => {
-        if (isPaymentDueOnReceipt(item)) return [];
-        const value = Math.min(checkoutServiceShare(item, request, id), cancelRefundAmount(state, item));
-        return value ? [{ orderId: item.id, amount: value }] : [];
-      })
-    : request.quotedAmount ? [{ orderId: id, amount: request.quotedAmount }] : [];
+  const credited = !prepaid ? [] : affected.flatMap((item) => {
+    if (item.cancelled || isPaymentDueOnReceipt(item)) return [];
+    const value = Math.min(checkoutServiceShare(item, request, id), cancelRefundAmount(state, item));
+    return value ? [{ orderId: item.id, amount: value }] : [];
+  });
   const refund = credited.reduce((sum, credit) => sum + credit.amount, 0);
-  const next = replace(state, {
+  let next = replace(state, {
     ...order,
     warehouseServiceRequests: (order.warehouseServiceRequests ?? []).map((item) => item.id === requestId ? { ...item, status: "declined" as const } : item),
     history: [...order.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}${refund ? `. Оплата услуги ${money(refund)} возвращена на баланс Atlas.` : ""}`, code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } }],
   });
+  // Every other order of the parcel that got its share back says so too (its books row is rewritten with it).
+  for (const credit of credited.filter((item) => item.orderId !== id)) {
+    const sibling = getOrder(next, credit.orderId);
+    next = replace(next, { ...sibling, history: [...sibling.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}. Оплата услуги ${money(credit.amount)} возвращена на баланс Atlas.`, code: "service-declined", params: { ...serviceParams(request), reason: note, refund: credit.amount } }] });
+  }
   if (refund) next.entries = [...next.entries, ...credited.map((credit) => ({
-    id: "service-refund:" + requestId + (receipt ? ":" + credit.orderId : ""),
+    id: "service-refund:" + requestId + (receipt || request.parcelOrderIds?.length ? ":" + credit.orderId : ""),
     ...credit, at: now, debit: "warehouse-services", credit: "customer-credit",
     description: `Возврат оплаты услуги «${request.title.ru}»: склад не смог её выполнить`,
   }))];
@@ -1488,6 +1496,19 @@ export function storeParcelKey(item: { id: string; product: Pick<Product, "sourc
   }
 }
 
+/**
+ * One order at the store, for its own delivery to the Atlas warehouse: the store parcel, and on a marketplace each seller
+ * apart (8.12.2026, audit: three eBay sellers ship three packages, each at its own price). The international parcel and
+ * the parcel's services stay per store (storeParcelKey): the warehouse puts the sellers' packages in one box.
+ */
+export function storeOrderKey(item: { id: string; product: Pick<Product, "sourceUrl" | "country" | "sourceSellerId"> }) {
+  const key = storeParcelKey(item), seller = item.product.sourceSellerId?.trim().toLowerCase();
+  return seller && key.startsWith("store:") ? `${key}:seller:${seller}` : key;
+}
+/** The delivery a marketplace seller states to the warehouse (eBay prices it for that address), USD per piece; else undefined. */
+export function sellerShippingUsd(product: Pick<Product, "sourceUrl" | "sourceSellerId" | "sourceShippingUsd" | "sourceShippingEstimated">) {
+  return product.sourceUrl && product.sourceSellerId && product.sourceShippingEstimated === false ? product.sourceShippingUsd : undefined;
+}
 /** One international shipment: a store order whose items all have a boxed weight. */
 export function merchantParcelKey(item: CartItem) {
   return item.product.boxedWeight === undefined ? `item:${item.id}` : storeParcelKey(item);
@@ -1611,10 +1632,19 @@ export function repriceCart(items: CartItem[], now = Date.now(), config: Pricing
   const storeGroups = new Map<string, number[]>();
   next.forEach((item, index) => {
     if (!item.product.sourceUrl) return;
-    const key = storeParcelKey(item) + (inCheckout(item) ? "" : ":later");
+    const key = storeOrderKey(item) + (inCheckout(item) ? "" : ":later");
     storeGroups.set(key, [...(storeGroups.get(key) ?? []), index]);
   });
-  for (const indexes of storeGroups.values()) {
+  for (const group of storeGroups.values()) {
+    // A marketplace seller's stated delivery is what that seller charges; the rest of the store order takes the flat rule.
+    const indexes = group.filter((index) => {
+      const declaredUsd = sellerShippingUsd(next[index].product);
+      if (declaredUsd === undefined) return true;
+      const item = next[index], sourceShipping = Math.ceil(declaredUsd * item.quantity * config.fx);
+      item.quote = { ...item.quote, storeShippingFixed: true, sourceShipping, total: item.quote.total + sourceShipping };
+      return false;
+    });
+    if (!indexes.length) continue;
     const subtotal = indexes.reduce((sum, index) => sum + next[index].product.usd * next[index].quantity, 0);
     const charge = Math.ceil(storeOrderShippingUsd(subtotal, config) * config.fx);
     let left = charge;
@@ -1865,6 +1895,80 @@ export const pendingExtraCharge = (order: Pick<Order, "extraCharges" | "cancelle
   order.cancelled ? undefined : (order.extraCharges ?? []).find((charge) => charge.status === "pending");
 export const orderPayable = (order: Order) =>
   Math.max(0, order.quote.total + approvedAdjustments(order) + paidExtraCharges(order));
+/** Whether an invoice of the order bills its approved доплата of this kind (paid, waiting, or withdrawn = waived). */
+export const extraInvoiced = (order: Pick<Order, "extraCharges">, kind: ExtraChargeKind) =>
+  (order.extraCharges ?? []).some((charge) => charge.settles === kind);
+type ExtraSettlementOrder = Pick<Order, "settlement" | "customsSettlement" | "storeShippingSettlement" | "extraApproved" | "customsExtraApproved" | "storeShippingExtraApproved" | "extraCharges" | "payment">;
+/**
+ * Where each доплата of the order stands (8.12.2026): the weighing, the duty and the store delivery. `paid` — what its own
+ * invoice took (an approval made before invoices existed may be covered by a paid operator invoice not for the goods,
+ * `goods: false`, which is otherwise store delivery or a fee); `open` — approved and still owed outside `orderPayable`
+ * (a waiting invoice, a pay-on-delivery bill, an old approval nothing billed); `collected` — what Atlas received for it:
+ * the invoice, or on a pay-on-delivery order the receipt bill once approved. A withdrawn invoice waives it.
+ * `otherPaid` is what is left of the paid operator invoices not for the goods after that cover.
+ */
+export function extraSettlements(order: ExtraSettlementOrder) {
+  const charges = order.extraCharges ?? [];
+  const onReceipt = order.payment?.onReceipt === true;
+  const sum = (items: ExtraCharge[]) => items.reduce((total, charge) => total + charge.amount, 0);
+  let otherPaid = sum(charges.filter((charge) => charge.status === "paid" && charge.goods === false && !charge.settles));
+  const kinds: [ExtraChargeKind, number, boolean][] = [
+    ["shipping", order.settlement?.extra ?? 0, Boolean(order.extraApproved)],
+    ["customs", order.customsSettlement?.extra ?? 0, Boolean(order.customsExtraApproved)],
+    ["store-shipping", order.storeShippingSettlement?.extra ?? 0, Boolean(order.storeShippingExtraApproved)],
+  ];
+  const byKind = kinds.map(([kind, extra, approvedFlag]) => {
+    const own = charges.filter((charge) => charge.settles === kind);
+    const approved = extra > 0 && approvedFlag;
+    const waived = own.length > 0 && own.every((charge) => charge.status === "cancelled");
+    let paid = sum(own.filter((charge) => charge.status === "paid"));
+    if (approved && !own.length && !onReceipt) { const cover = Math.min(extra, otherPaid); paid += cover; otherPaid -= cover; }
+    const open = approved && !waived ? Math.max(0, extra - paid) : 0;
+    return { kind, extra, approved, waived, paid, open, collected: onReceipt ? (approved ? extra : 0) : Math.min(extra, paid) };
+  });
+  return { byKind, of: (kind: ExtraChargeKind) => byKind.find((item) => item.kind === kind)!, otherPaid };
+}
+const approvedExtraReason: Record<ExtraChargeKind, string> = {
+  shipping: "Доплата за доставку: посылка тяжелее расчёта",
+  customs: "Доплата пошлины: таможня начислила больше предоплаты",
+  "store-shipping": "Доплата за доставку магазина",
+};
+/**
+ * The customer approved a доплата (8.12.2026, audit). On an order paid up front it becomes an invoice: before, the
+ * approval let the order move on while nothing was billed, though the books and the customer's total counted it. The
+ * customer's "Доплатить" marks it paid in Atlas at once, as the approval dialog says (no provider is connected); on an
+ * order the operator reconciles in Telegram (manualCheckout) it waits for the operator's mark, or the operator withdraws
+ * it to waive the доплата. The order does not move on while it waits (hasUnresolvedOrderRequirements). A pay-on-delivery
+ * order takes the доплата into its receipt bill instead (receiptNetDue), as before.
+ */
+function invoiceApprovedExtra(state: State, o: Order, settles: ExtraChargeKind, amount: number, now: number): State {
+  if (!o.payment || o.payment.status === "refunded" || isPaymentDueOnReceipt(o)) return replace(state, o);
+  if ((o.extraCharges ?? []).length >= 20) throw Error("По заказу слишком много счетов на доплату.");
+  const paid = !o.manualCheckout;
+  const charge = extraChargeSchema.parse({
+    id: "EXT-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
+    amount,
+    amountUsd: Math.min(10000, Math.max(0.01, Math.round(amount / (o.quote.fx ?? tariff.fx) * 100) / 100)),
+    reason: approvedExtraReason[settles],
+    status: paid ? "paid" : "pending",
+    requestedAt: now,
+    ...(paid ? { paidAt: now } : {}),
+    goods: false,
+    settles,
+  });
+  const next = replace(state, {
+    ...o,
+    extraCharges: [...(o.extraCharges ?? []), charge],
+    history: paid
+      ? [...o.history, { at: now, text: `Доплата ${money(amount)} отмечена в Atlas. Платёжный провайдер не подтвердил списание.`, code: "extra-charge-paid", params: { amount } }]
+      : o.history,
+  });
+  if (paid) next.entries = [...state.entries, {
+    id: "extra-charge:" + charge.id, orderId: o.id, at: now, amount, debit: "demo-provider", credit: "order-funds",
+    description: "Согласованная доплата записана в Atlas; провайдер не подключён",
+  }];
+  return next;
+}
 export const orderNeedsOperatorAttention = (order: Order) =>
   Boolean(order.issueCase && order.issueCase.status !== "resolved") ||
   (!order.cancelled && (
@@ -2374,7 +2478,11 @@ function checkoutServiceShare(order: Order, request: WarehouseServiceRequest, ho
   return (order.quote.parcelServiceFees ?? []).filter((fee) => fee.id === request.serviceId).reduce((sum, fee) => sum + fee.amount, 0);
 }
 
-function declinedCheckoutServices(state: Pick<State, "orders">, order: Order): number {
+/**
+ * This order's share of the checkout services the warehouse declined, wherever the parcel keeps the request: credited back
+ * to the balance (declineWarehouseService) or taken off a receipt bill. The books take it off the order's services.
+ */
+export function declinedCheckoutServices(state: { orders: readonly Order[] }, order: Order): number {
   let amount = 0;
   for (const holder of state.orders) {
     if (holder.batchId !== order.batchId) continue;
@@ -2389,11 +2497,14 @@ function declinedCheckoutServices(state: Pick<State, "orders">, order: Order): n
 /** Outstanding receipt bill from the saved checkout, approved changes and settlements. Paid separate invoices stay separate. */
 function receiptNetDue(state: Pick<State, "orders" | "entries">, order: Order): number {
   const shipping = order.settlement, store = order.storeShippingSettlement, customs = order.customsSettlement;
-  const extras = (order.extraApproved ? shipping?.extra ?? 0 : 0) +
-    (order.customsExtraApproved ? customs?.extra ?? 0 : 0);
+  // A доплата an invoice bills (approved while the order was still paid up front) is paid on that invoice, not here.
+  const billed = (kind: ExtraChargeKind) => extraInvoiced(order, kind);
+  const extras = (order.extraApproved && !billed("shipping") ? shipping?.extra ?? 0 : 0) +
+    (order.customsExtraApproved && !billed("customs") ? customs?.extra ?? 0 : 0);
+  const storeApproved = order.storeShippingExtraApproved && !billed("store-shipping");
   const storeDue = store?.held
-    ? (store.extra && !order.storeShippingExtraApproved ? store.estimated : store.actual)
-    : (order.storeShippingExtraApproved ? store?.extra ?? 0 : 0) - (store?.refund ?? 0);
+    ? (store.extra && !storeApproved ? store.estimated : store.actual)
+    : (storeApproved ? store?.extra ?? 0 : 0) - (store?.refund ?? 0);
   const reductions = (shipping ? Math.max(0, order.quote.shipping + order.quote.reserve - shipping.shipping) : 0) +
     (customs ? Math.max(0, customs.estimated - customs.actual) : 0) + declinedCheckoutServices(state, order);
   // Older store shipping can have been refunded out of the balance before COD was selected.
@@ -2922,7 +3033,7 @@ export function approveCustomsExtra(state: State, id: string, expectedAmount: nu
   if (o.customsExtraApproved) return state;
   if (o.cancelled || !o.customsSettlement?.extra || o.customsSettlement.extra !== expectedAmount)
     throw Error("Сумма изменилась. Проверьте расчёт.");
-  return replace(state, { ...o, customsExtraApproved: true, history: [...o.history, { at: now, text: "Покупатель подтвердил доплату пошлины " + money(o.customsSettlement.extra), code: "customs-extra-approved", params: { extra: o.customsSettlement.extra } }] });
+  return invoiceApprovedExtra(state, { ...o, customsExtraApproved: true, history: [...o.history, { at: now, text: "Покупатель подтвердил доплату пошлины " + money(o.customsSettlement.extra), code: "customs-extra-approved", params: { extra: o.customsSettlement.extra } }] }, "customs", o.customsSettlement.extra, now);
 }
 export function approveStoreShippingExtra(
   state: State,
@@ -2938,7 +3049,7 @@ export function approveStoreShippingExtra(
     o.storeShippingSettlement.extra !== expectedAmount
   )
     throw Error("Сумма изменилась. Проверьте расчёт.");
-  return replace(state, {
+  return invoiceApprovedExtra(state, {
     ...o,
     storeShippingExtraApproved: true,
     history: [
@@ -2952,7 +3063,7 @@ export function approveStoreShippingExtra(
         params: { extra: o.storeShippingSettlement.extra },
       },
     ],
-  });
+  }, "store-shipping", o.storeShippingSettlement.extra, now);
 }
 
 /** The operator issues an extra invoice on a paid order: an amount in USD at the order's rate and the reason. */
@@ -3068,11 +3179,22 @@ export function claimKindsOpen(order: Order, now = Date.now()): ParcelClaimKind[
   if (at !== undefined && now - at > claimWindowDays * 86_400_000) return [];
   return ["loss", "damage"];
 }
+/**
+ * The weight of this order, kg: its share of a store parcel weighed together (receiveOrder splits the parcel's delivery
+ * by the orders' quotes, so the weight follows the same share), the whole weighing of an order weighed alone, else the
+ * quoted weight. Each order of a parcel claims for its own kilograms, not the whole box (8.12.2026, audit).
+ */
+export function orderChargeableWeight(order: Pick<Order, "settlement" | "quote">) {
+  const s = order.settlement;
+  if (!s) return order.quote.weight;
+  if ((s.parcelOrderIds?.length ?? 0) < 2 || !s.parcelShipping) return s.chargeableWeight;
+  return Math.round(s.chargeableWeight * s.shipping / s.parcelShipping * 1000) / 1000;
+}
 /** The most Atlas pays on a claim under the owner's terms, in soum. */
 export function claimLimit(order: Order, kind: ParcelClaimKind) {
   if (orderInsuranceRate(order)) return orderInsuredValue(order);
   const goods = orderGoodsValue(order);
-  const weight = order.settlement?.chargeableWeight ?? order.quote.weight;
+  const weight = orderChargeableWeight(order);
   const perKg = kind === "loss" ? uninsuredLossPerKgUsd : uninsuredDamagePerKgUsd;
   return Math.min(goods, Math.round(perKg * weight * (order.quote.fx ?? tariff.fx)));
 }
@@ -3461,7 +3583,7 @@ export function approveExtra(
     o.settlement.extra !== expectedAmount
   )
     throw Error("Сумма изменилась. Проверьте расчёт.");
-  return replace(state, {
+  return invoiceApprovedExtra(state, {
     ...o,
     extraApproved: true,
     history: [
@@ -3474,7 +3596,7 @@ export function approveExtra(
         params: { extra: o.settlement.extra },
       },
     ],
-  });
+  }, "shipping", o.settlement.extra, now);
 }
 /** Split cancellation between existing internal funds and payment the operator settles separately. */
 export function cancellationAmounts(state: Pick<State, "entries">, order: Order) {
@@ -3483,6 +3605,40 @@ export function cancellationAmounts(state: Pick<State, "entries">, order: Order)
   return { internal: total - manual, manual };
 }
 
+/**
+ * A cancelled order leaves its checkout's parcel services (8.12.2026, audit): its share came back with the cancel, so each
+ * request covering it drops the order and its share; a request the cancelled order kept moves to the first live order it
+ * still covers, so the warehouse can still do or decline it and that order is not weighed without a service it paid for.
+ */
+function releaseParcelServices(state: State, cancelled: Order): State {
+  if (!cancelled.batchId) return state;
+  const share = (request: WarehouseServiceRequest) => [...(cancelled.quote.parcelServiceFees ?? []), ...(cancelled.quote.serviceFees ?? [])]
+    .filter((fee) => fee.id === request.serviceId).reduce((sum, fee) => sum + fee.amount, 0);
+  const covers = (request: WarehouseServiceRequest) => (request.parcelOrderIds?.length ?? 0) > 1 && request.parcelOrderIds!.includes(cancelled.id);
+  const trim = (request: WarehouseServiceRequest): WarehouseServiceRequest => ({
+    ...request,
+    parcelOrderIds: request.parcelOrderIds!.filter((orderId) => orderId !== cancelled.id),
+    ...(request.quotedAmount !== undefined ? { quotedAmount: Math.max(0, request.quotedAmount - share(request)) } : {}),
+  });
+  const live = new Set(state.orders.filter((order) => !order.cancelled && order.id !== cancelled.id && order.batchId === cancelled.batchId).map((order) => order.id));
+  const moved = new Map<string, WarehouseServiceRequest[]>();
+  const kept = (cancelled.warehouseServiceRequests ?? []).filter((request) => {
+    const heir = covers(request) ? request.parcelOrderIds!.find((orderId) => live.has(orderId)) : undefined;
+    if (heir) moved.set(heir, [...(moved.get(heir) ?? []), trim(request)]);
+    return !heir;
+  });
+  if (!moved.size && !state.orders.some((order) => order.batchId === cancelled.batchId && (order.warehouseServiceRequests ?? []).some(covers))) return state;
+  return {
+    ...state,
+    orders: state.orders.map((order) => {
+      if (order.batchId !== cancelled.batchId) return order;
+      if (order.id === cancelled.id) return order.warehouseServiceRequests ? { ...order, warehouseServiceRequests: kept } : order;
+      const own = (order.warehouseServiceRequests ?? []).map((request) => covers(request) ? trim(request) : request);
+      const next = [...own, ...(moved.get(order.id) ?? [])];
+      return next.length || order.warehouseServiceRequests ? { ...order, warehouseServiceRequests: next } : order;
+    }),
+  };
+}
 /**
  * Cancels an order before purchase. Only the funds actually recorded for it go back to the internal balance
  * (cancellationAmounts). An operator-recorded payment is routed to manual refund review.
@@ -3497,7 +3653,7 @@ export function cancelOrder(state: State, id: string, now = Date.now()): State {
     id: "cancel-refund:" + id, at: now, category: "payment", status: "refund-review",
     ...(manual <= 100_000_000 ? { proposedRefund: manual } : {}),
   };
-  const next = replace(state, {
+  const next = releaseParcelServices(replace(state, {
     ...o,
     cancelled: true,
     payment: o.payment?.status === "paid" && !manual
@@ -3516,7 +3672,7 @@ export function cancelOrder(state: State, id: string, now = Date.now()): State {
         ? { at: now, text: "Заказ отменён до выкупа. Сумма учтена на внутреннем балансе Atlas; банковский перевод не выполнялся.", code: "cancel-refund", params: { refund } }
         : { at: now, text: "Заказ отменён до оплаты. Списаний не было.", code: "cancel-unpaid" },
     ],
-  });
+  }), o);
   if (!refund) return next;
   return {
     ...next,

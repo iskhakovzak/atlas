@@ -99,7 +99,7 @@ export async function replaceLedgerEntry(id: string, reason: string, input: Ledg
   return nextId;
 }
 
-type FinanceRow = { order_id: string; customer_id: string; status: OrderFinance["status"]; created_at: number; paid_at: number | null; month: string | null; goods: number; store_shipping: number; reserve: number; payable: number; commission: number; delivery: number; fx_gain: number; services: number; revenue: number; promo_discount?: number | null; checkout_snapshot?: string | null };
+type FinanceRow = { order_id: string; customer_id: string; status: OrderFinance["status"]; created_at: number; paid_at: number | null; month: string | null; goods: number; store_shipping: number; reserve: number; payable: number; commission: number; delivery: number; fx_gain: number; services: number; revenue: number; promo_discount?: number | null; checkout_snapshot?: string | null; customs_advance?: number | null; vat?: number | null };
 function readCheckoutSnapshot(raw: FinanceRow["checkout_snapshot"]): CheckoutSnapshot | undefined {
   if (!raw) return;
   try {
@@ -117,6 +117,8 @@ function financeOf(row: FinanceRow): OrderFinance {
     orderId: row.order_id, customerId: row.customer_id, status: row.status, createdAt: row.created_at,
     ...(row.paid_at !== null ? { paidAt: row.paid_at } : {}), ...(row.month ? { month: row.month } : {}),
     goods: row.goods, storeShipping: row.store_shipping, reserve: row.reserve, payable: row.payable,
+    // Rows written before migration 0028 have no duty or VAT column value: the checkout snapshot has both.
+    customsAdvance: row.customs_advance ?? checkoutSnapshot?.customsAdvance ?? 0, vat: row.vat ?? checkoutSnapshot?.vat ?? 0,
     commission: row.commission, delivery: row.delivery, fxGain: row.fx_gain, services: row.services, revenue: row.revenue,
     ...(row.promo_discount ? { promoDiscount: row.promo_discount } : {}),
     ...(checkoutSnapshot ? { checkoutSnapshot } : {}),

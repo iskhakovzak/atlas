@@ -1,4 +1,4 @@
-import { buyerParcelKey, deliveryAddressLine, deliveredStage, isPaymentDueOnReceipt, legacyDeliverySpeed, orderPayable, parcelStageOf, type DeliveryProfile, type DeliverySpeed, type Order, type WarehouseServiceRequest } from './domain.ts';
+import { buyerParcelKey, deliveryAddressLine, deliveredStage, extraSettlements, isPaymentDueOnReceipt, legacyDeliverySpeed, orderPayable, parcelStageOf, type DeliveryProfile, type DeliverySpeed, type Order, type WarehouseServiceRequest } from './domain.ts';
 import { orderAttention } from './notice-panel.ts';
 import { localizedParcelStages, type Locale } from './i18n.ts';
 import { brandForHost, storefrontLabel } from './store-brands.ts';
@@ -105,11 +105,10 @@ export function orderNeedsCustomerDecision(order: Order) {
  * (`orderPayable`, which the books and the D1 projection use unchanged), plus every доплата the customer approved
  * (weighing, store delivery, duty), less what went back to the balance (weighing and duty remainders, and the store
  * delivery difference of older orders as far as it was credited). So every kind of доплата moves the total the same way.
+ * A доплата its invoice already took is inside `orderPayable` and is not added twice (8.12.2026, `extraSettlements`).
  */
 export function orderCustomerTotal(order: Order) {
-  const extras = (order.extraApproved ? order.settlement?.extra ?? 0 : 0)
-    + (order.storeShippingExtraApproved ? order.storeShippingSettlement?.extra ?? 0 : 0)
-    + (order.customsExtraApproved ? order.customsSettlement?.extra ?? 0 : 0);
+  const extras = extraSettlements(order).byKind.reduce((sum, item) => sum + item.open, 0);
   const legacyStore = order.history.find((entry) => entry.code === 'store-shipping-refund-legacy' || entry.code === 'store-shipping-partial-legacy');
   const storeCredited = typeof legacyStore?.params?.credited === 'number' ? legacyStore.params.credited : 0;
   const refunds = (order.settlement?.refund ?? 0) + (order.customsSettlement?.refund ?? 0) + storeCredited;

@@ -10,7 +10,7 @@ import {appleAuthorizeUrl,appleClientSecret,appleUserName,exchangeAppleCode,revo
 import {loginPath,safeReturnTo} from './return-to';
 import {consumeChallenge,detachLinkedMethod,renewSessionRow} from './session-store';
 import {limitName,maskContact,recordAbuse,watchedLimit,type AbuseEvent} from './abuse-alert';
-import {TG_ANIMATION_SETTING,TG_BOT_SETTING,TG_CHALLENGE_KINDS,TG_WELCOME_ANIMATION,TG_LOGIN_COOKIE,TG_LOGIN_TTL_MS,botCommands,botLinks,consentSubject,botText,classifyBotFailure,parseBotUpdate,telegramPublicCommandMenus,validStartToken,type BotFailure,type BotLanguage,type TgChallengeKind} from './telegram-bot';
+import {TG_ANIMATION_SETTING,TG_BOT_SETTING,TG_CHALLENGE_KINDS,TG_WELCOME_ANIMATION,TG_LOGIN_COOKIE,TG_LOGIN_TTL_MS,botCommands,botLinks,botLoginPrompt,consentSubject,botText,classifyBotFailure,decodeLoginRequest,deviceOf,encodeLoginRequest,loginCodes,parseBotUpdate,placeOf,telegramPublicCommandMenus,validStartToken,type BotFailure,type BotLanguage,type TgChallengeKind} from './telegram-bot';
 import {markTelegramMenuLanguage,telegramMenuNeedsSync,telegramPreference} from './telegram-preferences';
 import {rememberTelegramContact} from './telegram-contact';
 import {insertAccountIfMissing} from '@/lib/market/account-record';
@@ -258,6 +258,17 @@ export async function endSession(request:Request){
  return cookie(SESSION_COOKIE,'',0);
 }
 
+/**
+ * The ceiling on sign-in codes all visitors together may get per hour and per day: SMS (Eskiz, paid per message)
+ * and e-mail (Resend). ATLAS_SMS_CODES_PER_HOUR / _PER_DAY and ATLAS_EMAIL_CODES_PER_HOUR / _PER_DAY override.
+ */
+function otpSendCaps(channel:OtpChannel){
+ const read=(value:string|undefined,fallback:number)=>{const number=Number(value?.trim());return Number.isInteger(number)&&number>0?number:fallback};
+ return channel==='phone'
+  ?{hour:read(env.ATLAS_SMS_CODES_PER_HOUR,60),day:read(env.ATLAS_SMS_CODES_PER_DAY,300)}
+  :{hour:read(env.ATLAS_EMAIL_CODES_PER_HOUR,120),day:read(env.ATLAS_EMAIL_CODES_PER_DAY,600)};
+}
+
 export async function startOtp(channel:OtpChannel,rawTarget:unknown,request:Request){
  const target=channel==='email'?normalizeEmail(rawTarget):normalizeUzPhone(rawTarget);
  if(!target)throw new AuthError(400,channel==='email'?'invalid_email':'invalid_phone');
@@ -270,6 +281,13 @@ export async function startOtp(channel:OtpChannel,rawTarget:unknown,request:Requ
  await limit(`send:${targetKey}:10m`,3,10*60*1000,request,masked);
  await limit(`send:${targetKey}:day`,10,24*60*60*1000,request,masked);
  await limit(`send-ip:${await clientKey(request)}`,20,60*60*1000,request);
+ // All visitors together (audit, 8 December 2026): many addresses from many networks still cannot run up the SMS or
+ // e-mail bill. Counted only for codes a provider really sends; the first refusal of each window tells the owner.
+ if(!reviewCode&&configured[channel]()){
+  const cap=otpSendCaps(channel);
+  await limit(`send-global:${channel}:hour`,cap.hour,60*60*1000,request);
+  await limit(`send-global:${channel}:day`,cap.day,24*60*60*1000,request);
+ }
  const id=randomToken(18),code=reviewCode??randomCode(),now=Date.now();
  await cleanupAndAdd(db().prepare('INSERT INTO market_auth_challenges (id,kind,target,secret,attempts,created_at,expires_at) VALUES (?,?,?,?,0,?,?)')
   .bind(id,channel,target,await hashCode(id,code,pepper()),now,now+CODE_TTL_MS),now);
@@ -666,17 +684,23 @@ function browserSecret(request:Request){
  return value&&/^[A-Za-z0-9_-]{43}$/.test(value)?value:null;
 }
 
-/** A one-time start token for this browser; the links open the Telegram app with it. */
+/**
+ * A one-time start token for this browser; the links open the Telegram app with it. The page shows `code`
+ * while it waits: the bot confirms only that code (lib/auth/telegram-bot.ts), so a forwarded link is useless.
+ */
 export async function startTelegramBot(request:Request,link:boolean){
  if(!configured.telegram())throw new AuthError(503,'method_unavailable');
  if(link)await signedInUser();
  await limit(`telegram-bot-start:${await clientKey(request)}`,60,60*60*1000,request);
  const token=randomToken(24),secret=browserSecret(request)??randomToken(32),now=Date.now();
  const kind:TgChallengeKind=link?'telegram-link':'telegram-bot';
- await db().prepare('INSERT INTO market_auth_challenges (id,kind,target,secret,attempts,return_to,created_at,expires_at) VALUES (?,?,?,?,0,NULL,?,?)')
-  .bind(await sha256Hex(token),kind,'',await sha256Hex(secret),now,now+TG_LOGIN_TTL_MS).run();
+ const {code,options}=loginCodes();
+ // When and from what the sign-in started, for the bot's question; the place only when the edge names it, never the IP.
+ const asked=encodeLoginRequest({code,options,at:now,device:deviceOf(request.headers.get('user-agent')),...placeOf((request as {cf?:unknown}).cf)});
+ await db().prepare('INSERT INTO market_auth_challenges (id,kind,target,secret,attempts,return_to,created_at,expires_at) VALUES (?,?,?,?,0,?,?,?)')
+  .bind(await sha256Hex(token),kind,'',await sha256Hex(secret),asked,now,now+TG_LOGIN_TTL_MS).run();
  if(Math.random()<0.05)await cleanup();
- return {body:{token,expiresAt:now+TG_LOGIN_TTL_MS,links:botLinks(env.TELEGRAM_BOT_USERNAME!,token)},cookie:cookie(TG_LOGIN_COOKIE,secret,TG_LOGIN_TTL_MS/1000*6)};
+ return {body:{token,code,expiresAt:now+TG_LOGIN_TTL_MS,links:botLinks(env.TELEGRAM_BOT_USERNAME!,token)},cookie:cookie(TG_LOGIN_COOKIE,secret,TG_LOGIN_TTL_MS/1000*6)};
 }
 
 /** The page asks whether the bot confirmed its token; once it has, this browser signs in (or attaches Telegram). */
@@ -750,11 +774,14 @@ export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks
  }
  const subject='tg:'+(update.kind==='confirm'?update.user.id:update.chatId);
  const preferred=await telegramPreference(db(),subject).catch(()=>null);
- const t=botText[preferred?.language??update.lang],site=new URL(request.url).origin,openSite={inline_keyboard:[[{text:t.open,url:site}]]};
+ const lang=preferred?.language??update.lang;
+ const t=botText[lang],site=new URL(request.url).origin,openSite={inline_keyboard:[[{text:t.open,url:site}]]};
+ // A token from before the codes (no request in return_to) reads as expired: the page simply starts again.
  const pending=async(token:string)=>{
-  const row=await db().prepare(`SELECT kind,target,expires_at FROM market_auth_challenges WHERE id=? AND kind IN (${TG_CHALLENGE_KINDS.map(()=>'?').join(',')})`)
-   .bind(await sha256Hex(token),...TG_CHALLENGE_KINDS).first<{kind:TgChallengeKind;target:string;expires_at:number}>();
-  return row&&!row.target&&row.expires_at>=Date.now()?row:null;
+  const row=await db().prepare(`SELECT kind,target,return_to,expires_at FROM market_auth_challenges WHERE id=? AND kind IN (${TG_CHALLENGE_KINDS.map(()=>'?').join(',')})`)
+   .bind(await sha256Hex(token),...TG_CHALLENGE_KINDS).first<{kind:TgChallengeKind;target:string;return_to:string|null;expires_at:number}>();
+  const asked=decodeLoginRequest(row?.return_to);
+  return row&&asked&&!row.target&&row.expires_at>=Date.now()?{kind:row.kind,asked}:null;
  };
  if(update.kind==='start'){
   const row=update.token?await pending(update.token):null;
@@ -771,12 +798,20 @@ export async function telegramWebhook(request:Request,hooks?:TelegramNoticeHooks
    await sendWelcome(update.chatId,t.hello,openSite,site);
    return;
   }
-  const isLink=row.kind==='telegram-link';
-  await sendWelcome(update.chatId,isLink?t.linkConfirm:t.confirm,{inline_keyboard:[[{text:isLink?t.linkButton:t.confirmButton,callback_data:'ok:'+update.token}]]},site);
+  const prompt=botLoginPrompt(lang,row.kind==='telegram-link',row.asked,update.token??'');
+  await sendWelcome(update.chatId,prompt.text,prompt.replyMarkup,site);
   return;
  }
  await limit(`telegram-bot-confirm:${update.user.id}`,30,60*60*1000);
  const row=await pending(update.token);
+ if(row&&update.code!==row.asked.code){
+  // Not the code on the page that started: whoever tapped did not see that page (a forwarded link, a guess).
+  // The token is spent, so a second guess is impossible; the waiting page reads "expired" and starts again.
+  await db().prepare("DELETE FROM market_auth_challenges WHERE id=? AND target=''").bind(await sha256Hex(update.token)).run();
+  await botApi('answerCallbackQuery',{callback_query_id:update.callbackId,text:t.wrongToast});
+  await botApi(update.media?'editMessageCaption':'editMessageText',{chat_id:update.chatId,message_id:update.messageId,...(update.media?{caption:t.wrongCode}:{text:t.wrongCode}),parse_mode:'HTML',reply_markup:openSite});
+  return;
+ }
  const {id,name,username}=update.user;
  const saved=row?await db().prepare("UPDATE market_auth_challenges SET target=? WHERE id=? AND target=''").bind(JSON.stringify({id,name}),await sha256Hex(update.token)).run():null;
  const ok=!!saved?.meta.changes;

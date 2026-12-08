@@ -201,12 +201,19 @@
     {
       "idx": 28,
       "version": "6",
-      "when": 1796688000000,
-      "tag": "0029_catalog_customer_signals",
+      "when": 1796709600000,
+      "tag": "0028_finance_customs_vat",
       "breakpoints": true
     },
     {
       "idx": 29,
+      "version": "6",
+      "when": 1796713200000,
+      "tag": "0029_catalog_customer_signals",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
       "version": "6",
       "when": 1796725569311,
       "tag": "0030_catalog_checks",

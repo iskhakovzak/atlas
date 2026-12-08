@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "52f3b4d6-2b5d-4a33-b6b4-6692d7b3ec2a",
+  "id": "1e1470c2-24a3-4357-99d1-b67f714a70cd",
   "prevId": "a5a336f8-c2ba-4d1c-ada0-da53a1115aba",
   "tables": {
     "market_accounts": {
@@ -1877,6 +1877,20 @@
         "checkout_snapshot": {
           "name": "checkout_snapshot",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "customs_advance": {
+          "name": "customs_advance",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "vat": {
+          "name": "vat",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

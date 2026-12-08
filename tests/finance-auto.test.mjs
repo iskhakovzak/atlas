@@ -141,7 +141,7 @@ test('cash position adds the year up to the month: receivables, owed to stores, 
   const months=['2026-08','2026-09','2026-10','2026-11'].map((month)=>monthSummary(month,[paid],[{id:'t',kind:'tax_paid',amountUzs:10_000,occurredOn:'2026-09-15',createdBy:'o',createdAt:1}],0.15));
   const cash=cashPosition('2026-10',months,ob);
   assert.deepEqual(cash.receivable,{count:1,amount:1_360_000});
-  assert.deepEqual(cash.owedToStores,{count:1,goods:1_000_000,storeShipping:0,total:1_000_000});
+  assert.deepEqual(cash.owedToStores,{count:1,goods:1_000_000,storeShipping:0,total:1_000_000,customsAdvance:0,vat:0});
   assert.deepEqual(cash.customerBalances,{count:1,amount:25_000});
   assert.deepEqual(cash.tax,{accrued:48_000,paid:10_000,due:38_000},'October accrues 15% of 320 000; November is outside');
   assert.deepEqual(cash.ytd,{income:320_000,expenses:0,profit:320_000,net:272_000,orders:1});
