@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
-  pendingBatchPaymentAmount, receiveOrder, renewCart, normalizePricing, orderBill, setCartDeliverySpeed, serviceFeesOf, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, pricingSchema, upgradePricing, normalizePricing, orderBill, setCartDeliverySpeed, serviceFeesOf, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
 import { cartCustomsEstimate, countsTowardAllowance } from '../lib/market/allowance.ts';
 import { paddedWeight } from "../lib/market/world.ts";
@@ -412,4 +412,13 @@ test('8: the catalog card prices like a new cart: the country tariff and the gua
   const ebayItem = product('e1', 40, 0.5, { sourceUrl: 'https://www.ebay.com/itm/1', sourceSellerId: 's1', sourceShippingUsd: 25, sourceShipping: 25, sourceShippingEstimated: false });
   assert.equal(dealQuote(ebayItem, tariff, []).costs.sourceShipping, Math.ceil(25 * tariff.fx));
   assert.equal(dealQuote(ebayItem, tariff, []).costs.total, cartTotal(ebayItem, tariff));
+});
+
+test('10: a later revision bump keeps the free store-delivery threshold an operator set; only the move to revision 8 resets it', () => {
+  const saved = (revision) => upgradePricing(pricingSchema.parse({ ...tariff, revision, version: 'managed-1', storeShippingFreeFromUsd: 150 }));
+  assert.equal(saved(8).storeShippingFreeFromUsd, 150);
+  assert.equal(saved(8).revision, tariff.revision);
+  assert.equal(saved(7).storeShippingFreeFromUsd, 100, 'revision 8 introduced the $100 threshold');
+  assert.equal(saved(5).storeShippingFreeFromUsd, 100);
+  assert.equal(saved(tariff.revision).storeShippingFreeFromUsd, 150);
 });

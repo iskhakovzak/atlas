@@ -362,7 +362,8 @@ export function normalizePricing(config: Pricing): Pricing {
 export function upgradePricing(config: Pricing): Pricing {
   const revision = config.revision ?? 0;
   if (revision >= pricingRevision) return normalizePricing(config);
-  const current = { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd, revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}`, serviceCatalog: revision < 9 ? pricedParcelServices(config.serviceCatalog) : config.serviceCatalog };
+  // The $100 free store-delivery threshold came with revision 8; a threshold an operator set since stays (8.12.2026).
+  const current = { ...(revision < 8 ? { storeShippingFreeFromUsd: defaultStoreShippingFreeFromUsd } : {}), revision: pricingRevision, version: `${config.version.slice(0, 70)}+r${pricingRevision}`, serviceCatalog: revision < 9 ? pricedParcelServices(config.serviceCatalog) : config.serviceCatalog };
   // Preserve subsequent FX settings on rows that already received the revision 7 markup.
   if (revision >= 5) return normalizePricing({ ...config, ...current, fxMarkup: revision < 7 ? atlasFxMarkup : config.fxMarkup });
   const earlier = revision >= 2 ? config : { ...config, margin: atlasServiceFee, fxSource: "cbu" as const };
