@@ -2,7 +2,7 @@
 
 Production: `https://atlasmarket.uz`, Contabo `207.244.243.70`. Cloudflare owns DNS; the apex is DNS only to avoid the previously observed ECH connection resets. `www` redirects to the apex. `gw` and mail records were not edited. The first VPS project, Funded Lime, remains independent.
 
-The production image sets `ATLAS_AMAZON_US_VPS_DIRECT=1` to use Contabo's US egress as the secondary Amazon US route. Override it with `0` when running outside the US. Amazon must still confirm the warehouse ZIP before imports can use the quoted price.
+The production image sets `ATLAS_AMAZON_US_VPS_DIRECT=1` to use Contabo's US egress as the secondary Amazon US route. Override it with `0` when running outside the US. Amazon must still confirm the warehouse ZIP before imports can use the quoted price. Since 8 December 2026 the same flag sends amazon.de to the VPS first and then to the Tashkent gateway. Its price comes from the Berlin postcode and the `i18n-prefs=EUR` cookie, not from the egress address.
 
 `ATLAS_OH_POLLY_US_VPS_DIRECT=1` uses the same US egress for Oh Polly US, first for public Shopify data. Override it with `0` outside the US.
 

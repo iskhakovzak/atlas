@@ -60,3 +60,33 @@ test('amazon.de: Amazon’s "continue shopping" page is a wall, never pressed; t
   assert.equal(linkPartial(link).brand, 'Amazon');
   assert.equal(linkPartial('https://www.amazon.com/dp/B0DPB7RN2L').brand, 'Amazon US');
 });
+
+// 8.12.2026: on production the Berlin page came without a price. A price in another currency (Amazon's converter for a
+// visitor abroad) is not a euro price; the importer names the euro itself (i18n-prefs=EUR) on every request.
+test('amazon.de: a price in another currency than the euro is not read as euros', () => {
+  for (const shown of ['USD 612.34', '$612.34', 'US$612.34', '612,34 USD']) {
+    const product = extractProduct(berlin.replace('€569.00', shown), link);
+    assert.equal(product.price, undefined, shown);
+    assert.equal(product.currency, undefined, shown);
+    assert.ok(product.warnings.some(warning => /цену в USD/.test(warning)), shown);
+  }
+  assert.equal(extractProduct(berlin.replace('€569.00', 'EUR 569.00'), link).price, 569);
+  assert.equal(extractProduct(berlin.replace('€569.00', '569,00 EUR'), link).currency, 'EUR');
+});
+
+test('amazon.de names the euro on every request, also when Amazon set another currency and for the kept session', async () => {
+  resetAmazonSession();
+  const cookies = [];
+  const answer = async (input, init = {}) => {
+    cookies.push(new Headers(init.headers).get('cookie') ?? '');
+    const headers = {'x-atlas-route': 'us-vps', 'set-cookie': 'i18n-prefs=USD; Path=/'};
+    if (init.method === 'POST') return Response.json({isValidAddress: 1, address: {countryCode: 'DE', zipCode: '10115'}}, {headers});
+    return new Response(cookies.length === 1 ? uzbekistan : berlin, {headers: {...headers, 'content-type': 'text/html'}});
+  };
+  assert.equal((await fetchProduct(link, answer)).price, 569);
+  // The next item within 15 minutes: one request on the kept session.
+  assert.equal((await fetchProduct(link, answer)).currency, 'EUR');
+  assert.equal(cookies.length, 4);
+  for (const cookie of cookies) assert.match(cookie, /(?:^|; )i18n-prefs=EUR(?:;|$)/);
+  resetAmazonSession();
+});
