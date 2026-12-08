@@ -65,7 +65,8 @@ test('the consent sheet, the speed beacon and Impact come right after hydration;
   // A failed chunk leaves the spot empty: no lazy() without an error boundary, no page reload. No retry either: Chrome
   // keeps a failed module failed until the page reloads, so a second import() would fail at once.
   assert.doesNotMatch(extras, /\blazy\(|loadChunk|Suspense|reload\(/);
-  assert.match(extras, /if\(requested\)return;\n  requested=true;\n  import\('\.\/shell-extras-parts'\)\.then\(module=>\{\n    parts=module;\n    listeners\.forEach\(notify=>notify\(\)\);\n  \},\(\)=>\{\}\);/);
+  // On failure only the server's stand-in cookie card goes too (app/consent-ghost.tsx, 8.12.2026): no live card replaces it.
+  assert.match(extras, /if\(requested\)return;\n  requested=true;\n  import\('\.\/shell-extras-parts'\)\.then\(module=>\{\n    parts=module;\n    listeners\.forEach\(notify=>notify\(\)\);\n  \},\(\)=>\{document\.documentElement\.removeAttribute\(consentAskAttribute\)\}\);/);
   // Script errors from before the beacon mounts are kept and handed to it.
   assert.match(extras, /^listenEarlyErrors\(\);$/m);
   assert.match(source('app/performance-probe.tsx'), /window\.addEventListener\('unhandledrejection', onRejection\);\n    takeEarlyErrors\(\)\.forEach\(report\);/);
