@@ -258,6 +258,17 @@ export async function endSession(request:Request){
  return cookie(SESSION_COOKIE,'',0);
 }
 
+/**
+ * The ceiling on sign-in codes all visitors together may get per hour and per day: SMS (Eskiz, paid per message)
+ * and e-mail (Resend). ATLAS_SMS_CODES_PER_HOUR / _PER_DAY and ATLAS_EMAIL_CODES_PER_HOUR / _PER_DAY override.
+ */
+function otpSendCaps(channel:OtpChannel){
+ const read=(value:string|undefined,fallback:number)=>{const number=Number(value?.trim());return Number.isInteger(number)&&number>0?number:fallback};
+ return channel==='phone'
+  ?{hour:read(env.ATLAS_SMS_CODES_PER_HOUR,60),day:read(env.ATLAS_SMS_CODES_PER_DAY,300)}
+  :{hour:read(env.ATLAS_EMAIL_CODES_PER_HOUR,120),day:read(env.ATLAS_EMAIL_CODES_PER_DAY,600)};
+}
+
 export async function startOtp(channel:OtpChannel,rawTarget:unknown,request:Request){
  const target=channel==='email'?normalizeEmail(rawTarget):normalizeUzPhone(rawTarget);
  if(!target)throw new AuthError(400,channel==='email'?'invalid_email':'invalid_phone');
@@ -270,6 +281,13 @@ export async function startOtp(channel:OtpChannel,rawTarget:unknown,request:Requ
  await limit(`send:${targetKey}:10m`,3,10*60*1000,request,masked);
  await limit(`send:${targetKey}:day`,10,24*60*60*1000,request,masked);
  await limit(`send-ip:${await clientKey(request)}`,20,60*60*1000,request);
+ // All visitors together (audit, 8 December 2026): many addresses from many networks still cannot run up the SMS or
+ // e-mail bill. Counted only for codes a provider really sends; the first refusal of each window tells the owner.
+ if(!reviewCode&&configured[channel]()){
+  const cap=otpSendCaps(channel);
+  await limit(`send-global:${channel}:hour`,cap.hour,60*60*1000,request);
+  await limit(`send-global:${channel}:day`,cap.day,24*60*60*1000,request);
+ }
  const id=randomToken(18),code=reviewCode??randomCode(),now=Date.now();
  await cleanupAndAdd(db().prepare('INSERT INTO market_auth_challenges (id,kind,target,secret,attempts,created_at,expires_at) VALUES (?,?,?,?,0,?,?)')
   .bind(id,channel,target,await hashCode(id,code,pepper()),now,now+CODE_TTL_MS),now);

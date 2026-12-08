@@ -26,8 +26,15 @@ export const ABUSE_ALERT_THRESHOLD=3;
 /** An open row keeps counting for a day; after that a new row starts. */
 const groupMs=24*hour;
 
-/** The limits worth watching and what they mean in the owner's words. Strong ones alert on the first event. */
-const watched:Record<string,{words:string;strong:boolean}>={
+/**
+ * The limits worth watching and what they mean in the owner's words. Strong ones alert on the first event; critical
+ * ones (sign-in for everyone is shut) alert even when another alert already went out this hour.
+ */
+const watched:Record<string,{words:string;strong:boolean;critical?:boolean}>={
+ 'send-global:phone:hour':{words:'общий потолок SMS-кодов за час: вход по SMS закрыт для всех до конца часа',strong:true,critical:true},
+ 'send-global:phone:day':{words:'общий потолок SMS-кодов за сутки: вход по SMS закрыт для всех до 05:00 по Ташкенту (сутки по UTC)',strong:true,critical:true},
+ 'send-global:email:hour':{words:'общий потолок кодов на почту за час: вход по почте закрыт для всех до конца часа',strong:true,critical:true},
+ 'send-global:email:day':{words:'общий потолок кодов на почту за сутки: вход по почте закрыт для всех до 05:00 по Ташкенту (сутки по UTC)',strong:true,critical:true},
  'send:10m':{words:'коды на один адрес или номер (больше 3 за 10 минут)',strong:false},
  'send:day':{words:'коды на один адрес или номер (больше 10 за сутки)',strong:false},
  'send-ip':{words:'запросы кодов с одного IP (больше 20 за час)',strong:true},
@@ -47,7 +54,9 @@ const watched:Record<string,{words:string;strong:boolean}>={
  * Hashes and ids never reach the log.
  */
 export function limitName(key:string){
- const [head,,tail]=key.split(':');
+ const [head,middle,tail]=key.split(':');
+ // "send-global:phone:hour" carries no hash or id: the channel and the window stay.
+ if(head==='send-global'&&middle&&tail)return `send-global:${middle}:${tail}`;
  return head==='send'&&tail?`send:${tail}`:head;
 }
 export const watchedLimit=(name:string)=>name in watched;
@@ -104,7 +113,8 @@ export async function recordAbuse(deps:AbuseDeps,event:AbuseEvent):Promise<{aler
   const bucket=Math.floor(now/hour),expires=(bucket+1)*hour;
   const events=await bump(db,`auth-abuse:events:${bucket}`,expires);
   if(!deps.send||!(watched[event.limit].strong||events>=ABUSE_ALERT_THRESHOLD))return {alerted:false};
-  if(await bump(db,`auth-abuse:alert:${bucket}`,expires)!==1)return {alerted:false};
+  // A critical limit has its own once-an-hour slot, so an earlier alert this hour never hides it.
+  if(await bump(db,watched[event.limit].critical?`auth-abuse:alert:${event.limit}:${bucket}`:`auth-abuse:alert:${bucket}`,expires)!==1)return {alerted:false};
   await deps.send(abuseAlertText(event,events));
   return {alerted:true};
  }catch(error){
