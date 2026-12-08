@@ -1495,6 +1495,19 @@ export function storeParcelKey(item: { id: string; product: Pick<Product, "sourc
   }
 }
 
+/**
+ * One order at the store, for its own delivery to the Atlas warehouse: the store parcel, and on a marketplace each seller
+ * apart (8.12.2026, audit: three eBay sellers ship three packages, each at its own price). The international parcel and
+ * the parcel's services stay per store (storeParcelKey): the warehouse puts the sellers' packages in one box.
+ */
+export function storeOrderKey(item: { id: string; product: Pick<Product, "sourceUrl" | "country" | "sourceSellerId"> }) {
+  const key = storeParcelKey(item), seller = item.product.sourceSellerId?.trim().toLowerCase();
+  return seller && key.startsWith("store:") ? `${key}:seller:${seller}` : key;
+}
+/** The delivery a marketplace seller states to the warehouse (eBay prices it for that address), USD per piece; else undefined. */
+export function sellerShippingUsd(product: Pick<Product, "sourceUrl" | "sourceSellerId" | "sourceShippingUsd" | "sourceShippingEstimated">) {
+  return product.sourceUrl && product.sourceSellerId && product.sourceShippingEstimated === false ? product.sourceShippingUsd : undefined;
+}
 /** One international shipment: a store order whose items all have a boxed weight. */
 export function merchantParcelKey(item: CartItem) {
   return item.product.boxedWeight === undefined ? `item:${item.id}` : storeParcelKey(item);
@@ -1618,10 +1631,19 @@ export function repriceCart(items: CartItem[], now = Date.now(), config: Pricing
   const storeGroups = new Map<string, number[]>();
   next.forEach((item, index) => {
     if (!item.product.sourceUrl) return;
-    const key = storeParcelKey(item) + (inCheckout(item) ? "" : ":later");
+    const key = storeOrderKey(item) + (inCheckout(item) ? "" : ":later");
     storeGroups.set(key, [...(storeGroups.get(key) ?? []), index]);
   });
-  for (const indexes of storeGroups.values()) {
+  for (const group of storeGroups.values()) {
+    // A marketplace seller's stated delivery is what that seller charges; the rest of the store order takes the flat rule.
+    const indexes = group.filter((index) => {
+      const declaredUsd = sellerShippingUsd(next[index].product);
+      if (declaredUsd === undefined) return true;
+      const item = next[index], sourceShipping = Math.ceil(declaredUsd * item.quantity * config.fx);
+      item.quote = { ...item.quote, storeShippingFixed: true, sourceShipping, total: item.quote.total + sourceShipping };
+      return false;
+    });
+    if (!indexes.length) continue;
     const subtotal = indexes.reduce((sum, index) => sum + next[index].product.usd * next[index].quantity, 0);
     const charge = Math.ceil(storeOrderShippingUsd(subtotal, config) * config.fx);
     let left = charge;

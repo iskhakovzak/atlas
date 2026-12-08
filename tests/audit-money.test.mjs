@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
-  pendingBatchPaymentAmount, receiveOrder, renewCart, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, storeOrderKey, storeParcelKey, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
 import { cartCustomsEstimate, countsTowardAllowance } from '../lib/market/allowance.ts';
 import { paddedWeight } from "../lib/market/world.ts";
@@ -266,4 +266,28 @@ test('4: when the order holding the parcel services is cancelled, they move to t
   for (const item of moved) s = declineWarehouseService(s, b.id, item.id, 'Склад не делает фото', 1007);
   assert.equal(balanceOf(s) - at, parcelServiceFeesOf(b.quote));
   assert.equal(readyToWeigh(s.orders.find((o) => o.id === b.id)), true);
+});
+
+test('6: each eBay seller is its own store order and charges the delivery it states; one parcel still goes abroad', () => {
+  const ebay = (id, usd, seller, ship) => product(id, usd, 0.5, { sourceUrl: 'https://www.ebay.com/itm/' + id, sourceSellerId: seller, sourceShipping: ship, sourceShippingUsd: ship, sourceShippingEstimated: false });
+  let s = blank();
+  s = addToCart(s, ebay('111', 40, 'sellerA', 25), 'A', 1000);
+  s = addToCart(s, ebay('222', 40, 'sellerB', 18), 'A', 1000);
+  s = addToCart(s, ebay('333', 40, 'sellerC', 12), 'A', 1000);
+  assert.equal(new Set(s.cart.map(storeOrderKey)).size, 3);
+  assert.equal(new Set(s.cart.map(storeParcelKey)).size, 1, 'the warehouse boxes the three packages together');
+  assert.deepEqual(s.cart.map((line) => line.quote.sourceShipping), [25, 18, 12].map((usd) => Math.ceil(usd * tariff.fx)));
+  assert.equal(sum(s.cart.map((line) => line.quote.sourceShipping)), Math.ceil(25 * tariff.fx) + Math.ceil(18 * tariff.fx) + Math.ceil(12 * tariff.fx));
+  // Two listings of one seller are one store order; a free-shipping seller charges nothing.
+  let same = addToCart(blank(), ebay('444', 30, 'sellerD', 0), 'A', 1000);
+  same = addToCart(same, ebay('555', 30, 'sellerD', 0), 'A', 1000);
+  assert.deepEqual(same.cart.map((line) => line.quote.sourceShipping), [0, 0]);
+  // A seller without a stated price takes the flat rule on its own subtotal, as any store order.
+  const unknown = addToCart(blank(), ebay('666', 30, 'sellerE', 0), 'A', 1000);
+  const flat = addToCart(blank(), { ...unknown.cart[0].product, sourceShippingEstimated: true }, 'A', 1000);
+  assert.equal(flat.cart[0].quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
+  // An ordinary store (no seller) keeps one store order with the flat rule under $100.
+  let nike = addToCart(blank(), product('n1', 30, 0.5), 'A', 1000);
+  nike = addToCart(nike, product('n2', 30, 0.5), 'A', 1000);
+  assert.equal(sum(nike.cart.map((line) => line.quote.sourceShipping)), Math.ceil(7.99 * tariff.fx));
 });
