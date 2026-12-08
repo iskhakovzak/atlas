@@ -9,9 +9,9 @@ import {courierAllowanceUsd} from "@/lib/market/customs";
 import {formatPercent,formatSum,formatUsd} from "@/lib/market/format";
 
 // Company rules shown on /customs: the safe-arrival guarantee and compensation, items that cannot be shipped, and the
-// Uzbekistan limits. Informational only: the guarantee itself is chosen per parcel in the cart (a value-percent
-// service, lib/market/domain.ts), and its rates and the monthly allowance are read from the tariff, so this page
-// never disagrees with the cart. The compensation without the guarantee follows the public offer, section 6.1.
+// Uzbekistan limits. Informational only: the guarantee itself is set per parcel in the cart, where every new parcel
+// starts with it on (29.11.2026; a value-percent service, lib/market/domain.ts), and its rates and the monthly allowance
+// are read from the tariff, so this page never disagrees with the cart. The compensation without the guarantee follows the public offer, section 6.1.
 const copy={
  ru:{
   title:"Правила доставки: гарантия сохранности, запреты, лимиты",
@@ -22,7 +22,7 @@ const copy={
   min:(sum:string)=>`не меньше ${sum} за посылку`,
   recalc:"Если цена товара после выкупа изменится, плата за гарантию пересчитается по той же ставке от разницы.",
   claims:"Об утере сообщите в «Моих заказах», когда посылка отправлена в Ташкент; о порче — в течение 14 дней после получения. Возмещение зачисляем на баланс Atlas.",
-  insNote:"По желанию — отмечается в корзине у каждой посылки.",insTerms:"Условия — ",insTermsLink:"оферта, раздел 6.1",
+  insNote:"Включена по умолчанию; можно снять в корзине у каждой посылки.",insTerms:"Условия — ",insTermsLink:"оферта, раздел 6.1",
   banTitle:"Что нельзя отправлять обычной курьерской доставкой",
   banIntro:"Мы бережно доставляем посылки из-за рубежа в Ташкент, но некоторые вещи отправить нельзя:",
   banItems:[
@@ -52,7 +52,7 @@ const copy={
   min:(sum:string)=>`posilka uchun kamida ${sum}`,
   recalc:"Xariddan keyin tovar narxi o‘zgarsa, kafolat narxi farqdan o‘sha stavka bo‘yicha qayta hisoblanadi.",
   claims:"Yo‘qolgani haqida posilka Toshkentga jo‘natilgach «Buyurtmalarim»da xabar bering; shikast haqida — olganingizdan keyin 14 kun ichida. Qoplash Atlas balansiga o‘tkaziladi.",
-  insNote:"Ixtiyoriy — savatda har bir posilka uchun belgilanadi.",insTerms:"Shartlar — ",insTermsLink:"oferta, 6.1-bo‘lim",
+  insNote:"Sukut bo‘yicha yoqilgan; savatda har bir posilka uchun belgini olib tashlash mumkin.",insTerms:"Shartlar — ",insTermsLink:"oferta, 6.1-bo‘lim",
   banTitle:"Oddiy kuryer yetkazib berishida jo‘natib bo‘lmaydigan narsalar",
   banIntro:"Posilkalarni chet eldan Toshkentga ehtiyotkorlik bilan yetkazamiz, ammo quyidagilarni jo‘natib bo‘lmaydi:",
   banItems:[
@@ -82,7 +82,7 @@ const copy={
   min:(sum:string)=>`at least ${sum} per parcel`,
   recalc:"If the item price changes after purchase, the guarantee fee is recalculated on the difference at the same rate.",
   claims:"Report a loss in My orders once the parcel has left for Tashkent, and damage within 14 days of receipt. Compensation goes to your Atlas balance.",
-  insNote:"Optional — tick it per parcel in the cart.",insTerms:"Terms: ",insTermsLink:"public offer, section 6.1",
+  insNote:"On by default; you can untick it per parcel in the cart.",insTerms:"Terms: ",insTermsLink:"public offer, section 6.1",
   banTitle:"What cannot go by regular courier delivery",
   banIntro:"We deliver parcels from abroad to Tashkent with care, but some items cannot be shipped:",
   banItems:[
