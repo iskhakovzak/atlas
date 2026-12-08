@@ -269,11 +269,11 @@ export function TelegramLogin({bot,hint,onDone,onError,link=false}:{bot:string;h
 }
 
 const botCopy=/*@__PURE__*/withCyrillic({
- ru:{button:'Войти через Telegram',linkButton:'Привязать Telegram',hint:'Откроется Telegram — подтвердите вход в чате с ботом Atlas.',waiting:'Подтвердите вход в Telegram и вернитесь сюда — страница откроется сама.',again:'Открыть Telegram ещё раз',web:'Не открылось? Открыть в браузере',preparing:'Готовим вход…'},
- uz:{button:'Telegram orqali kirish',linkButton:'Telegramni bog‘lash',hint:'Telegram ochiladi — Atlas boti bilan chatda kirishni tasdiqlang.',waiting:'Telegramda kirishni tasdiqlang va bu yerga qayting — sahifa o‘zi ochiladi.',again:'Telegramni yana ochish',web:'Ochilmadimi? Brauzerda ochish',preparing:'Kirish tayyorlanmoqda…'},
- en:{button:'Sign in with Telegram',linkButton:'Attach Telegram',hint:'Telegram opens — confirm in the chat with the Atlas bot.',waiting:'Confirm in Telegram and come back — this page opens by itself.',again:'Open Telegram again',web:'Did not open? Open in the browser',preparing:'Preparing sign-in…'},
+ ru:{button:'Войти через Telegram',linkButton:'Привязать Telegram',hint:'Откроется Telegram — нажмите там этот же код в чате с ботом Atlas.',waiting:'Нажмите этот код в Telegram и вернитесь сюда — страница откроется сама.',code:'Код для Telegram',again:'Открыть Telegram ещё раз',web:'Не открылось? Открыть в браузере',preparing:'Готовим вход…'},
+ uz:{button:'Telegram orqali kirish',linkButton:'Telegramni bog‘lash',hint:'Telegram ochiladi — Atlas boti bilan chatda xuddi shu kodni bosing.',waiting:'Telegramda shu kodni bosing va bu yerga qayting — sahifa o‘zi ochiladi.',code:'Telegram uchun kod',again:'Telegramni yana ochish',web:'Ochilmadimi? Brauzerda ochish',preparing:'Kirish tayyorlanmoqda…'},
+ en:{button:'Sign in with Telegram',linkButton:'Attach Telegram',hint:'Telegram opens — tap the same code in the chat with the Atlas bot.',waiting:'Tap this code in Telegram and come back — this page opens by itself.',code:'Code for Telegram',again:'Open Telegram again',web:'Did not open? Open in the browser',preparing:'Preparing sign-in…'},
 }) satisfies Record<Locale,unknown>;
-type BotStart={token:string;expiresAt:number;links:{app:string;web:string}};
+type BotStart={token:string;code?:string;expiresAt:number;links:{app:string;web:string}};
 /**
  * Sign-in through the Atlas bot: one tap opens the Telegram app (t.me on phones, which opens the app;
  * tg:// on computers, which opens Telegram Desktop), the person confirms in the chat, and this page signs
@@ -314,11 +314,21 @@ export function TelegramBotLogin({locale,onDone,onError,link=false}:{locale:Loca
   document.addEventListener('visibilitychange',back);window.addEventListener('focus',back);
   return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',back);window.removeEventListener('focus',back)};
  },[waiting,start,begin,onDone,onError]);
+ // A token lives 3 minutes: a page someone is looking at takes a fresh one (and a new code) before it runs out.
+ useEffect(()=>{
+  if(waiting||!start)return;
+  const renew=()=>{if(document.visibilityState==='visible'&&Date.now()>start.expiresAt-20_000)void begin()};
+  const timer=window.setInterval(renew,5000);
+  document.addEventListener('visibilitychange',renew);
+  return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',renew)};
+ },[waiting,start,begin]);
  const href=start?(phone?start.links.web:start.links.app):undefined;
  return <div className="login-telegram">
   <a className={'btn tg-login'+(start?'':' is-busy')} href={href} aria-disabled={!start} onClick={event=>{if(!start){event.preventDefault();return}onError();setWaiting(true)}}>
    {start?<Send size={18} aria-hidden="true"/>:<Loader2 className="spin" size={18} aria-hidden="true"/>}{start?(link?t.linkButton:t.button):t.preparing}
   </a>
+  {/* The bot confirms only this code: someone sent just the link never sees it. The line keeps its place while loading. */}
+  <p className="tg-login-code" aria-live="polite">{t.code} <b>{start?.code??'··'}</b></p>
   {!waiting&&<small className="tg-login-hint">{t.hint}</small>}
   {waiting&&<div className="tg-login-wait" role="status"><Loader2 className="spin" size={16} aria-hidden="true"/><span>{t.waiting}</span></div>}
   {waiting&&start&&!phone&&<a className="text-button tg-login-web" href={start.links.web} target="_blank" rel="noopener noreferrer">{t.web}</a>}

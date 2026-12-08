@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { botCommands, botLinks, botLang, classifyBotFailure, parseBotUpdate, telegramPublicCommandMenus, validStartToken } from '../lib/auth/telegram-bot.ts';
+import { TG_LOGIN_TTL_MS, botCommands, botLinks, botLang, botLoginPrompt, classifyBotFailure, decodeLoginRequest, deviceOf, encodeLoginRequest, loginCodes, loginRequestLine, parseBotUpdate, placeOf, telegramPublicCommandMenus, validStartToken } from '../lib/auth/telegram-bot.ts';
 
 const token = 'AbCdEfGhIjKlMnOpQrStUvWxYz012-_9';
 const from = { id: 123456789, is_bot: false, first_name: 'Zarina', last_name: 'Karimova', language_code: 'uz' };
@@ -74,13 +74,51 @@ test('the public and private command scopes both expose the interactive shortcut
 
 test('the confirm tap carries who confirmed; anything else is ignored', () => {
   const tap = (data) => parseBotUpdate({ callback_query: { id: 'cb1', from, data, message: { message_id: 9, chat: { id: 5, type: 'private' } } } });
-  assert.deepEqual(tap('ok:' + token), { kind: 'confirm', callbackId: 'cb1', chatId: 5, messageId: 9, token, lang: 'uz', user: { id: '123456789', name: 'Zarina Karimova' }, media: false });
+  assert.deepEqual(tap('ok:' + token + ':47'), { kind: 'confirm', callbackId: 'cb1', chatId: 5, messageId: 9, token, code: '47', lang: 'uz', user: { id: '123456789', name: 'Zarina Karimova' }, media: false });
+  // A button from a message sent before the codes carries none: it can never match.
+  assert.equal(tap('ok:' + token).code, '');
   // The welcome animation's message is edited by its caption.
-  const onAnimation = parseBotUpdate({ callback_query: { id: 'cb2', from, data: 'ok:' + token, message: { message_id: 10, chat: { id: 5, type: 'private' }, animation: { file_id: 'x' }, caption: 'Вход' } } });
+  const onAnimation = parseBotUpdate({ callback_query: { id: 'cb2', from, data: 'ok:' + token + ':47', message: { message_id: 10, chat: { id: 5, type: 'private' }, animation: { file_id: 'x' }, caption: 'Вход' } } });
   assert.equal(onAnimation.media, true);
   assert.equal(tap('no:' + token), null);
   assert.equal(tap('ok:x'), null);
+  for (const data of ['ok:' + token + ':4', 'ok:' + token + ':470', 'ok:' + token + ':ab', 'ok:' + token + ':47:1']) assert.equal(tap(data), null, data);
   assert.equal(parseBotUpdate(null), null);
   assert.equal(botLang('en-GB'), 'en');
   assert.equal(botLang(undefined), 'ru');
+});
+
+test('a sign-in carries a two-digit code and three other codes; the bot names when and from what it started', () => {
+  assert.equal(TG_LOGIN_TTL_MS, 3 * 60 * 1000);
+  for (let run = 0; run < 200; run++) {
+    const { code, options } = loginCodes();
+    assert.match(code, /^[1-9]\d$/);
+    assert.equal(options.length, 4);
+    assert.equal(new Set(options).size, 4);
+    assert.ok(options.includes(code));
+  }
+  assert.equal(deviceOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'), 'Chrome, Windows');
+  assert.equal(deviceOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'), 'Safari, iOS');
+  assert.equal(deviceOf('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 YaBrowser/24.10 Mobile Safari/537.36'), 'Yandex Browser, Android');
+  assert.equal(deviceOf('<b>evil</b>'), undefined, 'only known names, never the raw header');
+  assert.equal(deviceOf(null), undefined);
+  assert.deepEqual(placeOf({ city: 'Tashkent', country: 'uz' }), { city: 'Tashkent', country: 'UZ' });
+  assert.deepEqual(placeOf({ city: '<script>', country: 'XX' }), {});
+  assert.deepEqual(placeOf(undefined), {}, 'the VPS has no request.cf: no place');
+  assert.deepEqual(placeOf(new Headers({ 'cf-ipcity': 'Tashkent' })), {}, 'headers a visitor can send are never read');
+  const at = Date.UTC(2026, 11, 8, 9, 5);
+  const request = { code: '47', options: ['12', '47', '83', '29'], at, device: 'Chrome, Windows', city: 'Tashkent', country: 'UZ' };
+  assert.deepEqual(decodeLoginRequest(encodeLoginRequest(request)), request);
+  for (const broken of [null, '', '{}', 'not json', JSON.stringify({ ...request, code: '7' }), JSON.stringify({ ...request, options: ['12', '83', '29', '11'] }), JSON.stringify({ ...request, options: ['47'] })])
+    assert.equal(decodeLoginRequest(broken), null, String(broken));
+  assert.equal(loginRequestLine(request, 'ru'), '14:05 · Chrome, Windows · Tashkent, Узбекистан');
+  assert.equal(loginRequestLine({ code: '47', options: request.options, at }, 'en'), '14:05');
+  const prompt = botLoginPrompt('ru', false, request, token);
+  assert.match(prompt.text, /^<b>Вход на сайт Atlas<\/b>\n\nЗапрос: 14:05 · Chrome, Windows · Tashkent, Узбекистан\n\nНажмите код/);
+  assert.match(prompt.text, /код вам прислали в сообщении — ничего не нажимайте/);
+  assert.deepEqual(prompt.replyMarkup.inline_keyboard, [request.options.map(option => ({ text: option, callback_data: `ok:${token}:${option}` }))]);
+  for (const data of prompt.replyMarkup.inline_keyboard[0].map(button => button.callback_data)) assert.ok(Buffer.byteLength(data) <= 64, 'Telegram callback_data limit');
+  assert.match(botLoginPrompt('uz', true, request, token).text, /^<b>Telegramni Atlas kabinetiga bog‘lash<\/b>\n\nSo‘rov: 14:05/);
+  assert.match(botLoginPrompt('oz', false, request, token).text, /Сўров: 14:05/);
+  assert.match(botLoginPrompt('en', true, request, token).text, /attach your Telegram to another account/);
 });
