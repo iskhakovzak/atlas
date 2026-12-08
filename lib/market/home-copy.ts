@@ -33,7 +33,6 @@ export type HomeCopy = {
     /** «Atlas service» and delivery as two lines, as in the real bill (cart, checkout, orders; owner, 2 November 2026). */
     service: string;
     /** Under the «Atlas service» line: what its sum holds. */
-    serviceNote: (percent: string) => string;
     delivery: string; deliveryNote: (weight: string, perKg: string) => string;
     reserve: string; reserveNote: (packaging: string) => string; reserveHelp: string; total: string;
     dutyTitle: (allowance: string) => string; dutyUsed: (used: string, left: string) => string;
@@ -90,7 +89,6 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       itemNote: usd => `${usd} по курсу Atlas`,
       totalUsd: usd => `≈ ${usd} вместе с доставкой в Ташкент`,
       service: 'Сервис Atlas',
-      serviceNote: (percent) => `Комиссия ${percent}: выкуп, проверка и упаковка`,
       delivery: 'Доставка', deliveryNote: (weight, perKg) => `${weight} кг × ${perKg}`,
       reserve: 'Возвратный резерв', reserveNote: packaging => `В расчёт веса заложено ${packaging} кг запаса на упаковку. После взвешивания неиспользованную сумму вернём на баланс.`,
       reserveHelp: 'Запас на случай, если посылка окажется тяжелее расчётной. После взвешивания на складе неиспользованную часть вернём на ваш баланс Atlas. Если доставка выйдет дороже резерва, сначала согласуем доплату с вами.',
@@ -171,7 +169,6 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       itemNote: usd => `${usd}, Atlas kursi bilan`,
       totalUsd: usd => `Toshkentga yetkazish bilan ≈ ${usd}`,
       service: 'Atlas xizmati',
-      serviceNote: (percent) => `Komissiya ${percent}: xarid, tekshiruv va qadoqlash`,
       delivery: 'Yetkazib berish', deliveryNote: (weight, perKg) => `${weight} kg × ${perKg}`,
       reserve: 'Qaytariladigan zaxira', reserveNote: packaging => `Vazn hisobiga qadoq uchun ${packaging} kg zaxira kiritilgan. Omborda tortilgach, ishlatilmagan summa balansga qaytariladi.`,
       reserveHelp: 'Jo‘natma hisoblangandan og‘irroq chiqsa, ehtiyot uchun qo‘yiladi. Omborda tortilgandan keyin ishlatilmagan qismi Atlas balansingizga qaytariladi. Yetkazib berish zaxiradan qimmatroq bo‘lsa, qo‘shimcha to‘lovni avval siz bilan kelishamiz.',
@@ -252,7 +249,6 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       itemNote: usd => `${usd} at the Atlas rate`,
       totalUsd: usd => `≈ ${usd} including delivery to Tashkent`,
       service: 'Atlas service',
-      serviceNote: (percent) => `${percent} fee: purchase, inspection and packing`,
       delivery: 'Delivery', deliveryNote: (weight, perKg) => `${weight} kg × ${perKg}`,
       reserve: 'Refundable reserve', reserveNote: packaging => `Estimated weight includes a ${packaging} kg packaging allowance. Any unused amount returns to your balance after weighing.`,
       reserveHelp: 'A buffer in case the parcel is heavier than estimated. After warehouse weighing, any unused part returns to your Atlas balance. If delivery costs more than the reserve, we agree the extra payment with you first.',

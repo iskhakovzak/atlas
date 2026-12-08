@@ -152,14 +152,12 @@ test('the home page asks five questions and the FAQ structured data lists the sa
   assert.match(faq, /\{items\.map\(item=><details/);
 });
 
-test('the example bill shows «Atlas service» (the fee) and delivery as two lines, as the cart and the checkout do', async () => {
+test('the example bill shows «Atlas service» and delivery as two lines, as the cart and the checkout do — no fee note under the service (owner, 29.11.2026)', async () => {
   const sections = await homeSource('app/home-sections.tsx');
-  assert.match(sections, /<dt>\{c\.example\.service\}<small>\{c\.example\.serviceNote\(fee\)\}<\/small><\/dt><dd>\{formatSum\(parts\.service,locale\)\}/);
+  assert.match(sections, /<dt>\{c\.example\.service\}<\/dt><dd>\{formatSum\(parts\.service,locale\)\}/);
   assert.match(sections, /<dt>\{c\.example\.delivery\}<small>\{c\.example\.deliveryNote\(/);
   assert.doesNotMatch(sections, /parts\.service\+parts\.international/);
-  assert.equal(homeCopy.ru.example.serviceNote('9,98%'), 'Комиссия 9,98%: выкуп, проверка и упаковка');
-  assert.equal(homeCopy.uz.example.serviceNote('9,98%'), 'Komissiya 9,98%: xarid, tekshiruv va qadoqlash');
-  assert.equal(homeCopy.en.example.serviceNote('9.98%'), '9.98% fee: purchase, inspection and packing');
+  for (const locale of ['ru', 'uz', 'en']) assert.equal(homeCopy[locale].example.serviceNote, undefined);
 });
 
 // Audit 8.12.2026: the example is a real cart's bill — the default speed (express) and the guarantee a new parcel starts with.

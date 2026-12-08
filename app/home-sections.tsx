@@ -181,7 +181,6 @@ function ExampleQuote(){
  const guarantee=serviceFeesOf(quote),guaranteeRate=quote.serviceFees?.find(fee=>fee.amount>0)?.rate;
  const parts=atlasServiceBreakdown(quote);
  const packed=quote.weight; // the parcel's billed weight: the boxed 0.7 kg with the packaging allowance
- const fee=formatPercent(pricing.margin+pricing.buyoutFee+pricing.conversionFee,locale);
  const days=deliveryDaysFor(pricing,'us',exampleSpeed);
  const allowance=pricing.customsAllowanceUsd??courierAllowanceUsd;
  const usd=formatUsd(exampleUsd,locale);
@@ -191,7 +190,7 @@ function ExampleQuote(){
   <p className="home-bill-head"><span className="home-bill-mark" aria-hidden="true"><StoreMark brandKey="nike" height={14} maxWidth={28}/></span><span className="home-bill-product" aria-hidden="true"><b>{c.trust.trackingProduct}</b><small>nike.com · {usd}</small></span><b id="example-title" className="home-bill-tag">{c.example.title}<span className="sr-only">: {c.example.product(usd)}</span></b></p>
   <dl className="home-bill-lines">
    <div><dt>{c.example.item}<small>{c.example.itemNote(usd)}</small></dt><dd>{formatSum(quote.merchandise,locale)}</dd></div>
-   <div><dt>{c.example.service}<small>{c.example.serviceNote(fee)}</small></dt><dd>{formatSum(parts.service,locale)}</dd></div>
+   <div><dt>{c.example.service}</dt><dd>{formatSum(parts.service,locale)}</dd></div>
    <div><dt>{c.example.delivery}<small>{c.example.deliveryNote(formatKg(packed,locale),formatUsd(deliveryPerKgUsdFor(pricing,exampleCountry,exampleSpeed),locale))}</small></dt><dd>{formatSum(parts.international,locale)}</dd></div>
    {(quote.sourceShipping??0)>0 && <div><dt>{calcCopy[locale].lines.storeShipping}</dt><dd>{formatSum(quote.sourceShipping??0,locale)}</dd></div>}
    {/* On by default in every new parcel (29.11.2026), so the example carries it as the cart does. */}
