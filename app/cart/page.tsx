@@ -1,4 +1,5 @@
 import Marketplace from '../marketplace';
+import { ConsentGhost } from '../consent-ghost';
 import { CartView } from '../shopping';
 import type { Metadata } from 'next';
 import { pageLocale } from '../page-locale';
@@ -14,4 +15,4 @@ import '../cart-select.css';
 // The guest's cart and the problems of a moved cart share the checkout's layer (redesign stage 6).
 import '../checkout.css';
 export async function generateMetadata(): Promise<Metadata> { return privateMetadata('cart', await pageLocale()); }
-export default function Page(){return <Marketplace view="cart"><CartView/></Marketplace>;}
+export default function Page(){return <Marketplace view="cart" consentGhost={<ConsentGhost/>}><CartView/></Marketplace>;}

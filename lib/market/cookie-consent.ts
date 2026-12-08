@@ -65,6 +65,15 @@ export function effectiveCookieChoice(local: CookieChoice | null, account: unkno
   return fromAccount.at > local.at ? fromAccount : local;
 }
 
+/**
+ * Set on <html> while the visitor has not chosen on this device (8 December 2026): the server's stand-in card in a page's
+ * slot (app/consent-ghost.tsx) shows only then. `consentAskScript` sets it while the HTML is parsed, before the first
+ * paint, with the same test as readCookieChoice; the live card (app/storage-notice.tsx) clears it once it takes the slot
+ * or finds that nothing needs asking.
+ */
+export const consentAskAttribute = 'data-consent-ask';
+export const consentAskScript = `try{var c=JSON.parse(localStorage.getItem(${JSON.stringify(cookieConsentKey)})||"null");if(!c||c.version!==${JSON.stringify(cookieConsentVersion)}||typeof c.analytics!=="boolean"||typeof c.partners!=="boolean"||!(c.at>0)||!isFinite(c.at))throw 0}catch(e){document.documentElement.setAttribute(${JSON.stringify(consentAskAttribute)},"")}`;
+
 /** Optional categories run only with an explicit yes; no choice means no. */
 export const cookieAllowed = (choice: CookieChoice | null, category: OptionalCategory) => choice?.[category] === true;
 

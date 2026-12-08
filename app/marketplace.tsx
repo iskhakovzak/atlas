@@ -124,7 +124,7 @@ function HeaderSearch({nav}:{nav:NavCopy}){
 
 /** `crumb`: a page under its section (a catalog product, a store): the breadcrumb then reads Home / section / this page;
  * with `crumbPath` (the page's own address) its BreadcrumbList names all three. */
-export default function Marketplace({view,children,crumb,crumbPath}:{view:string;children?:ReactNode;crumb?:string;crumbPath?:string}) {
+export default function Marketplace({view,children,crumb,crumbPath,consentGhost}:{view:string;children?:ReactNode;crumb?:string;crumbPath?:string;/** The server's cookie card for the page's slot (app/consent-ghost.tsx). */consentGhost?:ReactNode}) {
  useKeyboardInset();
   const {state,ready,status,error,user,refresh,setLocale,sessionHint,siteContent,telegramBot}=useMarket();
   const router=useRouter();
@@ -231,7 +231,9 @@ export default function Marketplace({view,children,crumb,crumbPath}:{view:string
   <GuestCartMerge/>
   {/* Phones hide the breadcrumb (app/shell.css); its JSON-LD stays for search engines. */}
   <main className={view==='catalog'?'site-main home-main':'site-main'} id="main" tabIndex={-1} data-view={view}>{publicViewPaths[view]&&<JsonLd data={crumb&&crumbPath?breadcrumbList([{name:words.home,path:'/'},{name:routeTitle(locale,view),path:publicViewPaths[view]},{name:crumb,path:crumbPath}],pageLang):breadcrumbs(locale,publicViewPaths[view],routeTitle(locale,view),pageLang,pageLanguageSet(publicViewPaths[view]))}/>}{view!=='catalog'&&<nav className="breadcrumb" aria-label={breadcrumbLabel[locale]}><Link href="/">{words.home}</Link><span aria-hidden="true">/</span>{crumb&&publicViewPaths[view]?<><Link href={publicViewPaths[view]}>{routeTitle(state.communication.language,view)}</Link><span aria-hidden="true">/</span><span className="breadcrumb-leaf" aria-current="page">{crumb}</span></>:<span aria-current="page">{routeTitle(state.communication.language,view)}</span>}</nav>}{error&&view==='catalog'&&<div className="notice error account-error" role="alert"><span>{error}</span><div><button type="button" className="text-button" onClick={()=>void refresh()}>{words.retry}</button>{!user&&<Link className="text-link" href="/account">{words.openSignIn}<ArrowRight size={16}/></Link>}</div></div>}
-  {(view==='account'||view==='cart'||view==='link'||(view==='products'&&crumbPath?.startsWith('/catalog/p/')))&&<div className="inline-consent-slot page-consent-slot"/>}
+  {/* The cookie card's place in the order flow, so it never covers the controls a customer needs (29.11.2026): the server
+      draws it here for a visitor who has not chosen, and the live card takes the inner slot at the same height (8.12.2026). */}
+  {(view==='account'||view==='cart'||view==='link'||(view==='products'&&crumbPath?.startsWith('/catalog/p/')))&&<div className="page-consent-slot">{consentGhost}<div className="inline-consent-slot"/></div>}
   <AccessView view={view}>{children}</AccessView>
    <SiteFooter/></main>
   {/* Phones: one bottom bar for everyone, in the server HTML too: Главная · Каталог · Ссылка · Корзина · Профиль.

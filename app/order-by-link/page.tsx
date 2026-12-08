@@ -1,4 +1,5 @@
 import Marketplace from '../marketplace';
+import { ConsentGhost } from '../consent-ghost';
 import { GlobalLinkOrder } from '../global-link-order';
 import { DevicePageReceiver } from '../device-page-receiver';
 import type { Metadata } from 'next';
@@ -11,4 +12,4 @@ import '../styles/stores-pages.css';
 import '../styles/link-pages.css';
 import '../styles/catalog-cards.css';
 export async function generateMetadata(): Promise<Metadata> { return privateMetadata('link', await pageLocale()); }
-export default function Page(){return <Marketplace view="link"><DevicePageReceiver/><GlobalLinkOrder/></Marketplace>;}
+export default function Page(){return <Marketplace view="link" consentGhost={<ConsentGhost/>}><DevicePageReceiver/><GlobalLinkOrder/></Marketplace>;}

@@ -1,4 +1,5 @@
 import Marketplace from '../../../marketplace';
+import { ConsentGhost } from '../../../consent-ghost';
 import { ProductOrder } from '../../../global-link-order';
 import { JsonLd } from '../../../json-ld';
 import { cache } from 'react';
@@ -65,7 +66,7 @@ export default async function Page({ params, searchParams }: Props) {
     category: product.category, color: singleCatalogColorLabel(product.facets, requested ?? locale),
     images, totalSoum: catalogSum(found),
   }, requested);
-  return <Marketplace view="products" crumb={productTitle(product.name, product.brand)} crumbPath={productPath(product.id)}>
+  return <Marketplace view="products" crumb={productTitle(product.name, product.brand)} crumbPath={productPath(product.id)} consentGhost={<ConsentGhost/>}>
     <JsonLd data={data} />
     <ProductOrder mode="catalog" product={product} />
   </Marketplace>;

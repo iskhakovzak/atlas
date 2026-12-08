@@ -65,7 +65,11 @@ html[data-theme="dark"] .consent-btn:hover { background: var(--selected); }
 html[data-theme="dark"] .consent-switch > span::after { background: #eef0eb; }
 
 .consent-card[data-inline] { position: static; width: 100%; max-height: none; box-shadow: none; animation: none; }
-.page-consent-slot:not(:empty) { margin-block-end: var(--space-4); }
+.page-consent-slot .consent-card { margin-block-end: var(--space-4); }
+/* The server's card in a page's slot (app/consent-ghost.tsx): drawn only while <html data-consent-ask> says this device
+   has not chosen (set before the first paint), and replaced by the live card at the same size (8 December 2026). */
+.consent-ghost { display: none; }
+html[data-consent-ask] .consent-ghost { display: grid; }
 
 /* Phone: above the bottom bar (+22px for the raised centre button), above the pinned cart, product and pay bars. */
 @media (max-width: 760px) {
