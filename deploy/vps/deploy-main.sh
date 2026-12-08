@@ -24,6 +24,19 @@ swap_compose() {
     mv -fT -- "$temporary" "$compose_file"
 }
 
+# After a successful release keep the running image, the rollback image and the one image before them. Older Atlas
+# tags and dangling Atlas-labelled images go. The Docker build cache is shared with the other project and stays.
+prune_atlas_images() {
+    local id ref spare=
+    while read -r id ref; do
+        if [[ $id == "$candidate_id" || $id == "$previous_id" ]]; then continue; fi
+        if [[ -z $spare ]]; then spare=$id; fi
+        if [[ $id == "$spare" || $ref == *'<none>'* ]]; then continue; fi
+        docker image rm "$ref" >/dev/null 2>&1 || true
+    done < <(docker image ls --no-trunc --format '{{.ID}} {{.Repository}}:{{.Tag}}' atlas-web)
+    docker image prune --force --filter "label=org.opencontainers.image.source=$remote" >/dev/null 2>&1 || true
+}
+
 wait_http() {
     local base=$1
     local attempt
@@ -199,4 +212,5 @@ docker image tag "$previous_id" "$rollback_image"
 printf '%s\n' "$revision" > "$state/deployed-revision"
 switched=0
 rm -f -- "$attempt_file"
+prune_atlas_images
 echo "Atlas deployed GitHub main $revision"

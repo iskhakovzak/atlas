@@ -6,8 +6,6 @@ import {
   classifyImportError, customerLines, digestMessage, eventMessage, gatewayAlive, recordGatewayProbe, recordImport,
   sendDailyDigest, tashkentDayStart,
 } from '../lib/market/import-monitor.ts';
-import {importMonitorPath, isAuthorizedCatalogRefresh, catalogRefreshPath} from '../lib/market/catalog-refresh-auth.ts';
-import {monitorPath, runMonitor} from '../workers/import-monitor/src/index.ts';
 
 // Import monitor (owner, 30.10.2026): no request reaches Telegram here; messages are collected from `send`.
 
@@ -187,19 +185,7 @@ test('the summary goes out once a day after 10:00 Tashkent, about yesterday', as
   assert.match(digestMessage('d', [], [{host: 'gateway', since: 0}], 90 * 60_000), /Сейчас не работает: шлюз \(1 ч 30 мин\)/);
 });
 
-test('the cron worker signs its own path; the site accepts it and refuses it for the catalog refresh', async () => {
-  assert.equal(monitorPath, importMonitorPath);
-  let seen;
-  const fetcher = async (url, init) => { seen = new Request(url, init); return new Response('{"ok":true}'); };
-  await runMonitor({ATLAS_SITE_URL: 'https://atlasmarket.uz', ATLAS_IMPORT_MONITOR_SECRET: 's3cret'}, fetcher);
-  assert.equal(new URL(seen.url).href, 'https://atlasmarket.uz/api/internal/import-monitor');
-  assert.equal(await isAuthorizedCatalogRefresh(seen, 's3cret', Date.now(), importMonitorPath), true);
-  assert.equal(await isAuthorizedCatalogRefresh(seen, 'other', Date.now(), importMonitorPath), false);
-  const moved = new Request('https://atlasmarket.uz' + catalogRefreshPath, {method: 'POST', headers: seen.headers});
-  assert.equal(await isAuthorizedCatalogRefresh(moved, 's3cret'), false, 'the signature is bound to the monitor path');
-  await assert.rejects(runMonitor({ATLAS_SITE_URL: 'http://atlasmarket.uz', ATLAS_IMPORT_MONITOR_SECRET: 's'}, fetcher), /site_url_invalid/);
-  await assert.rejects(runMonitor({ATLAS_SITE_URL: 'https://atlasmarket.uz'}, fetcher), /secret_missing/);
-});
+// The 10-minute signed call now comes from the VPS timer (scripts/vps-import-monitor.mjs, tests/vps-internal-jobs.test.mjs).
 
 test('wiring: the import route reports live attempts, skips warm-up notices and offers the manual form on merchant errors', () => {
   const route = readFileSync(new URL('../app/api/import/route.ts', import.meta.url), 'utf8');

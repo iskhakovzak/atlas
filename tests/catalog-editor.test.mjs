@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyScheduledCatalogRefresh,catalogDocumentSchema,catalogEntriesForLiveSource,catalogIssues,catalogLifetime,catalogRefreshInterval,catalogRecheckBatches,catalogRecheckBatchSize,changeCatalog,cleanGeneratedCatalogDescription,customerLinkDraft,dueCatalogEntries,importDraft,initialCatalog,isBundledCatalogEntry,manualFallbackCatalogDraft,isManualCatalogSource,manualStoreReviewReason,markCatalogRefreshFailed,publicCatalog,recheckedDraft,reportCatalogAvailability,synchronizeBundledCatalog} from '../lib/market/catalog-editor.ts';
+import {applyScheduledCatalogRefresh,catalogDocumentSchema,catalogEntriesForLiveSource,catalogIssues,catalogLifetime,catalogRefreshInterval,catalogRecheckBatches,catalogRecheckBatchSize,changeCatalog,cleanGeneratedCatalogDescription,customerLinkDraft,dueCatalogEntries,importDraft,initialCatalog,isBundledCatalogEntry,manualFallbackCatalogDraft,isManualCatalogSource,manualStoreReviewReason,markCatalogRefreshFailed,publicCatalog,recheckedDraft,catalogAvailabilityReport,withAvailabilityReports,withCustomerReportReasons,isWaitingCustomerLink,synchronizeBundledCatalog} from '../lib/market/catalog-editor.ts';
 import {catalogQueueVerdict} from '../lib/market/catalog-queue-verdict.ts';
 import {catalogRefreshPath,catalogStockPath,isAuthorizedCatalogRefresh,signCatalogRefreshRequest} from '../lib/market/catalog-refresh-auth.ts';
 import {EbayListingUnavailableError} from '../lib/importer/ebay.ts';
@@ -247,12 +247,30 @@ test('published catalog carries seeded size choices into the order flow',()=>{
 });
 test('customer availability reports flag a product without silently hiding it',()=>{
  const doc=initialCatalog(),entry=doc.entries[0];
- const reported=reportCatalogAvailability(doc,{productId:entry.id,sourceUrl:entry.draft.sourceUrl,answer:'unavailable',variant:'M',reporterId:'email:customer@example.com'},1234);
- assert.equal(reported.availabilityReports[0].answer,'unavailable');
+ const report=catalogAvailabilityReport(doc,{productId:entry.id,sourceUrl:entry.draft.sourceUrl,answer:'unavailable',variant:'M',reporterId:'email:customer@example.com'},1234);
+ assert.equal(report.answer,'unavailable');assert.equal(report.createdAt,1234);assert.equal(report.sourceUrl,entry.draft.sourceUrl);
+ assert.throws(()=>catalogAvailabilityReport(doc,{productId:'missing',sourceUrl:entry.draft.sourceUrl,answer:'available',reporterId:'c'},1),/не найден/);
+ // The answer is stored apart; the operator's view flags the card without changing the stored document.
+ const attached=withAvailabilityReports(doc,[report]);
+ const reported=withCustomerReportReasons(attached);
  assert.match(reported.entries[0].draft.reviewReasons[0],/Покупатель сообщил/);
+ assert.equal(attached.entries[0].draft.reviewReasons,undefined);assert.equal(doc.availabilityReports,undefined);
  assert(reported.entries[0].published);
+ assert.equal(withCustomerReportReasons(withAvailabilityReports(doc,[{...report,answer:'available'}])).entries[0],doc.entries[0]);
  const hidden=changeCatalog(reported,{kind:'hide',ids:[entry.id]},1235,tariff);
  assert.equal(hidden.availabilityReports[0].resolvedAt,1235);
+ // Answers kept in an older document come first and the newest 300 travel with the document.
+ const many=Array.from({length:320},(_,index)=>({...report,id:'r'+index,createdAt:index}));
+ const merged=withAvailabilityReports({...doc,availabilityReports:[{...report,id:'legacy',createdAt:5000}]},many);
+ assert.equal(merged.availabilityReports.length,300);assert.equal(merged.availabilityReports[0].id,'legacy');assert.equal(merged.availabilityReports[1].id,'r319');
+ assert.equal(withAvailabilityReports(doc,[]).availabilityReports,undefined);
+});
+test('only customer link drafts nobody acted on leave the catalog document',()=>{
+ const draft=importDraft(extracted,[],'США',1000);
+ assert.equal(isWaitingCustomerLink({id:'customer-a',draft,origin:'customer-link',queueState:'queued'}),true);
+ assert.equal(isWaitingCustomerLink({id:'customer-b',draft,origin:'customer-link',queueState:'archived'}),false);
+ assert.equal(isWaitingCustomerLink({id:'customer-c',draft,published:draft,origin:'customer-link',queueState:'published'}),false);
+ assert.equal(isWaitingCustomerLink({id:'find-d',draft,origin:'operator-import',queueState:'queued'}),false);
 });
 test('scheduled catalog work is due once per day and spreads one run across stores',()=>{
  const doc=initialCatalog();

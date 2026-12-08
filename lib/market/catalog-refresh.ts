@@ -10,7 +10,8 @@ import {
   type CatalogDocument,
   type ScheduledRefreshOutcome,
 } from './catalog-editor.ts';
-import {readCatalog,persistCatalog} from './catalog-server.ts';
+import {readCatalog,readCatalogForChecks,saveCatalogCheckRun,moveCustomerSignalsOutOfCatalog} from './catalog-server.ts';
+import {pruneCatalogChecks} from './catalog-checks-server.ts';
 import {database,HttpError,pricing} from './server.ts';
 import {tariff} from './domain.ts';
 
@@ -59,8 +60,13 @@ function applyResult(document:CatalogDocument,result:SourceCheck,now:number,rate
 /**
  * Rechecks at most five due, distinct-store cards. It reads the catalog again
  * after network work, so an editor's changes win over an older worker view.
+ * Cards the store confirmed unchanged only get their check records (migration
+ * 0030); the catalog is rewritten when a card changed or a public date is due.
  */
 export async function refreshDueCatalog(now=Date.now(),fetcher:MerchantFetch=fetch):Promise<CatalogRefreshResult>{
+  // Once after 8 December 2026 (and a no-op after): customer drafts and answers leave the catalog document.
+  try{await moveCustomerSignalsOutOfCatalog(now)}
+  catch(error){if(!(error instanceof HttpError&&error.status===409))console.error('Customer catalog signals move failed',error)}
   const source=await readCatalog();
   const candidates=dueCatalogEntries(source.document,now);
   if(!candidates.length)return blankResult();
@@ -70,19 +76,22 @@ export async function refreshDueCatalog(now=Date.now(),fetcher:MerchantFetch=fet
   });
   const summary=blankResult(candidates.length),currentPricing=await pricing();
   for(let attempt=0;attempt<2;attempt++){
-    const latest=await readCatalog();let document=latest.document;
+    const latest=await readCatalogForChecks();let document=latest.document;
+    const checked:string[]=[];
     for(const check of checks){
       const entry=document.entries.find(item=>item.id===check.id);
       if(!entry||!isWatchedCatalogEntry(entry)||entry.draft.sourceUrl!==check.sourceUrl||(entry.refresh?.lastAttemptAt??entry.draft.checkedAt)>now){summary.skipped++;continue}
       const applied=applyResult(document,check,now,currentPricing.rates);document=applied.document;
       if(applied.outcome==='skipped'){summary.skipped++;continue}
+      checked.push(check.id);
       summary.checked++;
       if(applied.outcome==='sold-out')summary.soldOut++;
       else summary[applied.outcome]++;
     }
     if(document.revision===latest.document.revision)return summary;
     try{
-      await persistCatalog(document,latest.raw,refreshActor,'catalog.refresh.scheduled');
+      await saveCatalogCheckRun(latest,document,checked,refreshActor,'catalog.refresh.scheduled',undefined,now);
+      try{await pruneCatalogChecks(document)}catch(error){console.error('Catalog check records cleanup failed',error)}
       return summary;
     }catch(error){
       if(!(error instanceof HttpError)||error.status!==409||attempt===1)throw error;
@@ -98,14 +107,14 @@ export async function refreshDueCatalog(now=Date.now(),fetcher:MerchantFetch=fet
 export async function refreshCatalogFromLiveImport(sourceUrl:string,observation:SourceObservation,now=Date.now()){
   const soldOut=isConfirmedEbaySoldOut(observation.error);
   if(!soldOut&&!observation.data)return 0;
-  const latest=await readCatalog();
+  const latest=await readCatalogForChecks();
   const entries=catalogEntriesForLiveSource(latest.document,sourceUrl,now,soldOut);
   if(!entries.length)return 0;
   const rates=soldOut?tariff.rates:(await pricing()).rates;
   let document=latest.document;
   for(const entry of entries)document=applyResult(document,{id:entry.id,sourceUrl:entry.draft.sourceUrl,...observation},now,rates).document;
   if(document.revision===latest.document.revision)return 0;
-  try{await persistCatalog(document,latest.raw,refreshActor,'catalog.refresh.live-import',{sourceUrl})}
+  try{await saveCatalogCheckRun(latest,document,entries.map(entry=>entry.id),refreshActor,'catalog.refresh.live-import',{sourceUrl},now)}
   catch(error){if(error instanceof HttpError&&error.status===409)return 0;throw error}
   return entries.length;
 }

@@ -6,7 +6,7 @@ import {ProductPageRequiredError} from '../importer/source-identity.ts';
 // read, is told to the owner's Telegram at once, with the customer's name and contact so the owner can call back.
 // Repeats are thinned (8.12.2026, noticeGate): per store, reason and customer, guests together, a cap per hour.
 // A store is marked down after 2 failures in a row (🔴) and up again on its next success (🟢); the gateway is
-// probed every 10 minutes by a separate cron worker (workers/import-monitor). A summary goes out at 10:00 Tashkent.
+// probed every 10 minutes by the VPS timer (deploy/vps/atlas-import-monitor.timer). A summary goes out at 10:00 Tashkent.
 // No Cloudflare imports here: the route passes the database and the sender (lib/market/import-monitor-server.ts).
 
 export type MonitorStatement = {

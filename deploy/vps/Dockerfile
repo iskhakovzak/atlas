@@ -1,4 +1,6 @@
-FROM node:22-bookworm-slim
+# An exact Node 22 patch (8 December 2026: 22.23.5): scripts/vps-bindings.mjs needs StatementSync.columns() from
+# 22.16, and a moving tag would change the runtime between two builds of the same commit. Raise it deliberately.
+FROM node:22.23.5-bookworm-slim
 WORKDIR /srv/atlas
 ENV CI=true CLOUDFLARE_CF_FETCH_ENABLED=false WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false
 COPY package.json package-lock.json ./

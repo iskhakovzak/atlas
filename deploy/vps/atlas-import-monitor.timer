@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Atlas import monitor every 10 minutes
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:0/10
+AccuracySec=30s
+Unit=atlas-import-monitor.service
+
+[Install]
+WantedBy=timers.target

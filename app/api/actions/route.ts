@@ -136,7 +136,7 @@ export async function POST(request:Request){try{
   if(event)deferBackground(customerEvent(database(),user.userId,event,null,Date.now()),'Customer activity write failed');
   const addedProduct=parsed.data.type==='cart-add'?parsed.data.product:parsed.data.type==='cart-add-many'?parsed.data.items[0].product:undefined;
   if(addedProduct?.sourceUrl&&verifiedSource){
-    deferBackground(addCustomerLinkDraft(addedProduct,verifiedSource,user),'Customer catalog draft sync failed');
+    deferBackground(addCustomerLinkDraft(addedProduct,verifiedSource),'Customer catalog draft sync failed');
   }
   if(action.type==='identity-confirm'&&action.documentId){
     // The full series, number and PINFL stay as text in the owner's document row (not in the account JSON, which holds the last digits).
