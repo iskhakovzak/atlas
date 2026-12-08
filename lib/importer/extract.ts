@@ -9,6 +9,7 @@ import { priorityMerchantProfiles } from './merchant-profiles.ts';
 import { isEbayStoreHost } from './stores.ts';
 import { inferNikeFootwearSizeSystem } from '../market/nike-size-chart.ts';
 import { publicJsonStates } from './public-state.ts';
+import { storefrontRegion } from './storefront-region.ts';
 import { casioUkWatchModel, ProductPageRequiredError, sameNorthFaceArticle, sourceProductIds } from './source-identity.ts';
 import { enrichMerchantOptions } from './merchant-options.ts';
 import { extractShopifyHtml } from './shopify.ts';
@@ -269,7 +270,9 @@ function embeddedVariantAxes(record: EmbeddedRecord) {
   const band = embeddedText(record.band ?? record.bandSize) || option(/^(?:band|band size|banda)$/i)?.value || '';
   const cup = embeddedText(record.cup ?? record.cupSize) || option(/^(?:cup|cup size|copa)$/i)?.value || '';
   const sizeEntry = option(/size|dimension|talla|tamaño|talle|taille|größe|groesse|format|volume/i);
-  const size = embeddedText(record.size ?? record.sizeName ?? record.dimension ?? record.format ?? record.volume)
+  // schema.org's SizeSpecification is an object with the size in its name (ECCO: {"@type":"SizeSpecification","name":"39"}).
+  const sizeSpec = record.size && typeof record.size === 'object' && !Array.isArray(record.size) ? embeddedObject(record.size).name : record.size;
+  const size = embeddedText(sizeSpec ?? record.sizeName ?? record.dimension ?? record.format ?? record.volume)
     || (band && cup ? `${band} ${cup}` : band || cup || sizeEntry?.value || '');
   const sourceSizeLabel = embeddedText(record.sizeLabel ?? record.sizeType ?? sizeEntry?.name);
   const sizeLabel = band && cup ? 'Band / cup' : sourceSizeLabel || (size ? 'Размер' : undefined);
@@ -356,6 +359,15 @@ function embeddedCandidateRecords(root: unknown, sourceUrl: string) {
   return candidates;
 }
 
+/** The one currency the page's JSON-LD offers and price meta tags name, or undefined when they name none or several. */
+export function pageStructuredCurrency(html: string): string | undefined {
+  const found = new Set<string>();
+  for (const match of html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi))
+    for (const value of match[1].matchAll(/"priceCurrency"\s*:\s*"([A-Za-z]{3})"/g)) found.add(value[1].toUpperCase());
+  for (const value of html.matchAll(/<meta\b[^>]*(?:product|og):price:currency["'][^>]*content\s*=\s*["']([A-Za-z]{3})["']/gi)) found.add(value[1].toUpperCase());
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
 function extractPriorityEmbedded(html: string, sourceUrl: string): Extracted | undefined {
   const source = new URL(sourceUrl);
   const priorityRoots = new Set(priorityMerchantProfiles.map(profile => profile.root));
@@ -374,7 +386,8 @@ function extractPriorityEmbedded(html: string, sourceUrl: string): Extracted | u
   const title = embeddedTitle(candidate).slice(0, 140) || undefined;
   const rawBrand = candidate.brand;
   const brand = (typeof rawBrand === 'object' && rawBrand ? embeddedText((rawBrand as EmbeddedRecord).name ?? (rawBrand as EmbeddedRecord).label) : embeddedText(rawBrand)) || undefined;
-  const currency = embeddedCurrency(candidate);
+  // Tommy Hilfiger's European stores leave the currency out of the state blob; the page's own structured data names it.
+  const currency = embeddedCurrency(candidate) ?? pageStructuredCurrency(html);
   const images = dedupeSafeImages([selected?.image, ...embeddedImages(candidate, sourceUrl)], sourceUrl);
   const image = images[0];
   const category = inferProductCategory([title, embeddedText(candidate.category), embeddedText(candidate.productType), embeddedText(candidate.description)].filter(Boolean).join(' '), brand ?? '');
@@ -1402,21 +1415,9 @@ export function extractAdidasProduct(productValue: unknown, listingValue: unknow
 export function inferStorefrontCountry(sourceUrl: string, currency?: string) {
   const url = new URL(sourceUrl);
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
-  const path = url.pathname.toLowerCase();
-  const locale = path.match(/^\/(?:[a-z]{2}[-_])?(us|es|de|gb|uk|fr|it|ro|cn|tr|jp|kr|ae|ca|au)(?:[-_/]|$)/)?.[1];
-  const byCode: Record<string, string> = {
-    us: "США", es: "Испания", de: "Германия", gb: "Великобритания", uk: "Великобритания",
-    fr: "Франция", it: "Италия", ro: "Румыния", cn: "Китай", tr: "Турция",
-    jp: "Япония", kr: "Южная Корея", ae: "ОАЭ", ca: "Канада", au: "Австралия",
-  };
-  if (locale) return byCode[locale];
-  const suffix = Object.entries({
-    ".co.uk": "Великобритания", ".com.au": "Австралия", ".co.jp": "Япония",
-    ".es": "Испания", ".de": "Германия", ".fr": "Франция", ".it": "Италия",
-    ".ro": "Румыния", ".cn": "Китай", ".com.tr": "Турция", ".kr": "Южная Корея",
-    ".ae": "ОАЭ", ".ca": "Канада",
-  }).find(([ending]) => host.endsWith(ending));
-  if (suffix) return suffix[1];
+  // A country domain, a country subdomain or a region in the path (lib/importer/storefront-region.ts, 8.12.2026).
+  const region = storefrontRegion(url);
+  if (region) return region.country;
   const usStores = new Set([
     "apple.com", "amazon.com", "ebay.com", "nike.com", "adidas.com", "bestbuy.com",
     "walmart.com", "target.com", "nordstrom.com", "nordstromrack.com", "macys.com",
@@ -1441,7 +1442,7 @@ export function inferSizeRegion(sourceUrl: string, currency?: string): 'US' | 'U
   }
   if (country === 'США') return 'US';
   if (country === 'Великобритания') return 'UK';
-  if (['Испания', 'Германия', 'Франция', 'Италия', 'Румыния'].includes(country ?? '')) return 'EU';
+  if (['Испания', 'Германия', 'Франция', 'Италия', 'Румыния', 'Нидерланды', 'Бельгия', 'Австрия', 'Ирландия', 'Швейцария', 'Польша', 'Швеция', 'Дания', 'Чехия', 'Турция'].includes(country ?? '')) return 'EU';
   return undefined;
 }
 
@@ -1609,6 +1610,17 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
     const relation = listingRelation(value);
     return relation === 'same' || relation === 'broader' && soleProductPage;
   };
+  /** A link without a query and an address of the same page that chooses an option in its query (`?color=166`,
+   *  `?size=39&system=EU`): that page with one of its options. Used only for the linked product's own offers and sizes. */
+  const refinesBareLink = (value: unknown) => {
+    if (typeof value !== 'string') return false;
+    try {
+      const candidate = new URL(value, sourceUrl), source = new URL(sourceUrl);
+      if (source.search || !candidate.search || candidate.protocol !== 'https:' || candidate.username || candidate.password || candidate.port) return false;
+      const host = (url: URL) => url.hostname.replace(/^www\./, ''), path = (url: URL) => url.pathname.replace(/\/$/, '') || '/';
+      return host(candidate) === host(source) && path(candidate) === path(source);
+    } catch { return false; }
+  };
   // Sephora US and Spain put product JSON-LD in a script without the usual
   // type attribute. Accept only these exact storefront hosts and the exact
   // listing URL; recommendations must never supply another item's price.
@@ -1630,11 +1642,20 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   }
   const productNodes = nodes.filter(n => [n['@type']].flat().some(t => t === 'Product' || t === 'ProductGroup'));
   soleProductPage = productNodes.length === 1;
+  // Calvin Klein's European stores spell the key "Offers" (8.12.2026): the same offers, read as such.
+  for (const node of productNodes) if (node.offers === undefined && node.Offers !== undefined) node.offers = node.Offers;
   const offerUrls = (node: Record<string, unknown>) => [node.offers].flat().map(offer =>
     offer && typeof offer === 'object' ? (offer as Record<string, unknown>).url : undefined);
+  // The page a product is the main entity of (Lacoste names the default colour in `url` and the bare page here, 8.12.2026).
+  const mainEntityPage = (node: Record<string, unknown>) => {
+    const page = node.mainEntityOfPage;
+    return typeof page === 'string' ? page : page && typeof page === 'object' ? (page as Record<string, unknown>)['@id'] : undefined;
+  };
   const matchesNode = (node: Record<string, unknown>) =>
-    sameListing(node.url) || sameListing(node['@id']) || offerUrls(node).some(sameListing);
-  const hasListingUrl = (node: Record<string, unknown>) => Boolean(node.url || node['@id'] || offerUrls(node).some(Boolean));
+    sameListing(node.url) || sameListing(node['@id']) || sameListing(mainEntityPage(node)) || offerUrls(node).some(sameListing);
+  // Only an address counts as one: Geox publishes `"url": {}` on its offer (8.12.2026), which names no page.
+  const address = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+  const hasListingUrl = (node: Record<string, unknown>) => address(node.url) || address(node['@id']) || address(mainEntityPage(node)) || offerUrls(node).some(address);
   // A group at the article's bare address whose children carry the link's options and more (Lululemon ?color=).
   const refinedByChildren = (node: Record<string, unknown>) => Array.isArray(node.hasVariant)
     && [node.url, node['@id']].some(value => listingRelation(value) === 'broader')
@@ -1660,7 +1681,13 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   const groupChildren = Array.isArray(groupNode?.hasVariant) ? groupNode.hasVariant : [];
   const exactParent = groupChildren.length ? productNodes.find(n => !groupChildren.includes(n) && [n['@type']].flat().includes('Product') && matchesNode(n)) : undefined;
   const quoteParent = groupNode && (matchesNode(groupNode) || !hasListingUrl(groupNode)) && groupNode.offers !== undefined ? groupNode : exactParent;
-  const parentOffers = [quoteParent?.offers].flat().filter(offer => offer && typeof offer === 'object' && (!offer.url || sameListing(offer.url)));
+  // The linked product's own offers may name an option the bare link leaves open (Lacoste's `?color=166`): still its offers.
+  const ownOffer = (value: unknown) => !address(value) || sameListing(value) || refinesBareLink(value);
+  // A product whose own address is the link and which has one offer: that offer is its price, whatever address the offer
+  // names (Foot Locker UK drops the /en/ of the page from it, 8.12.2026).
+  const parentOfferList = [quoteParent?.offers].flat().filter(offer => offer && typeof offer === 'object');
+  const soleOwnOffer = parentOfferList.length === 1 && Boolean(quoteParent) && [quoteParent?.url, quoteParent?.['@id'], quoteParent ? mainEntityPage(quoteParent) : undefined].some(sameListing);
+  const parentOffers = parentOfferList.filter(offer => soleOwnOffer || ownOffer(offer.url));
   const group: typeof groupNode = groupNode && exactParent && exactParent !== groupNode
     ? {...exactParent, ...groupNode, offers: parentOffers, image: groupNode.image ?? exactParent.image, brand: groupNode.brand ?? exactParent.brand}
     : groupNode ? {...groupNode,offers:parentOffers} : undefined;
@@ -1705,8 +1732,18 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   // New Balance: the group itself is the linked listing and its sizes carry their own URLs. When every size has the
   // same price and currency, that is the listing's price; the sizes stay options, none is preselected.
   // Only when the group is the page's sole product: a separate Product (Vans' exact parent) decides the price itself.
-  const soleGroup = Boolean(groupNode) && productNodes.every(node => node === groupNode || groupChildren.includes(node));
-  const ownSizes = soleGroup && !children.length && !requestedVariants.length && group && (sameListing(group.url) || sameListing(group['@id'])) ? allChildren : [];
+  // A Product that declares itself a variant of this group (ECCO's second @graph node: one size, isVariantOf the group's
+  // @id, 8.12.2026) is one of the group's own, not another product.
+  const ownVariant = (node: Record<string, unknown>) => {
+    const parent = embeddedObject(node.isVariantOf)['@id'] ?? node.isVariantOf;
+    return Boolean(groupNode) && (typeof parent === 'string' && parent !== '' && parent === groupNode?.['@id']
+      || node.inProductGroupWithID !== undefined && groupNode?.productGroupID !== undefined && String(node.inProductGroupWithID) === String(groupNode.productGroupID));
+  };
+  const soleGroup = Boolean(groupNode) && productNodes.every(node => node === groupNode || groupChildren.includes(node) || ownVariant(node));
+  // When the group lists every colour and the link's path names one (ECCO's /430004/01001, its sizes ?size=39), the
+  // listing's own sizes are the children on that page (8.12.2026); otherwise all of them, as before.
+  const pageSizes = allChildren.filter((child: Record<string, unknown>) => [child.url, ...[child.offers].flat().map(offer => (offer as Record<string, unknown> | undefined)?.url)].some(refinesBareLink));
+  const ownSizes = soleGroup && !children.length && !requestedVariants.length && group && (sameListing(group.url) || sameListing(group['@id'])) ? pageSizes.length ? pageSizes : allChildren : [];
   const ownQuote = ownSizes.length ? childQuote(ownSizes[0]) : undefined;
   const ownSizesOffer = ownQuote?.price !== undefined && /^[A-Z]{3}$/.test(ownQuote.currency)
     && ownSizes.every((child: Record<string, unknown>) => { const quote = childQuote(child); return quote.price === ownQuote.price && quote.currency === ownQuote.currency; })
@@ -1810,7 +1847,10 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   const genericVariants: ProductVariant[] = genericLabel
     ? [{ id: sku, label: genericLabel, ...embeddedAvailability({availability: offer?.availability}), size: genericAxes.size || undefined, sizeLabel: genericAxes.sizeLabel, color: genericAxes.color || undefined }]
     : [];
-  const groupVariants: ProductVariant[] = allChildren.map((child: Record<string, unknown>) => {
+  // The link's path names one colour of a group of every colour (ECCO): its own sizes are the options; the other colours
+  // have their own pages (and two of them may share a colour name, "Schwarz", at different prices).
+  const optionChildren = pageSizes.length && ownSizes === pageSizes ? pageSizes : allChildren;
+  const groupVariants: ProductVariant[] = optionChildren.map((child: Record<string, unknown>) => {
     const childOffer = [child.offers].flat()[0] as Record<string, unknown> | undefined;
     const axes = embeddedVariantAxes(child);
     return {

@@ -69,8 +69,10 @@ test('the x-default page is titled in the language it renders in', () => {
 
 test('owner decision 2 November 2026: the home title and description name the stores and their real count, the h1 does not change', () => {
   const others = storeBrands.length - 3;
-  assert.equal(homeMetadata('ru').title, `Amazon, Nike, Zara и ещё ${others} магазинов — в Ташкент`);
-  assert.equal(homeMetadata('ru').openGraph.title, `Amazon, Nike, Zara и ещё ${others} магазинов — в Ташкент · Atlas`);
+  // Russian agrees the noun with the number (223 магазина, 225 магазинов).
+  const noun = others % 10 === 1 && others % 100 !== 11 ? 'магазин' : others % 10 >= 2 && others % 10 <= 4 && (others % 100 < 12 || others % 100 > 14) ? 'магазина' : 'магазинов';
+  assert.equal(homeMetadata('ru').title, `Amazon, Nike, Zara и ещё ${others} ${noun} — в Ташкент`);
+  assert.equal(homeMetadata('ru').openGraph.title, `Amazon, Nike, Zara и ещё ${others} ${noun} — в Ташкент · Atlas`);
   assert.match(homeMetadata('uz').title, new RegExp(`^Amazon, Nike, Zara va yana ${others} do‘kon`));
   assert.match(homeMetadata('oz').title, new RegExp(`^Amazon, Nike, Zara ва яна ${others} дўкон`), 'store names stay Latin in Cyrillic Uzbek');
   for (const lang of ['uz', 'oz', 'ru', 'en']) {
