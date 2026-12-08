@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {copyFileSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {createImporterProxyServer} from '../deploy/upcloud/importer-proxy-server.mjs';
 
 const secret='b'.repeat(64);
@@ -109,6 +114,22 @@ test('PUMA GraphQL: only the guest sign-in and the sizes query pass, the sizes o
   const req=signedHeaders({version:1,url,method:'POST',headers,body:JSON.stringify(body)},String(i+40).padStart(32,'f'));
   assert.equal((await fetch(endpoint,{method:'POST',...req})).status,status,`${url} ${body.operationName}`);
  }
+});
+
+test('a taken port ends the gateway process with one line and exit code 98 (8 December 2026: orphan on 8789)',async t=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'atlas-proxy-port-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ for(const name of ['importer-proxy-server.mjs','merchant-engines.mjs','browser-engine.mjs'])copyFileSync(new URL('../deploy/upcloud/'+name,import.meta.url),path.join(dir,name));
+ writeFileSync(path.join(dir,'supported-store-hosts.json'),'["www.amazon.com"]');
+ const holder=createServer();
+ await new Promise(resolve=>holder.listen(0,'127.0.0.1',resolve));
+ t.after(()=>holder.close());
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith('ATLAS_')));
+ const child=spawn(process.execPath,['importer-proxy-server.mjs'],{cwd:dir,env:{...env,ATLAS_IMPORT_PROXY_SECRET:secret,ATLAS_IMPORT_PROXY_PORT:String(holder.address().port)},stdio:['ignore','pipe','pipe']});
+ let out='';child.stdout.on('data',chunk=>{out+=chunk});child.stderr.on('data',chunk=>{out+=chunk});
+ const code=await new Promise(resolve=>child.on('close',resolve));
+ assert.equal(code,98);
+ assert.equal(out.trim(),`atlas importer proxy port ${holder.address().port} in use`);
 });
 
 // 8.12.2026: amazon.de's Berlin address (lib/importer/fetch.ts amazonLocations) is set through the gateway as amazon.com's
