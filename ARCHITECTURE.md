@@ -28,6 +28,13 @@
 
 `deploy/vps/deploy-main.sh` после успешной выкладки вызывает `prune_atlas_images`: остаются работающий образ, образ отката и один более ранний, удаляются прочие теги `atlas-web:*` (без `-f`, занятые образы остаются) и висящие образы с меткой `org.opencontainers.image.source` Atlas. Общий кэш сборок не трогается.
 
+### Схема drizzle и `npm run db:generate`
+
+Журнал `drizzle/meta/_journal.json` заканчивался на 0020, последний снимок был 0013, а в `db/schema.ts` не было таблиц миграций 0021–0027: `npm run db:generate` создал бы миграцию с повторными `CREATE TABLE`, и запуск сервера упал бы на ней. Теперь `db/schema.ts` описывает все таблицы 0000–0029 (внешние ключи, CHECK, частичные и убывающие индексы; триггеры — только в SQL), журнал содержит 0021–0029, снимок `0029_snapshot.json` совпадает со схемой, и `npm run db:generate` отвечает «No schema changes». Два расхождения drizzle выразить не может: рукописный `TEXT PRIMARY KEY` допускает NULL, а UNIQUE (account_id, batch_id) у `market_order_requests` — встроенное ограничение, а не именованный индекс.
+
+Порядок для новой миграции: изменить `db/schema.ts`, выполнить `npm run db:generate -- --name=<имя>`; если нужен рукописный SQL (триггеры, перенос данных), заменить им содержимое созданного файла с тем же именем. `tests/drizzle-schema.test.mjs` сверяет журнал со списком SQL-файлов и последний снимок с базой, которую строят миграции; `tests/migration-backup-check.test.mjs` требует, чтобы `scripts/check-migration-backup.mjs` знал каждую таблицу.
+
+
 
 
 

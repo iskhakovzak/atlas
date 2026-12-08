@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm';
-import {sqliteTable,text,integer,real,index,uniqueIndex,primaryKey,check} from 'drizzle-orm/sqlite-core';
+import {sqliteTable,text,integer,real,index,uniqueIndex,primaryKey,check,unique} from 'drizzle-orm/sqlite-core';
 export const accounts=sqliteTable('market_accounts',{userId:text('user_id').primaryKey(),name:text('name').notNull(),state:text('state').notNull(),revision:integer('revision').notNull().default(0),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull()},table=>[index('idx_market_accounts_updated').on(table.updatedAt)]);
 export const limits=sqliteTable('market_rate_limits',{key:text('key').primaryKey(),count:integer('count').notNull(),expiresAt:integer('expires_at').notNull()},table=>[index('idx_market_rate_limits_expires').on(table.expiresAt)]);
 export const settings=sqliteTable('market_settings',{key:text('key').primaryKey(),value:text('value').notNull(),updatedAt:integer('updated_at').notNull(),updatedBy:text('updated_by').notNull()});
@@ -132,3 +132,79 @@ export const promoCodes=sqliteTable('market_promo_codes',{
 export const promoRedemptions=sqliteTable('market_promo_redemptions',{
  id:text('id').primaryKey(),codeId:text('code_id').notNull(),code:text('code').notNull(),userId:text('user_id').notNull(),batchId:text('batch_id').notNull(),orderIds:text('order_ids').notNull(),discount:integer('discount').notNull(),createdAt:integer('created_at').notNull(),returnedAt:integer('returned_at'),
 },table=>[uniqueIndex('idx_market_promo_redemptions_batch').on(table.batchId),index('idx_market_promo_redemptions_code').on(table.codeId,table.createdAt),index('idx_market_promo_redemptions_user').on(table.codeId,table.userId)]);
+
+// ---------- Tables of migrations 0021–0029 (brought into this file 8 December 2026) ----------
+// Those migrations were written by hand (triggers, partial and descending indexes, CHECK and foreign keys); the
+// definitions below describe the same tables so `npm run db:generate` diffs from the real schema (drizzle/meta,
+// tests/drizzle-schema.test.mjs). Triggers live only in the SQL files. Two differences drizzle cannot express: a
+// `TEXT PRIMARY KEY` written by hand allows NULL in SQLite while drizzle marks every key NOT NULL (the ids are never
+// NULL), and the UNIQUE (account_id, batch_id) of market_order_requests is an inline constraint, not a named index.
+// A schema change: edit this file, run `npm run db:generate -- --name=<name>`; when the change needs hand-written SQL
+// (triggers, data moves), replace the generated SQL with it in the same file. Then `npm run db:generate` reports no changes.
+
+// Telegram checkout (0021, 0022, 0024): one request per checkout batch; the triggers in 0021/0024 fill it and the outbox.
+export const orderRequests=sqliteTable('market_order_requests',{
+ id:text('id').primaryKey(),accountId:text('account_id').notNull().references(()=>accounts.userId,{onDelete:'cascade'}),batchId:text('batch_id').notNull(),orderId:text('order_id').notNull(),createdAt:integer('created_at').notNull(),confirmedAt:integer('confirmed_at'),telegramSubject:text('telegram_subject'),
+ contactProofAt:integer('contact_proof_at'),operatorConfirmedAt:integer('operator_confirmed_at'),
+},table=>[unique('market_order_requests_account_batch').on(table.accountId,table.batchId),index('market_order_requests_telegram').on(table.telegramSubject,sql`created_at DESC`)]);
+export const telegramInvites=sqliteTable('market_telegram_invites',{
+ digest:text('digest').primaryKey(),requestId:text('request_id').notNull().references(()=>orderRequests.id,{onDelete:'cascade'}),expiresAt:integer('expires_at').notNull(),verifiedSubject:text('verified_subject'),verifiedContactAt:integer('verified_contact_at'),
+},table=>[index('market_telegram_invites_request').on(table.requestId),index('market_telegram_invites_expiry').on(table.expiresAt)]);
+export const telegramDialogs=sqliteTable('market_telegram_dialogs',{
+ subject:text('subject').primaryKey(),name:text('name').notNull(),username:text('username').notNull(),locale:text('locale').notNull(),updatedAt:integer('updated_at').notNull(),pendingSince:integer('pending_since'),pendingInvite:text('pending_invite').references(()=>telegramInvites.digest,{onDelete:'set null'}),
+},table=>[index('market_telegram_dialogs_recent').on(sql`updated_at DESC`),index('market_telegram_dialogs_waiting').on(table.pendingSince).where(sql`pending_since IS NOT NULL`)]);
+export const telegramTickets=sqliteTable('market_telegram_tickets',{
+ id:text('id').primaryKey(),subject:text('subject').notNull().references(()=>telegramDialogs.subject,{onDelete:'cascade'}),topic:text('topic').notNull(),orderId:text('order_id'),status:text('status').notNull(),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),waitingSince:integer('waiting_since'),
+},table=>[
+ index('market_telegram_tickets_customer').on(table.subject,sql`updated_at DESC`,sql`id DESC`),index('market_telegram_tickets_waiting').on(table.waitingSince).where(sql`status='open'`),index('market_telegram_tickets_order').on(table.subject,table.orderId),
+ check('market_telegram_tickets_topic',sql`topic IN ('general', 'order', 'payment', 'delivery')`),check('market_telegram_tickets_status',sql`status IN ('draft', 'open', 'answered', 'closed')`),
+]);
+export const telegramMessages=sqliteTable('market_telegram_messages',{
+ id:text('id').primaryKey(),subject:text('subject').notNull().references(()=>telegramDialogs.subject,{onDelete:'cascade'}),author:text('author').notNull(),text:text('text').notNull(),createdAt:integer('created_at').notNull(),
+ ticketId:text('ticket_id').references(()=>telegramTickets.id,{onDelete:'cascade'}),attachmentMessageId:integer('attachment_message_id'),
+},table=>[index('market_telegram_messages_thread').on(table.subject,sql`created_at DESC`,sql`id DESC`),index('market_telegram_messages_ticket').on(table.ticketId,sql`created_at DESC`,sql`id DESC`),check('market_telegram_messages_author',sql`author IN ('customer', 'bot', 'operator')`)]);
+export const telegramOutbox=sqliteTable('market_telegram_outbox',{
+ id:text('id').primaryKey(),kind:text('kind').notNull(),requestId:text('request_id').references(()=>orderRequests.id,{onDelete:'cascade'}),subject:text('subject').references(()=>telegramDialogs.subject,{onDelete:'cascade'}),messageId:text('message_id').references(()=>telegramMessages.id,{onDelete:'cascade'}),
+ dueAt:integer('due_at').notNull(),queuedAt:integer('queued_at').notNull(),attempts:integer('attempts').notNull().default(0),lease:text('lease'),sentAt:integer('sent_at'),failedReason:text('failed_reason'),sentTo:text('sent_to'),telegramMessageId:integer('telegram_message_id'),
+ ticketId:text('ticket_id').references(()=>telegramTickets.id,{onDelete:'cascade'}),
+},table=>[index('market_telegram_outbox_due').on(table.dueAt).where(sql`sent_at IS NULL AND failed_reason IS NULL`),index('market_telegram_outbox_reply').on(table.sentTo,table.telegramMessageId),check('market_telegram_outbox_kind',sql`kind IN ('order', 'confirmed', 'support', 'overdue', 'reply')`)]);
+export const customerActivity=sqliteTable('market_customer_activity',{
+ id:text('id').primaryKey(),accountId:text('account_id').notNull(),kind:text('kind').notNull(),reference:text('reference'),createdAt:integer('created_at').notNull(),
+},table=>[index('market_customer_activity_recent').on(table.accountId,sql`created_at DESC`,sql`id DESC`)]);
+export const telegramPrompts=sqliteTable('market_telegram_prompts',{
+ subject:text('subject').notNull(),promptId:integer('prompt_id').notNull(),ticketId:text('ticket_id').notNull().references(()=>telegramTickets.id,{onDelete:'cascade'}),role:text('role').notNull(),expiresAt:integer('expires_at').notNull(),
+},table=>[primaryKey({columns:[table.subject,table.promptId]}),index('market_telegram_prompts_expiry').on(table.expiresAt),check('market_telegram_prompts_role',sql`role IN ('customer', 'operator')`)]);
+// Telegram language choices (0023).
+export const telegramPreferences=sqliteTable('market_telegram_preferences',{
+ subject:text('subject').primaryKey(),language:text('language').notNull(),menuLanguage:text('menu_language'),menuVersion:integer('menu_version').notNull().default(0),revision:integer('revision').notNull().default(0),
+},table=>[check('market_telegram_preferences_language',sql`language IN ('ru','uz','oz','en')`),check('market_telegram_preferences_menu_language',sql`menu_language IN ('ru','uz','oz','en')`)]);
+// Shopping analytics per checkout batch (0025), pruned by the Telegram outbox job.
+export const customerEngagement=sqliteTable('market_customer_engagement',{
+ accountId:text('account_id').notNull().references(()=>accounts.userId,{onDelete:'cascade'}),batchId:text('batch_id').notNull(),sessionId:text('session_id').notNull(),recordedAt:integer('recorded_at').notNull(),
+ activeMs:integer('active_ms').notNull(),clicks:integer('clicks').notNull(),views:integer('views').notNull(),searches:text('searches').notNull(),products:text('products').notNull(),
+},table=>[
+ primaryKey({columns:[table.accountId,table.batchId]}),index('idx_customer_engagement_account_time').on(table.accountId,table.recordedAt),index('idx_customer_engagement_time').on(table.recordedAt),
+ check('market_customer_engagement_active_ms',sql`active_ms BETWEEN 0 AND 60000`),check('market_customer_engagement_clicks',sql`clicks BETWEEN 0 AND 200`),check('market_customer_engagement_views',sql`views BETWEEN 0 AND 50`),
+ check('market_customer_engagement_searches',sql`json_valid(searches) AND json_type(searches) = 'array'`),check('market_customer_engagement_products',sql`json_valid(products) AND json_type(products) = 'array'`),
+]);
+// Telegram contact names kept after a dialog goes (0026, filled by triggers).
+export const telegramContacts=sqliteTable('market_telegram_contacts',{
+ subject:text('subject').primaryKey(),name:text('name').notNull(),username:text('username'),updatedAt:integer('updated_at').notNull(),
+});
+// Order notices per account revision, sent in order (0027).
+export const telegramOrderNoticeQueue=sqliteTable('market_telegram_order_notice_queue',{
+ accountId:text('account_id').notNull().references(()=>accounts.userId,{onDelete:'cascade'}),revision:integer('revision').notNull(),payload:text('payload').notNull(),queuedAt:integer('queued_at').notNull(),dueAt:integer('due_at').notNull(),
+ messageIndex:integer('message_index').notNull().default(0),attempts:integer('attempts').notNull().default(0),lease:text('lease'),
+},table=>[primaryKey({columns:[table.accountId,table.revision]}),index('market_telegram_order_notice_due').on(table.dueAt,table.queuedAt)]);
+
+// Customer catalog signals (0028, lib/market/catalog-signals-server.ts): 30 days and at most 5000 rows each.
+export const catalogCustomerLinks=sqliteTable('market_catalog_customer_links',{
+ id:text('id').primaryKey(),sourceUrl:text('source_url').notNull(),draft:text('draft').notNull(),createdAt:integer('created_at').notNull(),updatedAt:integer('updated_at').notNull(),
+},table=>[uniqueIndex('idx_market_catalog_customer_links_url').on(table.sourceUrl),index('idx_market_catalog_customer_links_updated').on(table.updatedAt)]);
+export const catalogAvailabilityReports=sqliteTable('market_catalog_availability_reports',{
+ id:text('id').primaryKey(),productId:text('product_id').notNull(),sourceUrl:text('source_url').notNull(),answer:text('answer').notNull(),variant:text('variant'),reporterId:text('reporter_id').notNull(),createdAt:integer('created_at').notNull(),resolvedAt:integer('resolved_at'),
+},table=>[index('idx_market_catalog_availability_reports_product').on(table.productId,table.reporterId),index('idx_market_catalog_availability_reports_created').on(table.createdAt)]);
+// Store check records of catalog cards (0029, lib/market/catalog-checks.ts).
+export const catalogChecks=sqliteTable('market_catalog_checks',{
+ entryId:text('entry_id').primaryKey(),state:text('state').notNull(),checkedAt:integer('checked_at').notNull(),
+});

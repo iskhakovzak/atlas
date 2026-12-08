@@ -12,8 +12,16 @@ const legacyTables = Object.freeze([
   'market_provider_jobs','market_push_subscriptions','market_rate_limits','market_settings',
   'market_staff_directory','market_web_vitals',
 ]);
+// Every table the SQL migrations create (tests/migration-backup-check.test.mjs compares with drizzle/*.sql).
 export const requiredTables = Object.freeze([
   ...legacyTables, 'market_promo_codes', 'market_promo_redemptions', 'market_vat_scenarios',
+  // 0021–0027: Telegram checkout and support, customer activity and shopping analytics.
+  'market_order_requests', 'market_telegram_invites', 'market_telegram_dialogs', 'market_telegram_messages',
+  'market_telegram_outbox', 'market_customer_activity', 'market_telegram_tickets', 'market_telegram_prompts',
+  'market_telegram_preferences', 'market_customer_engagement', 'market_telegram_contacts',
+  'market_telegram_order_notice_queue',
+  // 0028–0029: customer catalog signals and catalog check records.
+  'market_catalog_customer_links', 'market_catalog_availability_reports', 'market_catalog_checks',
 ]);
 
 export function inspectBackup(backup) {
