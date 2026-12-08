@@ -78,6 +78,18 @@ export const priorityMerchantProfiles: MerchantProfile[] = [
   p({root: 'mediamarkt.it', name: 'MediaMarkt Italia', priority: 2, focus: 'Техника', defaultCategory: 'Электроника', defaultCountry: 'Италия', regions: ['Европа'], adapter: 'embedded-json'}),
   p({root: 'pccomponentes.com', name: 'PcComponentes', priority: 2, focus: 'Техника', defaultCategory: 'Электроника', defaultCountry: 'Испания', regions: ['Европа'], adapter: 'embedded-json'}),
   p({root: 'decathlon.es', name: 'Decathlon España', priority: 2, focus: 'Техника', defaultCategory: 'Спорт', defaultCountry: 'Испания', regions: ['Европа'], adapter: 'embedded-json'}),
+  // European stores of 8.12.2026. The country comes from the link (domain, country subdomain or /de-DE/ path,
+  // lib/importer/storefront-region.ts); defaultCountry only for a store whose link names none (solebox.com/en-int/).
+  p({root: 'geox.com', name: 'Geox', priority: 2, focus: 'Кроссовки', defaultBrand: 'Geox', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'hugoboss.com', name: 'HUGO BOSS', priority: 2, focus: 'Одежда', defaultBrand: 'BOSS', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'ecco.com', name: 'ECCO', priority: 2, focus: 'Кроссовки', defaultBrand: 'ECCO', defaultCategory: 'Обувь', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'snipes.com', name: 'SNIPES', priority: 2, focus: 'Кроссовки', defaultCountry: 'Германия', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'solebox.com', name: 'Solebox', priority: 2, focus: 'Кроссовки', defaultCountry: 'Германия', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: '43einhalb.com', name: '43einhalb', priority: 2, focus: 'Кроссовки', defaultCountry: 'Германия', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'boozt.com', name: 'Boozt', priority: 2, focus: 'Одежда', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'peek-cloppenburg.de', name: 'Peek & Cloppenburg', priority: 2, focus: 'Одежда', defaultCountry: 'Германия', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'notebooksbilliger.de', name: 'notebooksbilliger.de', priority: 2, focus: 'Техника', defaultCategory: 'Электроника', defaultCountry: 'Германия', regions: ['Европа'], adapter: 'json-ld'}),
+  p({root: 'koton.com', name: 'Koton', priority: 2, focus: 'Одежда', defaultBrand: 'Koton', defaultCountry: 'Турция', regions: ['Европа'], adapter: 'json-ld'}),
 ];
 
 const profiles = new Map(priorityMerchantProfiles.map(profile => [profile.root, profile]));

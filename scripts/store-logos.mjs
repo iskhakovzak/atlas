@@ -10,7 +10,7 @@ import { storeBrands } from "../lib/market/store-brands.ts";
 const out = join("public", "store-logos");
 const force = process.argv.includes("--force");
 // Icons checked by eye and rejected (an empty or unrecognisable square); these brands show a monogram.
-const rejected = new Set(["goat"]);
+const rejected = new Set(["goat", "koton"]);
 await mkdir(out, { recursive: true });
 const existing = new Set((await readdir(out)).filter((name) => name.endsWith(".webp")).map((name) => name.slice(0, -5)));
 

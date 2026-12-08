@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
-import { isSupportedStoreHost, supportedStoreRoots } from '../lib/importer/stores.ts';
+import { isSupportedStoreHost, regionalSubdomains, supportedStoreRoots } from '../lib/importer/stores.ts';
 import { storeLogoKeys } from '../lib/market/store-logos.ts';
 import {
   brandKey, brandForHost, brandRegions, heroStores, popularBrandKeys, storeBrands, storeCountryNames, storeFocusNames, storefrontLabel, storefrontUrl, unlistedStoreRoots,
@@ -10,7 +10,9 @@ import {
 test('every allowed store domain belongs to exactly one named brand', () => {
   assert.deepEqual(unlistedStoreRoots, []);
   const roots = storeBrands.flatMap((brand) => brand.storefronts.map((front) => front.root));
-  assert.deepEqual([...roots].sort(), [...new Set(supportedStoreRoots)].sort());
+  // Country subdomains (de.tommy.com, gb.ecco.com; not the multi-country eu.puma.com) are storefronts of their brand too.
+  const subdomains = Object.entries(regionalSubdomains).flatMap(([root, subs]) => subs.filter((sub) => sub !== 'eu').map((sub) => sub + '.' + root));
+  assert.deepEqual([...roots].sort(), [...new Set([...supportedStoreRoots, ...subdomains])].sort());
   assert.equal(new Set(storeBrands.map((brand) => brand.key)).size, storeBrands.length);
   for (const brand of storeBrands) {
     assert.ok(brand.name.trim(), brand.key);

@@ -1,4 +1,5 @@
 import type { Extracted, ProductCategory, ProductColorwayGallery, ProductVariant } from './extract.ts';
+import {storefrontRegion} from './storefront-region.ts';
 
 /**
  * Mango (shop.mango.com/<country>/<lang>/p/.../<reference>/<colour>/<look>). The page has
@@ -147,7 +148,7 @@ export function extractMangoProduct(html: string, sourceUrl: string, helpers: He
     price: price.amount,
     currency: price.currency,
     variants: variants.slice(0, MAX_VARIANTS),
-    country: storeCountry[country.toLowerCase()],
+    country: storeCountry[country.toLowerCase()] ?? storefrontRegion(sourceUrl)?.country,
     warnings,
     sourceUrl,
     method: 'Mango page data',
