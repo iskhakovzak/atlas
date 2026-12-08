@@ -911,6 +911,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         errorKind?: 'link' | 'product-page-required';
         /** The store could not answer: the customer fills the form in and orders by hand, as for a store Atlas never reads. */
         orderByHand?: boolean;
+        /** A store outside the list whose page was read once: «магазин не проверен Atlas» (lib/importer/any-store.ts). */
+        unverifiedStore?: boolean;
         fetchedAt?: number;
         expiresAt?: number;
         cached?: boolean;
@@ -970,7 +972,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         // A store that could not answer opens the same hand-filled form (owner, 30.10.2026), so the order is not lost.
         const byHand=manualStore||data.orderByHand===true;
         setSourceCheckStatus(byHand?'manual':'failed');
-        setNote(manualStore?"":tx("Автоматически получены не все данные. Проверьте цену и вариант.","Ma’lumotlarning hammasi avtomatik olinmadi. Narx va variantni tekshiring.","Some details were not available automatically. Review the price and option."));
+        // A store outside the list read once for this form (lib/importer/any-store.ts): it says so, the price stays to confirm.
+        setNote(data.unverifiedStore===true&&typeof data.error==="string"?data.error:manualStore?"":tx("Автоматически получены не все данные. Проверьте цену и вариант.","Ma’lumotlarning hammasi avtomatik olinmadi. Narx va variantni tekshiring.","Some details were not available automatically. Review the price and option."));
         // When the owner was told, the customer hears that too; a store Atlas reads keeps its retry button.
         if(!manualStore)setImportProblem({text:data.errorKind==='link'?data.error:undefined,known:data.monitored===true,retry:byHand});
         else if(data.monitored)setImportProblem({known:true});

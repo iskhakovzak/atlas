@@ -28,8 +28,9 @@ export type MonitorDeps = {
 };
 
 /** ok — the store answered; failed — a supported store did not; link — the link is not a product page;
- * unsupported — a store Atlas does not read. */
-export type ImportOutcomeKind = 'ok' | 'failed' | 'link' | 'unsupported';
+ * unsupported — a store Atlas does not read; unverified — a store outside the list read once for the hand-filled form
+ * (lib/importer/any-store.ts), counted only: the 10:00 summary names them, no message per link (8.12.2026). */
+export type ImportOutcomeKind = 'ok' | 'failed' | 'link' | 'unsupported' | 'unverified';
 
 export type ImportEvent = {
   host: string;
@@ -298,6 +299,7 @@ export function digestMessage(date: string, rows: {host: string; kind: ImportOut
     .slice(0, 10).map(row => `${escapeHtml(storeName(row.host))} ×${row.count}`).join(', ');
   const lines = [`📊 Импорт за ${date}`, `Загружено: ${total('ok')} · не удалось: ${total('failed')} · не та ссылка: ${total('link')}`];
   if (total('unsupported')) lines.push(`Хотели магазины, которых нет: ${top('unsupported')}`);
+  if (total('unverified')) lines.push(`Прочитаны без проверки Atlas (цену подтверждает оператор): ${total('unverified')} — ${top('unverified')}`);
   if (total('failed')) lines.push(`Сбои: ${top('failed')}`);
   if (down.length) lines.push(`Сейчас не работает: ${down.map(item => `${item.host === gatewayHost ? 'шлюз' : escapeHtml(storeName(item.host))} (${minutesText(now - item.since)})`).join(', ')}`);
   else lines.push('Сейчас всё работает.');

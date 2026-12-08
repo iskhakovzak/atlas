@@ -16,6 +16,7 @@ import { translateDomainError } from '@/lib/market/domain-errors';
 import { classifyImportError } from '@/lib/market/import-monitor';
 import { importMonitorLive, monitorImport } from '@/lib/market/import-monitor-server';
 import { importTimingHeader } from '@/lib/importer/import-timing';
+import { readUnverifiedStore, unverifiedStoreNotes } from '@/lib/importer/any-store-runtime';
 
 const importRequestSchema = z.object({ url: z.string().max(3000), fresh: z.boolean().optional(), warm: z.boolean().optional(), cacheOnly: z.boolean().optional(), reuseRecent: z.boolean().optional() });
 const recentOpenMs = 15_000;
@@ -197,14 +198,24 @@ export async function POST(request: Request) {
     // A site outside the store list, or a store Atlas cannot read, is not asked: the page opens the form for the
     // customer's own entry right away, with the confirmation checkbox, and the line can be ordered.
     if (!isSupportedStoreHost(host) || isManualEntryStoreHost(host)) {
+      // Any other public store (8.12.2026, lib/importer/any-store.ts): its page is read once, straight from the VPS, and
+      // only prefills the same hand-filled form, marked «магазин не проверен Atlas»; the price stays the customer's
+      // confirmation that the operator checks before buying. Never cached; counted quietly for the 10:00 summary.
+      const unverified = !isSupportedStoreHost(host) && !isShortLink(page) && !warm ? await readUnverifiedStore(sourceUrl) : undefined;
+      if (unverified?.complete) {
+        monitorImport(request, user, { host, url: sourceUrl, kind: 'unverified', quiet: true });
+        return json({ ...unverified.partial, sourceUrl, error: unverifiedStoreNotes[locale === 'uz' || locale === 'oz' ? 'uz' : locale === 'en' ? 'en' : 'ru'], manualEntryAvailable: true, manualStore: true, unverifiedStore: true, monitored: false }, 422);
+      }
       // A store Atlas does not read at all is demand the owner wants to see, with who asked (a known manual store,
       // such as Macy's, is the usual path and is not told).
       // The reason says which: a share link that did not open into a store page, or a store outside the list.
-      if (!isSupportedStoreHost(host) && !warm) monitorImport(request, user, { host, url: sourceUrl, kind: 'unsupported', reason: isShortLink(page) ? 'share-link' : 'not-supported' });
+      if (!isSupportedStoreHost(host) && !warm) monitorImport(request, user, { host, url: sourceUrl, kind: 'unsupported', reason: isShortLink(page) ? 'share-link' : unverified?.reason ? 'not-supported:' + unverified.reason : 'not-supported' });
       return json({
+        // What the page or the link itself showed (a name, a photo) when the page could not be read in full.
+        ...(unverified ? { ...unverified.partial, unverifiedStore: true } : {}),
         sourceUrl,
-        brand: host.replace(/^(?:www2?|shop)\./, ''),
-        warnings: [],
+        brand: unverified?.partial.brand ?? host.replace(/^(?:www2?|shop)\./, ''),
+        warnings: unverified?.partial.warnings ?? [],
         error: importManualStoreMessage(locale),
         manualEntryAvailable: true,
         manualStore: true,
