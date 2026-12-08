@@ -1,10 +1,13 @@
 import {declarationFor, dedupeSafeImages, inferProductCategory, type Extracted, type ProductVariant} from './extract.ts';
+import {zalandoCountryRoots} from './stores.ts';
+import {storefrontRegion} from './storefront-region.ts';
 
 type Json = Record<string, unknown>;
 const object = (value: unknown): Json => value && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
 const text = (value: unknown, limit = 140) => typeof value === 'string' ? value.replace(/<[^>]*>/g, '').trim().slice(0, limit) : '';
 const types = (value: unknown) => [object(value)['@type']].flat();
-const countryByRoot: Record<string, string> = {'zalando.de': 'Германия', 'zalando.es': 'Испания', 'zalando.fr': 'Франция', 'zalando.it': 'Италия'};
+// Every Zalando country storefront (lib/importer/stores.ts zalandoCountryRoots), its country from the domain.
+const countryByRoot: Record<string, string> = Object.fromEntries(zalandoCountryRoots.map(root => [root, storefrontRegion('https://' + root)?.country ?? '']));
 
 function storefront(url: URL) {
   const host = url.hostname.toLowerCase();

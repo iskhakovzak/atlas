@@ -1,4 +1,4 @@
-import { supportedStoreRoots } from '../importer/stores.ts';
+import { regionalSubdomains, storeFamilyRoot, supportedStoreRoots } from '../importer/stores.ts';
 import type { Locale } from './i18n.ts';
 import { storeLogoKeys } from './store-logos.ts';
 import {withCyrillic} from './uz-cyrl.ts';
@@ -26,6 +26,7 @@ const rows: [key: string, name: string, focus: StoreFocus, country: StoreCountry
   ['jdsports', 'JD Sports', 'shoes', 'us'], ['goat', 'GOAT', 'shoes', 'us'], ['stockx', 'StockX', 'shoes', 'us'], ['kith', 'Kith', 'shoes', 'us'], ['cncpts', 'Concepts', 'shoes', 'us'],
   ['sneakersnstuff', 'Sneakersnstuff', 'shoes', 'se'], ['nakedcph', 'NAKED Copenhagen', 'shoes', 'dk'], ['endclothing', 'END.', 'shoes', 'uk'], ['footdistrict', 'FOOTDISTRICT', 'shoes', 'es'],
   ['sivasdescalzo', 'SVD', 'shoes', 'es'], ['slamjam', 'Slam Jam', 'shoes', 'it'],
+  ['snipes', 'SNIPES', 'shoes', 'de'], ['solebox', 'Solebox', 'shoes', 'de'], ['43einhalb', '43einhalb', 'shoes', 'de'], ['ecco', 'ECCO', 'shoes', 'de'], ['geox', 'Geox', 'shoes', 'it'],
 
   ['zara', 'Zara', 'clothing', 'es'], ['mango', 'Mango', 'clothing', 'es'], ['bershka', 'Bershka', 'clothing', 'es'], ['pullandbear', 'Pull&Bear', 'clothing', 'es'],
   ['massimodutti', 'Massimo Dutti', 'clothing', 'es'], ['stradivarius', 'Stradivarius', 'clothing', 'es'], ['oysho', 'Oysho', 'clothing', 'es'], ['lefties', 'Lefties', 'clothing', 'es'],
@@ -48,7 +49,8 @@ const rows: [key: string, name: string, focus: StoreFocus, country: StoreCountry
   ['nordstromrack', 'Nordstrom Rack', 'clothing', 'us'], ['victoriassecret', 'Victoria’s Secret', 'clothing', 'us'], ['lacoste', 'Lacoste', 'clothing', 'us'],
   ['gucci', 'Gucci', 'clothing', 'us'], ['prada', 'Prada', 'clothing', 'us'], ['dior', 'Dior', 'clothing', 'us'], ['chanel', 'Chanel', 'clothing', 'us'], ['louisvuitton', 'Louis Vuitton', 'clothing', 'us'],
   ['valentino', 'Valentino', 'clothing', 'us'], ['moncler', 'Moncler', 'clothing', 'us'], ['tiffany', 'Tiffany & Co.', 'clothing', 'us'], ['swarovski', 'Swarovski', 'clothing', 'us'],
-  ['pandora', 'Pandora', 'clothing', 'us'],
+  ['pandora', 'Pandora', 'clothing', 'us'], ['hugoboss', 'HUGO BOSS', 'clothing', 'de'], ['boozt', 'Boozt', 'clothing', 'se'], ['peek-cloppenburg', 'Peek & Cloppenburg', 'clothing', 'de'],
+  ['koton', 'Koton', 'clothing', 'tr'],
 
   ['sephora', 'Sephora', 'beauty', 'us'], ['ulta', 'Ulta Beauty', 'beauty', 'us'], ['dermstore', 'Dermstore', 'beauty', 'us'], ['beautylish', 'Beautylish', 'beauty', 'us'],
   ['credobeauty', 'Credo Beauty', 'beauty', 'us'], ['glossier', 'Glossier', 'beauty', 'us'], ['fentybeauty', 'Fenty Beauty', 'beauty', 'us'], ['rarebeauty', 'Rare Beauty', 'beauty', 'us'],
@@ -64,7 +66,7 @@ const rows: [key: string, name: string, focus: StoreFocus, country: StoreCountry
   ['nikon', 'Nikon', 'tech', 'us'], ['anker', 'Anker', 'tech', 'us'], ['satechi', 'Satechi', 'tech', 'us'], ['spigen', 'Spigen', 'tech', 'us'], ['dyson', 'Dyson', 'tech', 'us'], ['philips', 'Philips', 'tech', 'us'],
   ['bestbuy', 'Best Buy', 'tech', 'us'], ['bhphotovideo', 'B&H Photo', 'tech', 'us'], ['adorama', 'Adorama', 'tech', 'us'], ['newegg', 'Newegg', 'tech', 'us'], ['microcenter', 'Micro Center', 'tech', 'us'],
   ['monoprice', 'Monoprice', 'tech', 'us'], ['gamestop', 'GameStop', 'tech', 'us'], ['backmarket', 'Back Market', 'tech', 'us'], ['mediamarkt', 'MediaMarkt', 'tech', 'de'], ['saturn', 'Saturn', 'tech', 'de'],
-  ['pccomponentes', 'PcComponentes', 'tech', 'es'], ['coolblue', 'Coolblue', 'tech', 'nl'],
+  ['pccomponentes', 'PcComponentes', 'tech', 'es'], ['coolblue', 'Coolblue', 'tech', 'nl'], ['notebooksbilliger', 'notebooksbilliger.de', 'tech', 'de'],
 
   ['ikea', 'IKEA', 'home', 'us'], ['wayfair', 'Wayfair', 'home', 'us'], ['zarahome', 'Zara Home', 'home', 'es'], ['decathlon', 'Decathlon', 'home', 'fr'],
 ];
@@ -74,14 +76,16 @@ export const popularBrandKeys = ['amazon', 'nike', 'zara', 'apple', 'iherb', 'ad
 
 const domainCountry: [suffix: string, country: StoreCountry][] = [
   ['.com.au', 'au'], ['.com.tr', 'tr'], ['.co.jp', 'jp'], ['.co.uk', 'uk'], ['.com.hk', 'hk'], ['.com.my', 'my'], ['.com.sg', 'sg'], ['.co.nz', 'nz'], ['.co.in', 'in'],
-  ['.com.mx', 'mx'], ['.com.br', 'br'], ['.com.ar', 'ar'], ['.com.tw', 'tw'], ['.de', 'de'], ['.es', 'es'], ['.fr', 'fr'], ['.it', 'it'], ['.nl', 'nl'], ['.ca', 'ca'],
+  ['.com.mx', 'mx'], ['.com.br', 'br'], ['.com.ar', 'ar'], ['.com.tw', 'tw'], ['.com.de', 'de'], ['.de', 'de'], ['.es', 'es'], ['.fr', 'fr'], ['.it', 'it'], ['.nl', 'nl'], ['.ca', 'ca'],
   ['.ae', 'ae'], ['.at', 'at'], ['.be', 'be'], ['.ch', 'ch'], ['.ie', 'ie'], ['.pl', 'pl'], ['.ph', 'ph'], ['.us', 'us'],
+  ['.se', 'se'], ['.dk', 'dk'], ['.cz', 'cz'],
 ];
 const genericSuffixes = ['.com', '.net', '.tech', '.eu'];
 
 /** Groups country storefronts of one store ("amazon.de", "amazon.co.jp") under one key. */
 export function brandKey(root: string) {
-  const host = root.toLowerCase().replace(/^www\./, '').replace(/^(shop|es)\./, '').replace(/\.gap\.com$/, '.com');
+  // A country subdomain of a brand (de.tommy.com, gb.ecco.com, eu.puma.com) is that brand's storefront.
+  const host = storeFamilyRoot(root.toLowerCase().replace(/^www\./, '')).replace(/^(shop|es)\./, '').replace(/\.gap\.com$/, '.com');
   for (const [suffix] of domainCountry) if (host.endsWith(suffix)) return normalizeKey(host.slice(0, -suffix.length));
   for (const suffix of genericSuffixes) if (host.endsWith(suffix)) return normalizeKey(host.slice(0, -suffix.length));
   return normalizeKey(host);
@@ -90,6 +94,9 @@ const normalizeKey = (key: string) => key === 'mi' ? 'xiaomi' : key === 'thenort
 
 function storefrontCountry(root: string, fallback: StoreCountry): StoreCountry {
   if (root.startsWith('es.')) return 'es';
+  // A brand's country subdomain names its country (de.tommy.com, gb.ecco.com); "eu." spans several and keeps the fallback.
+  const sub = root.split('.').length >= 3 ? root.split('.')[0] : '';
+  if (storeFamilyRoot(root) !== root && sub !== 'eu') return (sub === 'gb' ? 'uk' : sub) as StoreCountry;
   return domainCountry.find(([suffix]) => root.endsWith(suffix))?.[1] ?? fallback;
 }
 
@@ -101,7 +108,10 @@ export type StoreBrand = {
 };
 const order = new Map(rows.map(([key], index) => [key, index]));
 const grouped = new Map<string, string[]>();
-for (const root of new Set<string>(supportedStoreRoots)) {
+// Country subdomains (lib/importer/stores.ts regionalSubdomains) are storefronts of their brand too, except the
+// multi-country eu.puma.com (its country is in the path).
+const subdomainStorefronts = Object.entries(regionalSubdomains).flatMap(([root, subs]) => subs.filter((sub) => sub !== 'eu').map((sub) => sub + '.' + root));
+for (const root of new Set<string>([...supportedStoreRoots, ...subdomainStorefronts])) {
   const key = brandKey(root);
   grouped.set(key, [...(grouped.get(key) ?? []), root]);
 }

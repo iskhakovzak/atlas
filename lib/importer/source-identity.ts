@@ -1,4 +1,5 @@
-import {isEbayStoreHost, isSupportedStoreHost} from './stores.ts';
+import {isEbayStoreHost, isSupportedStoreHost, storeFamilyRoot} from './stores.ts';
+import {storefrontRegion} from './storefront-region.ts';
 
 /**
  * Query keys that only say where a click came from (ads, mail, social, store search). They never pick a product,
@@ -57,6 +58,8 @@ export function sourceProductIds(value: string): Set<string> {
   const ids = new Set<string>();
   const add = (id?: string | null) => { if (id && id.length >= 3) ids.add(id.toLowerCase()); };
   add(path.match(patterns[host] ?? /$^/)?.[1]);
+  // Every Zalando country storefront (zalando.nl, zalando.pl…) names the article the same way.
+  if (/^zalando\.[a-z.]+$/.test(host) && !patterns[host]) add(path.match(/-([A-Z0-9]+-[A-Z0-9]+)\.html$/i)?.[1]);
   if (host === 'casio.com') add(casioUkWatchModel(url));
   if (host === 'macys.com') add(macysProductId(url));
   if (host === 'shop.mango.com' || host === 'mango.com') {
@@ -94,6 +97,8 @@ export function sameMerchantRedirect(source: URL, target: URL) {
     if (host === 'us.puma.com') return 'puma.com';
     if (host === 'usa.tommy.com') return 'tommy.com';
     if (host === 'en.zalando.de') return 'zalando.de';
+    // Country subdomains of one brand (de.tommy.com, gb.ecco.com, eu.puma.com): the brand; the region check below applies.
+    if (storeFamilyRoot(host) !== host) return storeFamilyRoot(host);
     // US storefront subdomains (lib/importer/stores.ts localizedHosts) belong to the brand's root.
     const subdomain = host.match(/^(?:en|us|usa|store|shop|electronics|www\.usa)\.((?:aboutyou\.de|burberry\.com|google\.com|lululemon\.com|louisvuitton\.com|nothing\.tech|pandora\.net|philips\.com|sony\.com))$/)?.[1];
     if (subdomain) return subdomain;
@@ -106,9 +111,10 @@ export function sameMerchantRedirect(source: URL, target: URL) {
   if (casioModel && casioModel !== casioUkWatchModel(target)) return false;
   const macysId = macysProductId(source);
   if (macysId && macysId !== macysProductId(target)) return false;
-  const locale = (url: URL) => url.pathname.match(/^\/(?:[a-z]{2}[-_])?(us|es|de|gb|uk|fr|it|ro|cn|tr|jp|kr|ae|ca|au)(?:[-_/]|$)/i)?.[1].toLowerCase().replace(/^uk$/, 'gb')
-    ?? (/^(?:us\.puma\.com|usa\.tommy\.com|us\.burberry\.com|us\.louisvuitton\.com|us\.nothing\.tech|us\.pandora\.net|www\.usa\.philips\.com)$/.test(url.hostname.toLowerCase()) ? 'us' : undefined);
-  return !locale(source) || !locale(target) || locale(source) === locale(target);
+  // The storefront country from the domain, a country subdomain or the path (lib/importer/storefront-region.ts):
+  // de.tommy.com → uk.tommy.com, /de_de/ → /en_gb/ or us.puma.com → eu.puma.com/de/de is another storefront, never followed.
+  const region = (url: URL) => storefrontRegion(url)?.code;
+  return !region(source) || !region(target) || region(source) === region(target);
 }
 
 // Approved stores can prefix a route with a region or a region and language (for example /us/en).

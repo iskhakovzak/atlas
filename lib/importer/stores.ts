@@ -24,8 +24,45 @@ export const supportedStoreRoots = [
   'elfcosmetics.com','endclothing.com','fahertybrand.com','finishline.com','footdistrict.com','footlocker.com','footlocker.es','es.victoriassecret.com','galaxus.de','gamestop.com','goat.com','goodamerican.com',
   'jcpenney.com','jcrew.com','jdsports.com','jdsports.es','kiabi.es','kikomilano.com','kohls.com','kosas.com','laredoute.fr','lefties.com','lounge.com','luisaviaroma.com',
   'maccosmetics.com','madewell.com','mediamarkt.de','mediamarkt.es','mediamarkt.it','meritbeauty.com','milkmakeup.com','monoprice.com','morphe.com','nakedcph.com','neimanmarcus.com','nordstromrack.com','notino.de','notino.es','notino.fr','notino.it','nude-project.com',
-  'ohpolly.com','oldnavy.gap.com','otto.de','patrickta.com','pccomponentes.com','pdpaola.com','perfumeriasprimor.eu','primor.eu','representclo.com','revolve.com','saigucosmetics.com','saksfifthavenue.com','saturn.de','scalperscompany.com','shopbop.com','sivasdescalzo.com','slamjam.com','spacenk.com','springfield.com','stockx.com','tartecosmetics.com','tower28beauty.com','womensecret.com','yoox.com','zalando.de','zalando.es','zalando.fr','zalando.it','zappos.com'
+  'ohpolly.com','oldnavy.gap.com','otto.de','patrickta.com','pccomponentes.com','pdpaola.com','perfumeriasprimor.eu','primor.eu','representclo.com','revolve.com','saigucosmetics.com','saksfifthavenue.com','saturn.de','scalperscompany.com','shopbop.com','sivasdescalzo.com','slamjam.com','spacenk.com','springfield.com','stockx.com','tartecosmetics.com','tower28beauty.com','womensecret.com','yoox.com','zalando.de','zalando.es','zalando.fr','zalando.it','zappos.com',
+  // European stores of 8.12.2026, each read live from a product page (ARCHITECTURE.md, 8.12.2026): Geox, HUGO BOSS,
+  // ECCO, SNIPES, Solebox, 43einhalb, Boozt, Peek & Cloppenburg, notebooksbilliger.de and Koton (Turkey).
+  'geox.com','hugoboss.com','ecco.com','snipes.com','solebox.com','43einhalb.com','boozt.com','peek-cloppenburg.de','peek-cloppenburg.at',
+  'notebooksbilliger.de','koton.com',
+  // Country domains of stores already on the list: one brand, its regional storefronts (the same reader for each).
+  'zalando.nl','zalando.at','zalando.be','zalando.ch','zalando.pl','zalando.se','zalando.dk','zalando.ie','zalando.cz',
+  'calvinklein.de','calvinklein.co.uk','calvinklein.fr','calvinklein.it','calvinklein.es','calvinklein.nl','calvinklein.be','calvinklein.at',
+  'calvinklein.ch','calvinklein.pl','calvinklein.se','calvinklein.dk','calvinklein.ie','calvinklein.cz',
+  'footlocker.de','footlocker.co.uk','footlocker.fr','footlocker.it','footlocker.nl','footlocker.at','footlocker.be','footlocker.pl',
+  'footlocker.se','footlocker.dk','footlocker.ie','footlocker.cz',
+  'aboutyou.nl','aboutyou.at','aboutyou.be','aboutyou.ch','aboutyou.pl','aboutyou.cz',
+  'douglas.at','douglas.nl','douglas.pl','douglas.be',
+  'notino.co.uk','notino.nl','notino.at','notino.pl','notino.cz','notino.be',
+  'lookfantastic.de','lookfantastic.fr','lookfantastic.it','lookfantastic.es','lookfantastic.nl',
+  'decathlon.co.uk',
 ] as const;
+
+/** Zalando's country storefronts (lib/importer/zalando.ts reads every one the same way). */
+export const zalandoCountryRoots = ['zalando.de','zalando.es','zalando.fr','zalando.it','zalando.nl','zalando.at','zalando.be','zalando.ch','zalando.pl','zalando.se','zalando.dk','zalando.ie','zalando.cz'] as const;
+
+/**
+ * Stores whose regional storefronts are country subdomains of the brand's own domain (de.tommy.com, gb.ecco.com,
+ * eu.puma.com). Each one is an exact host in the allowlist, never a wildcard; the country comes from the subdomain or,
+ * for eu.puma.com, from the path (lib/importer/storefront-region.ts). Checked live 8.12.2026: de.tommy.com, de.ecco.com,
+ * gb.ecco.com, eu.puma.com (/de/de, /fr/fr), uk.puma.com; the rest by the same rule.
+ */
+export const regionalSubdomains: Record<string, readonly string[]> = {
+  'tommy.com': ['de','fr','nl','uk','it','es','at','be','ch','pl','se','dk','ie','cz'],
+  'ecco.com': ['de','gb','at','fr','nl','it','es','ch','be','dk','se','pl','ie','cz'],
+  'puma.com': ['eu','uk'],
+};
+/** The brand domain of an allowed host ("de.tommy.com" → "tommy.com"), or the host itself without www. */
+export function storeFamilyRoot(host: string) {
+  const name = host.toLowerCase().replace(/\.$/, '').replace(/^www2?\./, '');
+  const dot = name.indexOf('.');
+  const parent = dot > 0 ? name.slice(dot + 1) : '';
+  return regionalSubdomains[parent]?.includes(name.slice(0, dot)) ? parent : name;
+}
 
 export type StoreRegion = 'Испания' | 'Европа' | 'США';
 export type StoreFocus = 'Одежда' | 'Кроссовки' | 'Красота' | 'Техника' | 'Универмаг';
@@ -114,6 +151,7 @@ const storeApiHosts = new Set(['api.victoriassecret.com', 'redsky.target.com', '
 
 // Precompute the explicit allowlist for constant-time URL validation.
 const allowedHostsCache = new Set<string>([...localizedHosts, ...storeApiHosts]);
+for (const [root, subdomains] of Object.entries(regionalSubdomains)) for (const sub of subdomains) allowedHostsCache.add(`${sub}.${root}`);
 for (const root of supportedStoreRoots) {
   allowedHostsCache.add(root);
   if (root !== 'shop.simon.com') allowedHostsCache.add('www.' + root);
@@ -162,6 +200,9 @@ export const browserStoreRoots = [
   // 30.11.2026, from the import monitor: fetch and impersonate get 403 or Akamai's interstitial from the Tashkent
   // address, the gateway's Chrome reads the product (Chanel US 3.6 s, Lululemon 1.6 s, Pull&Bear 2 s).
   'chanel.com','lululemon.com','pullandbear.com',
+  // 8.12.2026: fetch and the Chrome fingerprint get 403 or Cloudflare from the Tashkent address; Chrome reads the product
+  // (43einhalb 7.6 s, notebooksbilliger.de 1.5 s; Decathlon UK: its home page, the product by the same rule).
+  '43einhalb.com','notebooksbilliger.de','decathlon.co.uk',
 ] as const;
 const browserHosts = new Set<string>(['www2.hm.com','api.victoriassecret.com','shop.lululemon.com']);
 for (const root of browserStoreRoots) {
@@ -179,7 +220,11 @@ export const impersonateStoreRoots = [
   'sivasdescalzo.com','slamjam.com','underarmour.com',
   // 30.11.2026: Mango US answers plain fetch 429, the Chrome fingerprint reads it.
   'shop.mango.com',
+  // 8.12.2026: plain fetch gets 403 (Peek & Cloppenburg) or 429 (ECCO, every country subdomain); the Chrome fingerprint reads them.
+  'peek-cloppenburg.de','peek-cloppenburg.at',
 ] as const;
+/** Brand domains whose every country subdomain starts on the Chrome fingerprint (ECCO answers plain fetch 429). */
+const impersonateFamilies = new Set(['ecco.com']);
 
 /** Host → first engine for the importer proxy's planner; only hosts in the store allowlist. */
 export function importerEngineHints(): Record<string,'impersonate'|'browser'> {
@@ -187,7 +232,7 @@ export function importerEngineHints(): Record<string,'impersonate'|'browser'> {
   for (const host of supportedStoreHosts) {
     const root = host.replace(/^www2?\./, '');
     if (isBrowserStoreHost(host)) hints[host] = 'browser';
-    else if ((impersonateStoreRoots as readonly string[]).includes(root)) hints[host] = 'impersonate';
+    else if ((impersonateStoreRoots as readonly string[]).includes(root) || impersonateFamilies.has(storeFamilyRoot(host)) && host !== storeFamilyRoot(host)) hints[host] = 'impersonate';
   }
   return hints;
 }
