@@ -63,6 +63,55 @@ The image workdir must remain `/srv/atlas`. The Linux build checks that the home
 
 Install the two unit files from this directory after deploying the corresponding image, then run `systemctl daemon-reload`, `systemctl enable --now atlas-catalog-stock.timer` and `systemctl list-timers atlas-catalog-stock.timer --no-pager`. Review results using `journalctl -u atlas-catalog-stock.service --no-pager -n 10`. Disable the timer before rolling back to a build without `/api/internal/catalog-stock`.
 
+## Почасовое обновление каталога и монитор импорта (8.12.2026)
+
+Раньше почасовой вызов `/api/internal/catalog-refresh` шёл с таймера на выведенном из работы сервере UpCloud (`deploy/upcloud/atlas-catalog-refresh.*`), а Cloudflare Worker `workers/catalog-refresh` указывал на старый адрес Sites; монитор импорта (`workers/import-monitor`) не был развёрнут. Оба Worker удалены из репозитория, юниты UpCloud больше не используются. Теперь оба вызова делают таймеры этого сервера, по образцу `atlas-catalog-stock`: скрипт выполняется внутри `atlas-web` (`docker exec`), подписывает запрос на `http://127.0.0.1:3000` секретом из смонтированной конфигурации (`scripts/vps-internal-job.mjs`) и пишет в журнал только счётчики и статусы.
+
+- `atlas-catalog-refresh.timer` — раз в час (случайная задержка до 5 минут): `scripts/vps-catalog-refresh.mjs` → `/api/internal/catalog-refresh` с `ATLAS_CATALOG_REFRESH_SECRET`. Маршрут проверяет карточки, которым пора, проводит задания Bright Data в учёт и удаляет партию старых сканов паспортов. Проверка наличия каждые 2 минуты держит ту же аренду, поэтому ответ 409 повторяется каждые 15 секунд до трёх минут.
+- `atlas-import-monitor.timer` — каждые 10 минут: `scripts/vps-import-monitor.mjs` → `/api/internal/import-monitor` с отдельным `ATLAS_IMPORT_MONITOR_SECRET`. Запрос передаёт `X-Forwarded-Host: atlasmarket.uz` и `X-Forwarded-Proto: https` (сервер доверяет им для своих имён, `VINEXT_TRUSTED_HOSTS`), поэтому маршрут считает вызов рабочим сайтом и отправляет владельцу 🔴/🟢 о шлюзе и сводку в 10:00 по Ташкенту.
+
+Установка — в разделе «Установка таймеров 8.12.2026» ниже. Перед откатом на сборку без `scripts/vps-catalog-refresh.mjs` и `scripts/vps-import-monitor.mjs` отключите оба таймера.
+
+### Установка таймеров 8.12.2026
+
+1. Секрет монитора (один раз, лучше до выкладки: новая сборка пересоздаст контейнер и прочитает его). Значение не выводится:
+
+~~~sh
+python3 - <<'PY'
+import json, secrets
+path = '/opt/atlas/config/environment.json'
+with open(path, 'r+', encoding='utf-8') as file:
+    data = json.load(file)
+    if str(data.get('ATLAS_IMPORT_MONITOR_SECRET', '')).strip():
+        print('ATLAS_IMPORT_MONITOR_SECRET already set')
+    else:
+        data['ATLAS_IMPORT_MONITOR_SECRET'] = secrets.token_hex(32)
+        file.seek(0); json.dump(data, file, indent=2); file.truncate()
+        print('ATLAS_IMPORT_MONITOR_SECRET added')
+PY
+~~~
+
+   Если сборка с этими скриптами уже работает, перечитайте конфигурацию перезапуском под замком выкладки: `flock /opt/atlas/.compose-update.lock docker restart atlas-web`.
+
+2. После того как `atlas-main-deploy` выложил коммит с этими файлами, установите юниты из выложенной ревизии:
+
+~~~sh
+rev=$(cat /var/lib/atlas-main-deploy/deployed-revision)
+tmp=$(mktemp -d)
+git --git-dir=/var/lib/atlas-main-deploy/repository.git archive "$rev" deploy/vps | tar -x -C "$tmp"
+docker exec atlas-web sh -c 'test -f scripts/vps-catalog-refresh.mjs && test -f scripts/vps-import-monitor.mjs' \
+  && echo 'scripts present' || echo 'STOP: atlas-web does not run the new build yet'
+install -m 0644 "$tmp"/deploy/vps/atlas-catalog-refresh.{service,timer} "$tmp"/deploy/vps/atlas-import-monitor.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now atlas-catalog-refresh.timer atlas-import-monitor.timer
+systemctl start atlas-import-monitor.service atlas-catalog-refresh.service
+journalctl -u atlas-import-monitor.service -u atlas-catalog-refresh.service -n 20 --no-pager
+systemctl list-timers 'atlas-*' --no-pager
+rm -rf "$tmp"
+~~~
+
+   В журнале ожидается `atlas_import_monitor` с `"live":true` и `atlas_catalog_refresh` с `"outcome":"success"`. `"stage":"http_401"` у монитора значит, что контейнер ещё не прочитал новый секрет (шаг 1).
+
 ## Backups and verification
 
 `atlas-backup.timer` runs at 02:15 UTC with up to 120 s jitter, retaining seven days in `/opt/atlas/backups`. The backup includes an online SQLite snapshot (integrity checked), private objects and configuration; files are root-private. Object copying is not transactionally synchronized with database writes; pause document writes for a strict point-in-time restore. Off-server backup is not configured.

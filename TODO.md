@@ -5,6 +5,11 @@
 - [ ] Решить, удалять ли ответы о наличии (`reporter_id`) при удалении аккаунта; сейчас они уходят через 30 дней.
 - [x] Хранить результат проверки наличия отдельно (миграция 0029) и переписывать каталог только при изменении карточки или раз в 36 часов для дат витрины.
 - [ ] После выкладки сравнить число событий `catalog.refresh.scheduled` в `market_audit_events` за сутки до и после (ожидается несколько, а не сотни).
+- [x] Добавить таймеры VPS `atlas-catalog-refresh` (раз в час) и `atlas-import-monitor` (каждые 10 минут), удалить нерабочие Worker `workers/catalog-refresh` и `workers/import-monitor`.
+- [ ] Владелец: добавить `ATLAS_IMPORT_MONITOR_SECRET` в `/opt/atlas/config/environment.json` и установить юниты по `deploy/vps/README.md` («Установка таймеров 8.12.2026»).
+- [ ] Удалить из аккаунта Cloudflare Worker `atlas-catalog-refresh`, если он был развёрнут: он вызывает прежний адрес Sites.
+- [ ] В ветке автообновления шлюза удалить `deploy/upcloud/atlas-catalog-refresh.{service,timer}` и остальные файлы выведенного сервера UpCloud (`Caddyfile`, `sshd-hardening.conf`, разделы `importer-proxy.md` о сервере; `*.mjs` шлюза оставить). Проверить, нужен ли ещё `atlas-import-proxy.service`.
+- [ ] Обновить комментарии о `workers/import-monitor` в `lib/market/import-monitor.ts` и `app/api/internal/import-monitor/route.ts` (не тронуты здесь, чтобы не мешать ветке безопасности).
 
 ## Уведомления и отмена до выкупа · 1 декабря 2026
 

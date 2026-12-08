@@ -29,7 +29,7 @@ declare namespace Cloudflare {
     /**
      * Import monitor (lib/market/import-monitor.ts): "on"/"off" overrides; unset — only the public site tells the
      * owner. ATLAS_MONITOR_TELEGRAM is the owner's numeric Telegram id (otherwise the Telegram attached to the
-     * operator account); ATLAS_IMPORT_MONITOR_SECRET signs the 10-minute call of workers/import-monitor.
+     * operator account); ATLAS_IMPORT_MONITOR_SECRET signs the 10-minute call of the VPS timer (scripts/vps-import-monitor.mjs).
      */
     ATLAS_IMPORT_MONITOR?: string;
     ATLAS_MONITOR_TELEGRAM?: string;

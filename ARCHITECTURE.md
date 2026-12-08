@@ -16,6 +16,11 @@
 
 `readCatalog`, `readCatalogForChecks` и каталог оператора накладывают на сохранённый документ более новые записи проверок: побеждает более поздняя попытка, даты переносятся, только пока отпечаток карточки совпадает (правка редактора после проверки сохраняет свои даты). Публичный снимок записи не читает. `saveCatalogCheckRun` после плановой проверки и обновления от живого импорта пишет только записи проверок, если ни одна проверенная карточка не изменилась (цена, варианты, наличие, публикация) и дата витрины в сохранённом каталоге не старше 36 часов. Иначе пишется весь каталог (CAS), и с ним уходят все накопленные подтверждения. Итог: запись каталога при изменении карточки и примерно раз в 12 часов на подтверждённые даты; дата «проверено» на витрине отстаёт не больше чем на 36 часов. Ревизия каталога у оператора от таких проверок не меняется, поэтому они больше не вызывают 409 при правке. Строки удалённых карточек удаляет плановый запуск. Если таблица недоступна, проверка пишет каталог, как раньше.
 
+### Таймеры VPS: почасовое обновление и монитор импорта
+
+Почасовой вызов `/api/internal/catalog-refresh` раньше шёл с таймера выведенного сервера UpCloud, а Worker `workers/catalog-refresh` указывал на прежний адрес Sites; монитор импорта `workers/import-monitor` развёрнут не был. Оба Worker удалены. На VPS добавлены `deploy/vps/atlas-catalog-refresh.{service,timer}` (раз в час) и `deploy/vps/atlas-import-monitor.{service,timer}` (каждые 10 минут). Как и `atlas-catalog-stock`, они запускают скрипт внутри `atlas-web`; `scripts/vps-internal-job.mjs` берёт секрет из смонтированной конфигурации и подписывает запрос на `127.0.0.1:3000` (время, метод и путь). Обновление повторяет ответ 409 (аренду держит проверка наличия) каждые 15 секунд до трёх минут. Монитор подписывает отдельным `ATLAS_IMPORT_MONITOR_SECRET` и передаёт публичное имя и HTTPS в `X-Forwarded-*`: сервер доверяет им только для `VINEXT_TRUSTED_HOSTS`, и маршрут работает как на рабочем сайте (Telegram владельцу). Установка и секрет — `deploy/vps/README.md`. Юниты `deploy/upcloud/atlas-catalog-refresh.*` больше не используются; эта ветка каталог `deploy/upcloud/` не меняет (его ведёт работа над автообновлением шлюза).
+
+
 
 ## Пошлина в карточке товара и корзине · 2 декабря 2026
 
@@ -1973,7 +1978,7 @@ The owner asked for the home page to read as separate full-screen sheets: one pa
 
 `CatalogRefreshDiagnostics` renders only inside the operator-gated `/admin` catalog editor, using the already-returned catalog document. It displays optional `CatalogEntry.refresh` status/timestamps/retry count and the bounded `lastError` or compatible `CatalogDraft.lastCheckError`, alongside the source snapshot date and next retry. The compact card summary gives the stored detail priority over the generic `catalogIssues()` publication label. This is a read-only UI projection: it adds no API call, persisted state, schema or migration and exposes no merchant detail to public catalog responses.
 
-The production scheduler is external to Sites/Vinext: the enabled UpCloud `atlas-catalog-refresh.timer` invokes the signed `scripts/catalog-refresh.mjs` caller hourly. Each due batch remains capped at five distinct merchant hosts; normal checks are 24 hours apart and failed requests use bounded one-to-24-hour exponential backoff. Failed, blocked or incomplete merchant responses never prove that an item is sold out and cannot auto-hide it. Repeated-failure alert delivery is not configured.
+The production scheduler is external to the application. *(Обновлено 8.12.2026: таймер UpCloud `atlas-catalog-refresh.timer` выведен из работы вместе с сервером; раз в час `/api/internal/catalog-refresh` вызывает `deploy/vps/atlas-catalog-refresh.timer` на VPS, см. раздел от 8 декабря 2026.)* Each due batch remains capped at five distinct merchant hosts; normal checks are 24 hours apart and failed requests use bounded one-to-24-hour exponential backoff. Failed, blocked or incomplete merchant responses never prove that an item is sold out and cannot auto-hide it. Repeated-failure alert delivery is not configured.
 
 ## Mobile presentation and safe galleries — 30 September 2026
 
