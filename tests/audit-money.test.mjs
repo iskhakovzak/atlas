@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
   addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
-  pendingBatchPaymentAmount, receiveOrder, renewCart, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
-import { cartCustomsEstimate } from '../lib/market/allowance.ts';
+import { cartCustomsEstimate, countsTowardAllowance } from '../lib/market/allowance.ts';
 import { paddedWeight } from "../lib/market/world.ts";
 import { orderFinance } from '../lib/market/finance.ts';
 import { syncOrderLedger } from '../lib/market/finance-auto.ts';
@@ -174,4 +174,29 @@ test('2: without the guarantee each order of a parcel claims for its own share o
   assert.equal(sum(limits), Math.round(15 * parcelKg * tariff.fx));
   // An order weighed alone still claims for its whole weighing.
   assert.equal(orderChargeableWeight({ quote: { weight: 1 }, settlement: { chargeableWeight: 2.5, shipping: 1, parcelShipping: 1 } }), 2.5);
+});
+
+test('3: a manual order awaiting payment and a pay-on-delivery order use the month\'s allowance', () => {
+  const now = Date.UTC(2026, 11, 8, 12);
+  let s = saveDeliveryProfile(blank(), delivery, 'Дом', undefined, true);
+  const profile = s.deliveryProfiles[0];
+  const placeFor = (state, id, key) => {
+    state = addToCart(state, product(id, 150, 1), 'A', now);
+    const customs = cartCustomsEstimate(state, tariff, { profile }, undefined, now);
+    const duty = customsDutySoum(customs, tariff.fx);
+    return { customs, duty, next: checkoutCart(state, key, cartSignature(state.cart), false, now, customsVersion, undefined, profile.id, undefined, tariff, customs, duty, undefined, undefined, true) };
+  };
+  const first = placeFor(s, 'a', 'checkout-1');
+  assert.equal(first.duty, 0, '$150 is within the $200 allowance');
+  s = first.next;
+  assert.equal(countsTowardAllowance(s.orders[0]), true, 'placed, waiting for the operator\'s payment mark');
+  s = setBatchPaymentOnReceipt(s, s.orders[0].id, 'checkout-1', pendingBatchPaymentAmount(s, 'checkout-1'), true, now);
+  assert.equal(countsTowardAllowance(s.orders[0]), true, 'paid on delivery');
+  const second = placeFor(s, 'b', 'checkout-2');
+  assert.equal(second.customs.atlasUsedUsd, 150);
+  assert.equal(second.customs.dutiableUsd, 100);
+  assert.ok(second.duty > 0, 'the second $150 of the month pays duty on the $100 over the allowance');
+  // Still not counted: a cancelled order, and an unpaid one the customer pays in Atlas.
+  assert.equal(countsTowardAllowance({ ...s.orders[0], cancelled: true }), false);
+  assert.equal(countsTowardAllowance({ ...s.orders[0], manualCheckout: undefined, payment: { ...s.orders[0].payment, onReceipt: undefined } }), false);
 });
