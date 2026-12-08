@@ -145,6 +145,12 @@ export async function POST(request:Request){try{
       ?database().prepare("INSERT INTO market_identity_documents (id,user_id,object_key,filename,content_type,size,status,confirmed_data,created_at,updated_at) VALUES (?,?,'','passport-text','text/plain',0,'confirmed',?,?,?) ON CONFLICT(id) DO UPDATE SET confirmed_data=excluded.confirmed_data,status='confirmed',updated_at=excluded.updated_at WHERE market_identity_documents.user_id=excluded.user_id").bind(documentId,user.userId,data,now,now)
       :database().prepare('UPDATE market_identity_documents SET status=?, confirmed_data=?, updated_at=? WHERE id=? AND user_id=?').bind('confirmed',data,now,documentId,user.userId)).run();
   }
+  if(action.type==='delivery-profile-remove'||action.type==='identity-clear'){
+    // The removed recipient's or passport's full details leave D1 too, not only the account JSON (lib/market/identity-documents.ts).
+    const {droppedIdentityDocuments,forgetIdentityDocuments}=await import('@/lib/market/identity-documents');
+    const gone=[...droppedIdentityDocuments(current.state,next),...(action.type==='identity-clear'?[action.documentId]:[])];
+    await forgetIdentityDocuments(database(),user.userId,gone).catch(error=>console.error('Passport details not removed',error));
+  }
   if(parsed.data.type==='consent-accept'){
     // Proof of consent outside the account document (migration 0004); kept, pseudonymised, after the account is deleted.
     const consent=parsed.data,acceptedAt=Date.now(),db=database();
