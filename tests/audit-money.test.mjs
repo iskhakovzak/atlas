@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
+  addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
   pendingBatchPaymentAmount, receiveOrder, renewCart, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
@@ -151,3 +151,27 @@ function applyOperatorInvoice(state, id, usd) {
   const charge = { id: 'EXT-OLD00001', amount, amountUsd: usd, reason: 'Доплата за вес после взвешивания', status: 'paid', requestedAt: 1010, paidAt: 1011, goods: false };
   return { ...state, orders: state.orders.map((item) => item.id === id ? { ...item, extraCharges: [charge] } : item) };
 }
+
+test('2: without the guarantee each order of a parcel claims for its own share of the weight, not the whole box', () => {
+  let s = blank();
+  for (const id of ['a', 'b', 'c']) s = addToCart(s, product(id, 50, 1.5), 'A', 1000);
+  for (const line of s.cart) s = setCartServices(s, line.id, []);
+  s = renewCart({ ...s, cartCustoms: { outsideUsed: false, help: false } }, 1000);
+  s = place(s, 'k1');
+  const ids = s.orders.map((o) => o.id);
+  for (const id of ids) {
+    s = confirmDemoPayment(s, id, 1002); s = advanceOrder(s, id, 0, 1003); s = advanceOrder(s, id, 1, 1004);
+    s = inspectWarehouseOrder(s, id, { condition: 'ok', quantityReceived: 1, notes: '', services: [], packageGroup: '' }, 1005);
+  }
+  s = receiveOrder(s, ids[0], [4.8, 30, 20, 15], 1006);
+  for (const id of ids) { s = setParcel(s, id, 'DHL', 'TRK123', 'W1', 1007); s = advanceOrder(s, id, 3, 1008); }
+  const parcelKg = s.orders[0].settlement.chargeableWeight;
+  assert.equal(parcelKg, 4.8);
+  assert.deepEqual(s.orders.map((o) => orderChargeableWeight(o)), [1.6, 1.6, 1.6]);
+  const limits = ids.map((id) => reportParcelClaim(s, id, 'loss', 'Посылка утеряна перевозчиком полностью', 2000).orders.find((o) => o.id === id).claims[0].limit);
+  // $15 per kg of the parcel in all: 3 × 287 760 = 863 280, not 3 × 599 500.
+  assert.deepEqual(limits, ids.map(() => Math.round(15 * 1.6 * tariff.fx)));
+  assert.equal(sum(limits), Math.round(15 * parcelKg * tariff.fx));
+  // An order weighed alone still claims for its whole weighing.
+  assert.equal(orderChargeableWeight({ quote: { weight: 1 }, settlement: { chargeableWeight: 2.5, shipping: 1, parcelShipping: 1 } }), 2.5);
+});

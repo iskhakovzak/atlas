@@ -3148,11 +3148,22 @@ export function claimKindsOpen(order: Order, now = Date.now()): ParcelClaimKind[
   if (at !== undefined && now - at > claimWindowDays * 86_400_000) return [];
   return ["loss", "damage"];
 }
+/**
+ * The weight of this order, kg: its share of a store parcel weighed together (receiveOrder splits the parcel's delivery
+ * by the orders' quotes, so the weight follows the same share), the whole weighing of an order weighed alone, else the
+ * quoted weight. Each order of a parcel claims for its own kilograms, not the whole box (8.12.2026, audit).
+ */
+export function orderChargeableWeight(order: Pick<Order, "settlement" | "quote">) {
+  const s = order.settlement;
+  if (!s) return order.quote.weight;
+  if ((s.parcelOrderIds?.length ?? 0) < 2 || !s.parcelShipping) return s.chargeableWeight;
+  return Math.round(s.chargeableWeight * s.shipping / s.parcelShipping * 1000) / 1000;
+}
 /** The most Atlas pays on a claim under the owner's terms, in soum. */
 export function claimLimit(order: Order, kind: ParcelClaimKind) {
   if (orderInsuranceRate(order)) return orderInsuredValue(order);
   const goods = orderGoodsValue(order);
-  const weight = order.settlement?.chargeableWeight ?? order.quote.weight;
+  const weight = orderChargeableWeight(order);
   const perKg = kind === "loss" ? uninsuredLossPerKgUsd : uninsuredDamagePerKgUsd;
   return Math.min(goods, Math.round(perKg * weight * (order.quote.fx ?? tariff.fx)));
 }
