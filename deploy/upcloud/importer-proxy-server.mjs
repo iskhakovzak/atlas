@@ -15,6 +15,11 @@ const requestHeaderNames=new Set([
 // PUMA US draws sizes from its own GraphQL after a guest sign-in (lib/importer/puma.ts): these two operations, nothing else.
 const pumaGraphql=(target)=>target.hostname==='us.puma.com'&&target.pathname==='/api/graphql'&&!target.search;
 function pumaOperation(body){try{const value=JSON.parse(body);return ['GuestLogon','LazyPDP'].includes(value?.operationName)?value.operationName:undefined}catch{return undefined}}
+// Amazon's anonymous session sets the delivery address (lib/importer/fetch.ts amazonLocations): the amazon.com ZIP and,
+// since 8.12.2026, the amazon.de Berlin postcode through its glow endpoint. Cookies only for these storefronts, POST only to these two addresses.
+const amazonSessionHosts=new Set(['www.amazon.com','amazon.com','www.amazon.de','amazon.de']);
+const amazonAddressChange=target=>target.hostname==='www.amazon.com'&&target.pathname==='/gp/delivery/ajax/address-change.html'&&!target.search||
+  target.hostname==='www.amazon.de'&&target.pathname==='/portal-migration/hz/glow/address-change'&&target.search==='?actionSource=glow';
 const maxRequestBytes=32_768;
 const maxConcurrent=16;
 const maxPerMinute=240;
@@ -53,7 +58,7 @@ function validateHeaders(raw,target,body,method,allowedHosts){
     if(['authorization','locale','x-graphql-client-name'].includes(key)&&!pumaGraphql(target))return undefined;
     total+=key.length+value.length;
     if(total>8192)return undefined;
-    if(key==='cookie'&&target.hostname!=='www.amazon.com'&&target.hostname!=='amazon.com')return undefined;
+    if(key==='cookie'&&!amazonSessionHosts.has(target.hostname))return undefined;
     if(key==='referer'||key==='origin'){
       let referenced;
       try{referenced=new URL(value)}catch{return undefined}
@@ -72,7 +77,7 @@ function validateHeaders(raw,target,body,method,allowedHosts){
       if(typeof body!=='string'||body.length>4096||!String(result['content-type']??'').toLowerCase().startsWith('application/json'))return undefined;
       const operation=pumaOperation(body);
       if(!operation||operation==='LazyPDP'&&!/^Bearer [\w.-]{20,4000}$/.test(result.authorization??''))return undefined;
-    }else if(target.hostname!=='www.amazon.com'||target.pathname!=='/gp/delivery/ajax/address-change.html'||target.search||typeof body!=='string'||body.length>8192||
+    }else if(!amazonAddressChange(target)||typeof body!=='string'||body.length>8192||
       !String(result['content-type']??'').toLowerCase().startsWith('application/x-www-form-urlencoded'))return undefined;
   }
   return result;

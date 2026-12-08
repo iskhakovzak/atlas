@@ -197,7 +197,7 @@ export function isBrowserStoreHost(host:string){
 }
 /** Plain-request stores whose pages are slow from the gateway's address (Amazon: 2-10 s for a 1.5 MB page): the gateway
  *  gets the long turn browser stores get, instead of 3 s and a second route that may not answer at all. */
-const slowGatewayHosts = new Set(['www.amazon.com', 'amazon.com']);
+const slowGatewayHosts = new Set(['www.amazon.com', 'amazon.com', 'www.amazon.de', 'amazon.de']);
 export function needsLongGatewayTurn(host:string){
   const name = host.toLowerCase().replace(/\.$/, '');
   return browserHosts.has(name) || slowGatewayHosts.has(name);

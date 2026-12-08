@@ -1060,10 +1060,15 @@ function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
   // or "569,00 €" (German): the storefront fixes the currency, the number keeps its own separators.
   const coreStart = html.search(/id=["']corePrice(?:_feature_div|_desktop|Display_desktop_feature_div)["']/i);
   const core = coreStart >= 0 ? html.slice(coreStart, coreStart + 20_000) : storefront.currency === 'USD' ? html : '';
-  const priceMatch = core.match(/<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*([$€£])?\s*(\d[\d,.\s ]*)/i);
-  const price = priceMatch ? number(priceMatch[2].trim()) : undefined;
-  const currency = storefront.currency !== 'USD' ? (price !== undefined ? storefront.currency : undefined)
-    : priceMatch?.[1] === '€' ? 'EUR' : priceMatch?.[1] === '£' ? 'GBP' : price !== undefined ? 'USD' : undefined;
+  // The mark stands before or after the number: "$129.99", "€569.00", "569,00 €", and for a visitor abroad Amazon's
+  // converter may write "USD 612.34" — a price in another currency than the storefront's is not its price (8.12.2026).
+  const priceMatch = core.match(/<span[^>]*class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*((?:US)?\$|€|£|USD|EUR|GBP)?\s*(\d[\d,.\s ]*)(€|EUR|£|GBP|USD)?/i);
+  const amount = priceMatch ? number(priceMatch[2].trim()) : undefined;
+  const mark = (priceMatch?.[1] ?? '') + (priceMatch?.[3] ?? '');
+  const shown = /€|EUR/i.test(mark) ? 'EUR' : /£|GBP/i.test(mark) ? 'GBP' : /\$|USD/i.test(mark) ? 'USD' : undefined;
+  const foreignCurrency = amount !== undefined && storefront.currency !== 'USD' && shown && shown !== storefront.currency ? shown : undefined;
+  const price = foreignCurrency ? undefined : amount;
+  const currency = price === undefined ? undefined : storefront.currency !== 'USD' ? storefront.currency : shown ?? 'USD';
   // Amazon hides the buy box when the session's delivery address is one it does not ship to.
   const notDispatched = /cannot be (?:dispatched|shipped) to your selected delivery location|kann nicht an den von dir ausgewählten Lieferort versendet werden/i.test(html);
   const imageTag = html.match(/<img[^>]+id=["']landingImage["'][^>]*>/i)?.[0] ?? '';
@@ -1091,6 +1096,7 @@ function extractAmazon(html: string, sourceUrl: string): Extracted | undefined {
   const productName = active ? title?.split(/,\s*/).filter(part => !configurationWords.has(nameKey(part))).join(', ') || title : title;
   const warnings: string[] = ['Доставка магазина не опубликована — указан изменяемый резерв $10; для заказа из магазина от $50 его не берём.'];
   if (price === undefined) warnings.unshift(notDispatched ? 'Amazon не показал цену: на выбранный адрес доставки товар не продаётся. Укажите цену со страницы товара.'
+    : foreignCurrency ? `Amazon показал цену в ${foreignCurrency}, а не в валюте магазина (${storefront.currency}): укажите цену со страницы товара.`
     : storefront.currency === 'USD' ? 'Цена не найдена в американском блоке Amazon: укажите её со страницы выбранного варианта.' : 'Цена не найдена в блоке цены Amazon: укажите её со страницы выбранного варианта.');
   if (unavailable) warnings.push('Amazon сообщает, что выбранный товар недоступен.');
   return {
