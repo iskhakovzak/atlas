@@ -131,3 +131,41 @@ test('a taken port ends the gateway process with one line and exit code 98 (8 De
  assert.equal(code,98);
  assert.equal(out.trim(),`atlas importer proxy port ${holder.address().port} in use`);
 });
+
+// 8.12.2026: amazon.de's Berlin address (lib/importer/fetch.ts amazonLocations) is set through the gateway as amazon.com's
+// ZIP is: the anonymous session's cookies and one form POST to its glow address change. Nothing broader.
+test('Amazon session: cookies only for amazon.com/.de, POST only to their two address-change endpoints',async t=>{
+ const upstream=[];
+ const hosts=['www.amazon.com','www.amazon.de','www.amazon.co.uk','www.nike.com'];
+ const server=createImporterProxyServer({secret,allowedHosts:new Set(hosts),now:()=>now,fetcher:async(target,init)=>{
+  upstream.push({url:String(target),method:init.method,cookie:init.headers.cookie,body:init.body});
+  return Response.json({isValidAddress:1});
+ }});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
+ const endpoint='http://127.0.0.1:'+server.address().port+'/v1/fetch';
+ const form={'content-type':'application/x-www-form-urlencoded; charset=UTF-8',cookie:'session-id=1; i18n-prefs=EUR',origin:'https://www.amazon.de'};
+ const glow='https://www.amazon.de/portal-migration/hz/glow/address-change?actionSource=glow';
+ const body='locationType=LOCATION_INPUT&zipCode=10115';
+ const cases=[
+  ['GET','https://www.amazon.de/dp/B0DPB7RN2L',{cookie:'i18n-prefs=EUR'},undefined,200],
+  ['GET','https://www.amazon.com/dp/B0DPB7RN2L',{cookie:'i18n-prefs=USD'},undefined,200],
+  ['GET','https://www.amazon.co.uk/dp/B0DPB7RN2L',{cookie:'i18n-prefs=GBP'},undefined,400],
+  ['GET','https://www.nike.com/t/example',{cookie:'a=1'},undefined,400],
+  ['POST',glow,form,body,200],
+  ['POST','https://www.amazon.com/gp/delivery/ajax/address-change.html',{...form,origin:'https://www.amazon.com'},body,200],
+  ['POST','https://www.amazon.de/portal-migration/hz/glow/address-change',form,body,400],
+  ['POST','https://www.amazon.de/portal-migration/hz/glow/address-change?actionSource=glow&x=1',form,body,400],
+  ['POST','https://www.amazon.de/gp/delivery/ajax/address-change.html',form,body,400],
+  ['POST','https://www.amazon.de/gp/cart/view.html',form,body,400],
+  ['POST','https://www.amazon.co.uk/portal-migration/hz/glow/address-change?actionSource=glow',{...form,origin:'https://www.amazon.co.uk'},body,400],
+  ['POST',glow,{...form,'content-type':'application/json'},'{}',400],
+  ['POST',glow,form,'x'.repeat(9000),400],
+ ];
+ for(const [i,[method,url,headers,payloadBody,status]] of cases.entries()){
+  const req=signedHeaders({version:1,url,method,headers,...(payloadBody!==undefined?{body:payloadBody}:{})},String(i+60).padStart(32,'a'));
+  assert.equal((await fetch(endpoint,{method:'POST',...req})).status,status,`${method} ${url}`);
+ }
+ const sent=upstream.find(entry=>entry.method==='POST'&&entry.url===glow);
+ assert.deepEqual(sent,{url:glow,method:'POST',cookie:'session-id=1; i18n-prefs=EUR',body});
+ assert.equal(upstream.length,4);
+});
