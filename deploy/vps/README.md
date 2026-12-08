@@ -37,6 +37,8 @@ The service shares `/opt/atlas/.compose-update.lock` with manual releases. It ch
 
 Applied SQL files must stay byte-identical. For new SQL files the deployer runs the existing backup service before promotion. Keep new migrations compatible with the previous image for rollback.
 
+После успешной выкладки (8.12.2026) `deploy-main.sh` оставляет три образа Atlas: работающий, образ для отката (`atlas-rollback:previous`) и один более ранний. Остальные теги `atlas-web:*` и висящие образы с меткой источника Atlas удаляются; ошибка удаления выкладку не прерывает. Кэш сборок Docker общий с другим проектом, скрипт его не чистит; при нехватке места владелец решает вручную (`docker system df`).
+
 ### Install and operate
 
 From a verified checkout of GitHub main on the VPS:

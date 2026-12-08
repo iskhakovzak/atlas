@@ -12,6 +12,9 @@
 - [ ] Обновить комментарии о `workers/import-monitor` в `lib/market/import-monitor.ts` и `app/api/internal/import-monitor/route.ts` (не тронуты здесь, чтобы не мешать ветке безопасности).
 - [x] Сторож: перезапуск `atlas-web` под замком выкладки, лёгкая проверка `/api/auth/methods`, без общего `docker builder prune`.
 - [ ] Владелец: переустановить `/opt/atlas/watchdog.py` из выложенной ревизии (шаги в отчёте 8.12.2026 и `deploy/vps/README.md`).
+- [x] Выкладка удаляет старые образы Atlas, оставляя работающий, образ отката и один более ранний.
+- [ ] Владелец: переустановить `/usr/local/lib/atlas-main-deploy/deploy-main.sh` из выложенной ревизии.
+- [ ] Кэш сборок Docker растёт и общий с другим проектом: решить, собирать ли Atlas отдельным builder (`docker buildx create --driver docker-container`) со своей очисткой, или договориться об общей очистке.
 
 ## Уведомления и отмена до выкупа · 1 декабря 2026
 
