@@ -65,6 +65,9 @@ test('/delivery prints each country from the tariff, so a country priced apart s
   const view = source('app/delivery-view.tsx');
   assert.match(view, /tariffRows\(pricing\)/);
   assert.match(view, /combinedShipmentWeight\(kg\)/, 'the calculator bills the weight as an order does');
+  // The calculator starts at the speed a new cart starts with (express since 29.11.2026; audit 8.12.2026).
+  assert.match(view, /useState<DeliverySpeed>\(defaultDeliverySpeed\)/);
+  assert.doesNotMatch(view, /useState<DeliverySpeed>\('standard'\)/);
   for (const locale of ['ru', 'uz', 'oz', 'en']) assert.ok(deliveryCopy[locale].title && deliveryCopy[locale].weightRules.length === 3, locale);
 });
 
