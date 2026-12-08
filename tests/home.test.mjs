@@ -71,7 +71,10 @@ test('home tariff copy names both delivery speeds and prints the per-100 g price
   assert.equal(formatUsd(deliveryPerKgUsdFor(tariff, undefined, 'standard'), 'ru'), '$13,98');
   assert.equal(homeCopy.ru.tariffs.per100g(formatPriceUsd(15.98 / 10, 'ru')), '$1,60 за 100 г');
   assert.equal(homeCopy.en.tariffs.per100g(formatPriceUsd(13.98 / 10, 'en')), '$1.40 per 100 g');
-  assert.equal(homeCopy.ru.example.days(5, 9), 'обычная доставка, 5–9 рабочих дней');
+  assert.equal(homeCopy.ru.example.days(5, 9, 'standard'), 'обычная доставка, 5–9 рабочих дней');
+  assert.equal(homeCopy.ru.example.days(5, 9, 'express'), 'экспресс-доставка, 5–9 рабочих дней');
+  assert.equal(homeCopy.oz.example.days(5, 9, 'express'), 'экспресс етказиб бериш, 5–9 иш куни');
+  assert.equal(homeCopy.en.example.days(5, 9, 'express'), 'express delivery, 5–9 business days');
   assert.match(homeCopy.ru.tariffs.lead, /обычная/i);
   assert.match(homeCopy.ru.faq.timesKnown('США: экспресс 5–9 рабочих дней, обычная 9–14 рабочих дней'), /обычная 9–14/);
 });
@@ -157,6 +160,24 @@ test('the example bill shows «Atlas service» (the fee) and delivery as two lin
   assert.equal(homeCopy.ru.example.serviceNote('9,98%'), 'Комиссия 9,98%: выкуп, проверка и упаковка');
   assert.equal(homeCopy.uz.example.serviceNote('9,98%'), 'Komissiya 9,98%: xarid, tekshiruv va qadoqlash');
   assert.equal(homeCopy.en.example.serviceNote('9.98%'), '9.98% fee: purchase, inspection and packing');
+});
+
+// Audit 8.12.2026: the example is a real cart's bill — the default speed (express) and the guarantee a new parcel starts with.
+test('the example bill is the guest cart estimate: express by default, with the safe-arrival guarantee on', async () => {
+  const sections = await homeSource('app/home-sections.tsx');
+  assert.match(sections, /exampleSpeed=defaultDeliverySpeed/);
+  assert.match(sections, /estimateGuestCart\(\{v:1,savedAt:0,speed:exampleSpeed,lines:\[\{key:'home-example',product:exampleProduct/);
+  assert.match(sections, /\{guarantee>0&&<div><dt>\{calcCopy\[locale\]\.lines\.insurance\}/);
+  assert.doesNotMatch(sections, /exampleSpeed='standard'/);
+  const { defaultDeliverySpeed, tariff, serviceFeesOf, orderBill } = await import('../lib/market/domain.ts');
+  const { estimateGuestCart } = await import('../lib/market/guest-cart.ts');
+  const product = { id: 'home-example', name: 'Nike', brand: 'Nike', category: 'Обувь', usd: 69, weight: 0.7, boxedWeight: 0.7, image: '', variants: ['US 9'], sourceUrl: 'https://www.nike.com/', country: 'США' };
+  const [line] = estimateGuestCart({ v: 1, savedAt: 0, speed: defaultDeliverySpeed, lines: [{ key: 'home-example', product, variant: 'US 9', quantity: 1, addedAt: 0 }] }, tariff);
+  assert.equal(line.quote.deliverySpeed, 'express');
+  assert.equal(line.quote.weight, 1, 'the boxed 0.7 kg bills as the usual 1 kg');
+  // 3.9 % of goods and delivery, at least 25 000 soum: on by default, and in the total.
+  assert.ok(serviceFeesOf(line.quote) >= 25_000);
+  assert.ok(orderBill(line.quote.total).total > line.quote.merchandise + serviceFeesOf(line.quote));
 });
 
 test('the home title never starts a line with its dash', () => {

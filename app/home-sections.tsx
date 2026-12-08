@@ -10,11 +10,12 @@ import {InfoTip} from '@/components/info-tip';
 import {useClipboardLink} from './use-clipboard-link';
 import {useMarket} from '@/lib/market/store';
 import {calcCopy} from '@/lib/market/calc-copy';
-import {deliveryPerKgUsdFor,deliverySpeeds,orderBill,price,storeOrderShippingUsd} from '@/lib/market/domain';
+import {defaultDeliverySpeed,deliveryPerKgUsdFor,deliverySpeeds,orderBill,serviceFeesOf,type Product} from '@/lib/market/domain';
+import {estimateGuestCart} from '@/lib/market/guest-cart';
 import {orderLinkIn} from '@/lib/market/clipboard-link';
 import {atlasServiceBreakdown} from '@/lib/market/quote-presentation';
 import {courierAllowanceUsd} from '@/lib/market/customs';
-import {combinedShipmentWeight,packagingKg} from '@/lib/market/world';
+import {packagingKg} from '@/lib/market/world';
 import {homeCopy} from '@/lib/market/home-copy';
 import {formatKg,formatPercent,formatPriceUsd,formatSum,formatUsd,groupDigits} from '@/lib/market/format';
 import {expressLead,factPrice,speedDaysRange,speedPriceRange,tariffRows} from '@/lib/market/home-facts';
@@ -33,10 +34,12 @@ import {faqPage} from '@/lib/seo/structured-data';
 import {MissingContent} from './site-footer';
 
 /**
- * The worked example on the home page, priced by the same function as a real order (owner, 14.10.2026): $69 sneakers,
- * standard delivery, 0.7 kg in the box, so with the packaging allowance the bill weighs the usual 1 kg.
+ * The worked example on the home page, priced as a real cart prices it (owner, 14.10.2026; a guest cart's estimate since
+ * 8.12.2026): $69 sneakers from nike.com, 0.7 kg in the box, so with the packaging allowance the bill weighs the usual
+ * 1 kg; the speed a new cart starts with (express since 29.11.2026) and the safe-arrival guarantee it starts with.
  */
-const exampleUsd=69,exampleBoxedKg=.7,exampleSpeed='standard' as const;
+const exampleUsd=69,exampleBoxedKg=.7,exampleSpeed=defaultDeliverySpeed,exampleCountry='США';
+const exampleProduct:Product={id:'home-example',name:'Nike',brand:'Nike',category:'Обувь',usd:exampleUsd,weight:exampleBoxedKg,boxedWeight:exampleBoxedKg,image:'',variants:['US 9'],sourceUrl:'https://www.nike.com/',country:exampleCountry};
 
 export function useHomeCopy(){
  const {state}=useMarket();
@@ -162,17 +165,22 @@ export function HomeHero(){
 }
 
 /**
- * The worked example as a compact bill: the item, «Atlas service» and delivery as their own lines (as the real bill shows
- * them in the cart, the checkout and the orders; owner, 2 November 2026), the total and the monthly duty-free allowance. Every amount comes from price()
- * with the packed weight, as in a real order. Wide screens show it beside the hero; phones fold it under a button.
+ * The worked example as a compact bill: the item, «Atlas service», delivery and the guarantee as their own lines (as the
+ * real bill shows them in the cart, the checkout and the orders; owner, 2 November 2026), the total and the monthly
+ * duty-free allowance. Every amount is the guest cart's (estimateGuestCart → repriceCart, the account cart's pricing):
+ * one line from nike.com at the default speed with the guarantee on (8.12.2026). Wide screens show it beside the hero;
+ * phones fold it under a button.
  */
 function ExampleQuote(){
  const {pricing}=useMarket();
  const {locale,c}=useHomeCopy();
- const quote=price(exampleUsd,combinedShipmentWeight(exampleBoxedKg),1,storeOrderShippingUsd(exampleUsd,pricing),pricing,exampleSpeed);
+ const [line]=estimateGuestCart({v:1,savedAt:0,speed:exampleSpeed,lines:[{key:'home-example',product:exampleProduct,variant:'US 9',quantity:1,addedAt:0}]},pricing);
+ if(!line)return null;
+ const quote=line.quote;
  const bill=orderBill(quote.total);
+ const guarantee=serviceFeesOf(quote),guaranteeRate=quote.serviceFees?.find(fee=>fee.amount>0)?.rate;
  const parts=atlasServiceBreakdown(quote);
- const packed=combinedShipmentWeight(exampleBoxedKg);
+ const packed=quote.weight; // the parcel's billed weight: the boxed 0.7 kg with the packaging allowance
  const fee=formatPercent(pricing.margin+pricing.buyoutFee+pricing.conversionFee,locale);
  const days=deliveryDaysFor(pricing,'us',exampleSpeed);
  const allowance=pricing.customsAllowanceUsd??courierAllowanceUsd;
@@ -184,14 +192,16 @@ function ExampleQuote(){
   <dl className="home-bill-lines">
    <div><dt>{c.example.item}<small>{c.example.itemNote(usd)}</small></dt><dd>{formatSum(quote.merchandise,locale)}</dd></div>
    <div><dt>{c.example.service}<small>{c.example.serviceNote(fee)}</small></dt><dd>{formatSum(parts.service,locale)}</dd></div>
-   <div><dt>{c.example.delivery}<small>{c.example.deliveryNote(formatKg(packed,locale),formatUsd(deliveryPerKgUsdFor(pricing,undefined,exampleSpeed),locale))}</small></dt><dd>{formatSum(parts.international,locale)}</dd></div>
-   {quote.sourceShipping>0 && <div><dt>{calcCopy[locale].lines.storeShipping}</dt><dd>{formatSum(quote.sourceShipping,locale)}</dd></div>}
+   <div><dt>{c.example.delivery}<small>{c.example.deliveryNote(formatKg(packed,locale),formatUsd(deliveryPerKgUsdFor(pricing,exampleCountry,exampleSpeed),locale))}</small></dt><dd>{formatSum(parts.international,locale)}</dd></div>
+   {(quote.sourceShipping??0)>0 && <div><dt>{calcCopy[locale].lines.storeShipping}</dt><dd>{formatSum(quote.sourceShipping??0,locale)}</dd></div>}
+   {/* On by default in every new parcel (29.11.2026), so the example carries it as the cart does. */}
+   {guarantee>0&&<div><dt>{calcCopy[locale].lines.insurance}{guaranteeRate!==undefined&&<small>{calcCopy[locale].lines.insuranceRate(formatPercent(guaranteeRate,locale))}</small>}</dt><dd>{formatSum(guarantee,locale)}</dd></div>}
    <div><dt>{calcCopy[locale].vat}</dt><dd>{formatSum(bill.vat,locale)}</dd></div>
    {/* A reserve on top of delivery only while the tariff sets one (none since 5 October 2026). */}
    {quote.reserve>0&&<div><dt><span>{c.example.reserve}<InfoTip locale={locale}>{c.example.reserveHelp}</InfoTip></span><small>{c.example.reserveNote(formatKg(packagingKg,locale))}</small></dt><dd>{formatSum(quote.reserve,locale)}</dd></div>}
   </dl>
   <p className="home-bill-total"><span>{c.example.total}</span><strong><Money value={bill.total} locale={locale}/></strong></p>
-  {(totalUsd||days)&&<p className="home-bill-note">{[totalUsd&&c.example.totalUsd(totalUsd),days&&c.example.days(days[0],days[1])].filter(Boolean).join(' · ')}</p>}
+  {(totalUsd||days)&&<p className="home-bill-note">{[totalUsd&&c.example.totalUsd(totalUsd),days&&c.example.days(days[0],days[1],exampleSpeed)].filter(Boolean).join(' · ')}</p>}
   <p className="home-bill-duty"><ShieldCheck size={16} aria-hidden="true"/><span><b>{c.example.dutyTitle(formatUsd(allowance,locale))}</b>{c.example.dutyUsed(usd,formatUsd(Math.max(0,allowance-exampleUsd),locale))}</span></p>
  </aside>;
 }

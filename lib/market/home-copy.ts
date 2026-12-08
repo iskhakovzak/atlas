@@ -27,7 +27,8 @@ export type HomeCopy = {
   /** Three steps (owner, 1.11.2026: was four): the link, the bill and payment, the parcel in Tashkent. */
   how: { title: string; steps: [Step, Step, Step]; paymentsLabel: string; deliveryLabel: string; courier: string; allStores: (count: number) => string };
   example: {
-    title: string; product: (usd: string) => string; days: (min: number, max: number) => string;
+    /** The days of the example's delivery, named by its speed (the example follows the default speed, express since 29.11.2026). */
+    title: string; product: (usd: string) => string; days: (min: number, max: number, speed: 'express' | 'standard') => string;
     item: string; itemNote: (usd: string) => string; totalUsd: (usd: string) => string;
     /** «Atlas service» and delivery as two lines, as in the real bill (cart, checkout, orders; owner, 2 November 2026). */
     service: string;
@@ -84,7 +85,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     },
     example: {
       title: 'Пример счёта', product: usd => `кроссовки Nike за ${usd}`,
-      days: (min, max) => `обычная доставка, ${min}–${max} ${ruDays(max)}`,
+      days: (min, max, speed) => `${speed === 'express' ? 'экспресс-доставка' : 'обычная доставка'}, ${min}–${max} ${ruDays(max)}`,
       item: 'Цена товара',
       itemNote: usd => `${usd} по курсу Atlas`,
       totalUsd: usd => `≈ ${usd} вместе с доставкой в Ташкент`,
@@ -165,7 +166,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     },
     example: {
       title: 'Hisob namunasi', product: usd => `Nike krossovkalari, ${usd}`,
-      days: (min, max) => `oddiy yetkazib berish, ${min}–${max} ish kuni`,
+      days: (min, max, speed) => `${speed === 'express' ? 'ekspress yetkazib berish' : 'oddiy yetkazib berish'}, ${min}–${max} ish kuni`,
       item: 'Tovar narxi',
       itemNote: usd => `${usd}, Atlas kursi bilan`,
       totalUsd: usd => `Toshkentga yetkazish bilan ≈ ${usd}`,
@@ -246,7 +247,7 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
     },
     example: {
       title: 'Example bill', product: usd => `Nike sneakers, ${usd}`,
-      days: (min, max) => `standard delivery, ${min}–${max} business days`,
+      days: (min, max, speed) => `${speed === 'express' ? 'express delivery' : 'standard delivery'}, ${min}–${max} business days`,
       item: 'Item price',
       itemNote: usd => `${usd} at the Atlas rate`,
       totalUsd: usd => `≈ ${usd} including delivery to Tashkent`,
