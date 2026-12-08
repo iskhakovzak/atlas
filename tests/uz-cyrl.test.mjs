@@ -23,6 +23,9 @@ test('loanwords keep the soft sign and hard forms', () => {
   assert.equal(toCyrillic('Sentabr, 1-sentabrdagi'), 'Сентябрь, 1-сентябрьдаги');
   assert.equal(toCyrillic('Kompyuter, kuryer'), 'Компьютер, курьер');
   assert.equal(toCyrillic('aksiya'), 'акция');
+  // Audit 8.12.2026: the footer read «Дастур литсензиялари».
+  assert.equal(toCyrillic('Dastur litsenziyalari'), 'Дастур лицензиялари');
+  assert.equal(toCyrillic('Litsenziya va bildirishnomalar'), 'Лицензия ва билдиришномалар');
 });
 
 test('brands, codes, placeholders, URLs and e-mails stay Latin', () => {

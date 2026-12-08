@@ -41,6 +41,7 @@ const stems: Array<[latin: string, cyrillic: string, soft?: true]> = [
   ["avtomobil", "автомобил", true], ["portfel", "портфел", true], ["rubl", "рубл", true], ["rol", "рол", true],
   ["kompyuter", "компьютер"], ["kuryer", "курьер"], ["kalkulyator", "калькулятор"], ["podyezd", "подъезд"], ["filtr", "фильтр"],
   ["shveytsar", "швейцар"], ["aktyor", "актёр"], ["aksiya", "акция"], ["aksiz", "акциз"], ["konsert", "концерт"],
+  ["litsenz", "лиценз"],
 ];
 /** Whole words only: a stem here would also match unrelated Uzbek words. */
 const exact: Record<string, string> = { stil: "стиль" };
