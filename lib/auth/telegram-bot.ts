@@ -8,7 +8,8 @@ import {toCyrillic,withCyrillic} from '../market/uz-cyrl.ts';
  * tapper's account (or attach the tapper's Telegram to the sender's account). So the page shows a two-digit
  * code while it waits, and the bot offers four codes with the time, device and approximate place of the
  * request: only the code on that page confirms, any other cancels the token, and a token lives 3 minutes.
- * Someone who was only sent the link never saw the page and cannot know the code.
+ * Someone who was only sent the link never saw the page and cannot know the code; a sender who also passes the
+ * code on is what the bot's warning ("the code was sent to you in a message — tap nothing") is for.
  * Pure helpers; the database and Bot API calls live in lib/auth/server.ts.
  */
 export const TG_LOGIN_COOKIE = '__Host-atlas_tg';
