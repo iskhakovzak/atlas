@@ -129,12 +129,26 @@ function branded(token: string): string | null {
 /** Marks a value (a product name, an operator's note) that must stay as written inside transliterated copy. */
 export const verbatim = (value: string) => `\uE000${value}\uE001`;
 
+/**
+ * A "/…" that is a site path or a bot command (/orders, /account/settings, /stop), not a unit or an "x/y" pair: it starts
+ * the text or follows a space or an opening mark, and is not a single unit word ("/kg" is "/кг"). Audit 8.12.2026: any
+ * slash used to keep the rest of the word Latin ("$15,98/kg", "xarid/qaytarish").
+ */
+const unitAfterSlash = /^\/(?:kg|g|gr|l|ml|mm|sm|m|km|dona|oy|kun|soat|hafta|yil)$/i;
+const isPath = (part: string, before: string | undefined) =>
+  (before === undefined || /[\s(«"“‘'[…]/.test(before)) && !unitAfterSlash.test(part);
+
 /** Uzbek Latin text to Cyrillic. URLs, e-mails, brands, codes and `verbatim` values are left as they are. */
 export function toCyrillic(text: string): string {
   if (!text || !/[A-Za-z\uE000]/.test(text)) return text;
-  // Leave verbatim values, the Atlas Market name, URLs, addresses, paths and placeholders untouched.
-  return text.replace(/(\uE000[^\uE001]*\uE001|\bAtlas Market\b|https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|\/[\w\-/?=&#.%]*|\{[^}]*\}|\b[\w-]+\.(?:com|uz|ru|net|org|io|app|pdf|csv)\b)|([A-Za-z‘’ʻʼ'`´]+(?:-[A-Za-z‘’ʻʼ'`´]+)*)/g, (match, protectedPart: string | undefined, token: string | undefined) => {
-    if (protectedPart) return protectedPart.startsWith("\uE000") ? protectedPart.slice(1, -1) : protectedPart;
+  // Leave verbatim values, the Atlas Market name, URLs, addresses, site paths and placeholders untouched.
+  // A domain keeps its path too (ebay.com/str/adidas); a bare "/…" only when it is a path (isPath).
+  return text.replace(/(\uE000[^\uE001]*\uE001|\bAtlas Market\b|https?:\/\/\S+|www\.\S+|[\w.+-]+@[\w-]+\.[\w.]+|\b[\w-]+\.(?:com|uz|ru|net|org|io|app|pdf|csv)\b(?:\/[\w\-/?=&#.%]*)?|\/[\w\-/?=&#.%]*|\{[^}]*\})|([A-Za-z‘’ʻʼ'`´]+(?:-[A-Za-z‘’ʻʼ'`´]+)*)/g, (match, protectedPart: string | undefined, token: string | undefined, offset: number) => {
+    if (protectedPart) {
+      if (protectedPart.startsWith("\uE000")) return protectedPart.slice(1, -1);
+      if (protectedPart.startsWith("/") && !isPath(protectedPart, offset > 0 ? text[offset - 1] : undefined)) return "/" + toCyrillic(protectedPart.slice(1));
+      return protectedPart;
+    }
     if (!token) return match;
     // A leading or trailing quote mark is punctuation, not a letter.
     const lead = token.match(/^[‘’ʻʼ'`´]+/)?.[0] ?? "", tail = token.match(/[’ʼ'`´]+$/)?.[0] ?? "";

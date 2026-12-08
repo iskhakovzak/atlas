@@ -67,3 +67,25 @@ test('the catalog card writes the price-from suffix in the visitor\'s script', a
   assert.match(card, /\?uzText\(locale,' dan'\):''\)/);
   assert.doesNotMatch(card, /\?' dan':''/);
 });
+
+// Audit 8.12.2026: "/kg" (and any "x/y") stayed Latin because every "/…" was kept as a path.
+test('a unit or an x/y pair after a slash is transliterated; site paths, commands and domains keep Latin', () => {
+  assert.equal(toCyrillic('/kg'), '/кг');
+  assert.equal(toCyrillic('$15,98/kg'), '$15,98/кг');
+  assert.equal(toCyrillic('1 kg narxi, $2/kg'), '1 кг нархи, $2/кг');
+  assert.equal(toCyrillic('xarid/qaytarish'), 'харид/қайтариш');
+  assert.equal(toCyrillic('Oyiga $200/oy'), 'Ойига $200/ой');
+  // A rate passed to a copy function is shielded, the unit after it is not.
+  const perKg = withCyrillic({ ru: { perKg: (rate) => `${rate}/kg` }, uz: { perKg: (rate) => `${rate}/kg` }, en: { perKg: (rate) => `${rate}/kg` } });
+  assert.equal(perKg.oz.perKg('$13,98'), '$13,98/кг');
+  // Paths, bot commands and domains with a path stay as written.
+  assert.equal(toCyrillic('Telegram botda /stop buyrug‘i'), 'Telegram ботда /stop буйруғи');
+  assert.equal(toCyrillic('/account/settings sahifasi'), '/account/settings саҳифаси');
+  assert.equal(toCyrillic('Buyurtmalar (/orders)'), 'Буюртмалар (/orders)');
+  assert.equal(toCyrillic('/orders'), '/orders');
+  assert.equal(toCyrillic('ebay.com/str/adidas sahifasi'), 'ebay.com/str/adidas саҳифаси');
+  assert.equal(toCyrillic('atlasmarket.uz/delivery'), 'atlasmarket.uz/delivery');
+  assert.equal(toCyrillic('https://atlasmarket.uz/orders?tab=all'), 'https://atlasmarket.uz/orders?tab=all');
+  assert.equal(toCyrillic('/login?return=/cart'), '/login?return=/cart');
+  assert.equal(toCyrillic('nike.com/t/…/CW2288-111 havolasi'), 'nike.com/t/…/CW2288-111 ҳаволаси');
+});
