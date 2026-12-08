@@ -5,7 +5,8 @@ import {readBatch,startBatch,controlBatch,runBatchStep} from '@/lib/market/catal
 import {z} from 'zod';
 import {identity,requirePermission,sameOrigin,requestJson,json,failure,HttpError,pricing,rateLimit} from '@/lib/market/server';
 import {catalogSaleRunner,validatedSaleSource} from '@/lib/market/catalog-sale-server';
-import {readCatalog,readCatalogSnapshot,persistCatalog} from '@/lib/market/catalog-server';
+import {readCatalogSnapshot,persistCatalog,readOperatorCatalog,readOperatorCatalogView,operatorCatalogView} from '@/lib/market/catalog-server';
+import {customerLinkIdPrefix,forgetCustomerLinks,promoteCustomerLinks} from '@/lib/market/catalog-signals-server';
 import {catalogDraftSchema,collectionSchema,canonicalCatalogUrl,importDraft,changeCatalog,applyCatalogRecheck,catalogMaxEntries,catalogRecheckBatchSize,type CatalogRecheckOutcome,type CatalogRecheckPatch} from '@/lib/market/catalog-editor';
 import {fetchProduct,fetchCollectionLinks,ManualEntryFallbackError} from '@/lib/importer/fetch';
 import {acquireCatalogRefreshLease,refreshDueCatalog} from '@/lib/market/catalog-refresh';
@@ -46,8 +47,8 @@ export async function GET(request:Request){try{
   if(admin){
     const user=await identity();
     await requirePermission(user,'catalog.manage');
-    const [{document},saleJob,batchJob,storeHealth]=await Promise.all([
-      readCatalogSnapshot(),
+    const [document,saleJob,batchJob,storeHealth]=await Promise.all([
+      readOperatorCatalogView(),
       catalogSaleRunner(user).read(user.userId).then(publicSaleJob),
       readBatch(user.userId).then(row=>publicBatchJob(row?.job)),
       readStoreHealth(),
@@ -67,7 +68,7 @@ export async function POST(request:Request){try{
   sameOrigin(request);const user=await identity();await requirePermission(user,'catalog.manage');
   const payload=z.object({revision:z.number().int().nonnegative(),command:commandSchema}).safeParse(await requestJson(request,200000));
   if(!payload.success)throw new HttpError(400, 'err_30');
-  const {command,revision}=payload.data;
+  const {revision}=payload.data;let {command}=payload.data;
   if(command.kind==='batch-start'){
     const {document}=await readCatalogSnapshot();if(command.collectionIds.some(id=>!document.collections.some(c=>c.id===id)))throw new HttpError(400,'err_33');
     return json({batchJob:publicBatchJob(await startBatch(user.userId,command,{email:user.email,method:user.method}))});
@@ -75,7 +76,7 @@ export async function POST(request:Request){try{
   if(command.kind==='batch-control')return json({batchJob:publicBatchJob(await controlBatch(user.userId,command.id,command.resume,{email:user.email,method:user.method}))});
   if(command.kind==='batch-step'){
     const {job,document,results}=await runBatchStep(user,command.id);
-    return json({document:command.jobOnly?undefined:document,results,batchJob:publicBatchJob(job)});
+    return json({document:command.jobOnly||!document?undefined:await operatorCatalogView(document),results,batchJob:publicBatchJob(job)});
   }
   if(command.kind==='sale-start'||command.kind==='sale-step'||command.kind==='sale-control'){
     await rateLimit(user.userId+':catalog-sale',30,60000);
@@ -96,14 +97,28 @@ export async function POST(request:Request){try{
   if(command.kind==='refresh-due'){
     const release=await acquireCatalogRefreshLease();
     try{
-      const refreshResult=await refreshDueCatalog(Date.now(),merchantRequest),next=await readCatalogSnapshot();
-      return json({document:next.document,refreshResult});
+      const refreshResult=await refreshDueCatalog(Date.now(),merchantRequest);
+      return json({document:await readOperatorCatalogView(),refreshResult});
     }finally{
       try{await release()}catch(error){console.error('Catalog refresh lease release failed',error)}
     }
   }
-  const {document,raw}=await readCatalog();
+  const {document,raw}=await readOperatorCatalog();
   if(document.revision!==revision)throw new HttpError(409, 'err_31');
+  // Customer links wait in their own table (migration 0028). Deleting one never touches the catalog; any other
+  // command brings the named links into the catalog first and forgets them once the catalog write succeeds.
+  if(command.kind==='delete-drafts'){
+    const present=new Set(document.entries.map(entry=>entry.id)),ids=[...new Set(command.ids)];
+    const links=ids.filter(id=>id.startsWith(customerLinkIdPrefix)&&!present.has(id));
+    if(links.length){
+      await forgetCustomerLinks(links);
+      if(links.length===ids.length)return json({document:await operatorCatalogView(document)});
+      command={...command,ids:ids.filter(id=>!links.includes(id))};
+    }
+  }
+  const promoted=command.kind==='edit'?await promoteCustomerLinks(document,[command.id])
+    :command.kind==='publish'||command.kind==='confirm'||command.kind==='hide'||command.kind==='recheck'?await promoteCustomerLinks(document,command.ids):[];
+  const forgetPromoted=async()=>{if(promoted.length)await forgetCustomerLinks(promoted).catch(error=>console.error('Customer catalog links cleanup failed',error))};
   if(command.kind==='recheck'){
     // Read each source once, then apply the observation to each selected entry in a single conditional write.
     const entriesById=new Map(document.entries.map(entry=>[entry.id,entry]));
@@ -131,6 +146,7 @@ export async function POST(request:Request){try{
     if(urls.length){
       document.revision++;
       await persistCatalog(document,raw,user,'catalog.recheck',{ids:targets.filter(({entry})=>entry).map(({id})=>id)});
+      await forgetPromoted();
     }
     const locale=requestLocale(request);
     const recheckResults=outcomes.map(({id,status,message})=>{
@@ -140,7 +156,7 @@ export async function POST(request:Request){try{
       return `${label}: ${locale==='ru'?detail:apiErrorMessage(status==='missing'?404:422,locale)}`;
     });
     const summary={recheckResults,recheckOutcomes:outcomes};
-    if(!command.patchOnly)return json({document,...summary});
+    if(!command.patchOnly)return json({document:await operatorCatalogView(document),...summary});
     const recheckPatch:CatalogRecheckPatch={
       fromRevision:revision,revision:document.revision,
       entries:targets.flatMap(({entry})=>entry?[entry]:[]),
@@ -152,7 +168,8 @@ export async function POST(request:Request){try{
     // No per-minute cap on the operator (owner, 27 October 2026: a large batch should run through in one go). The stores
     // are protected by the reads themselves: at most two at a time per store and eight in all (mapMerchantConcurrent).
     if(command.kind==='import-batch'){
-      return json(await processCatalogBatch(document,user,command));
+      const batch=await processCatalogBatch(document,user,command);
+      return json({...batch,document:await operatorCatalogView(batch.document)});
     }
     // A link outside the store list or a malformed line is the operator's input error, not a service failure.
     const sourceUrl=await catalogSource(command.url);
@@ -161,12 +178,13 @@ export async function POST(request:Request){try{
     if(read.sourceUnavailable&&!read.draft.name&&!read.manual)throw new HttpError(422,read.failureMessage||'Магазин не отдал данные товара.');
     const {document:next,result}=await saveCatalogItem(document,user,read);
     const {id:importedId,note:importNote,...outcome}=result;
-    return json({document:next,importedId,importNote,...outcome});
+    return json({document:await operatorCatalogView(next),importedId,importNote,...outcome});
   }
   const report=command.kind==='publish'||command.kind==='confirm'?{published:0,skipped:[] as string[],skippedIds:[] as string[]}:undefined;
   const currentPricing=report?await pricing():undefined;
   let next;try{next=changeCatalog(document,command,Date.now(),currentPricing,report)}catch(error){throw new HttpError(400,(error as Error).message)}
   const auditDetails='ids' in command?{ids:[...new Set(command.ids)]}:undefined;
   await persistCatalog(next,raw,user,'catalog.'+command.kind,auditDetails);
-  return json({document:next,...report});
+  await forgetPromoted();
+  return json({document:await operatorCatalogView(next),...report});
 }catch(error){return failure(error,request)}}

@@ -592,17 +592,38 @@ export function applyCatalogRecheck(
   return issues.length?{id,status:'review',message:issues.join('; ').slice(0,500)}:{id,status:'checked'};
 }
 
-export function reportCatalogAvailability(current:CatalogDocument,input:{productId:string;sourceUrl:string;answer:'available'|'unavailable';variant?:string;reporterId:string},now=Date.now()){
-  const next=structuredClone(current),entry=next.entries.find(item=>item.id===input.productId);
+/**
+ * A customer's stock answer about a catalog card, checked against the card. Since 8 December 2026 it is stored outside
+ * the catalog document (lib/market/catalog-signals-server.ts) and the catalog is not rewritten for it.
+ */
+export function catalogAvailabilityReport(document:Readonly<CatalogDocument>,input:{productId:string;sourceUrl:string;answer:'available'|'unavailable';variant?:string;reporterId:string},now=Date.now()):CatalogAvailabilityReport{
+  const entry=document.entries.find(item=>item.id===input.productId);
   if(!entry||canonicalCatalogUrl(entry.draft.sourceUrl)!==canonicalCatalogUrl(input.sourceUrl))throw Error('Товар каталога не найден.');
-  const report=catalogAvailabilityReportSchema.parse({id:crypto.randomUUID(),...input,sourceUrl:entry.draft.sourceUrl,createdAt:now});
-  const previous=(next.availabilityReports??[]).filter(item=>item.resolvedAt||item.productId!==input.productId||item.reporterId!==input.reporterId);
-  next.availabilityReports=[report,...previous].slice(0,300);
-  if(input.answer==='unavailable'){
-    entry.draft.reviewReasons=[...new Set([...(entry.draft.reviewReasons??[]),customerUnavailableReason])].slice(0,10);
-  }
-  next.revision++;
-  return catalogDocumentSchema.parse(next);
+  return catalogAvailabilityReportSchema.parse({id:crypto.randomUUID(),...input,sourceUrl:entry.draft.sourceUrl,createdAt:now});
+}
+/** Answers kept in the document before 8 December 2026 first, then the stored open ones; the newest 300 travel. */
+export function withAvailabilityReports(document:Readonly<CatalogDocument>,open:readonly CatalogAvailabilityReport[]):CatalogDocument{
+  const byId=new Map<string,CatalogAvailabilityReport>();
+  for(const report of [...(document.availabilityReports??[]),...open])if(!byId.has(report.id))byId.set(report.id,report);
+  const next:CatalogDocument={...document};delete next.availabilityReports;
+  if(byId.size)next.availabilityReports=[...byId.values()].sort((a,b)=>b.createdAt-a.createdAt).slice(0,300);
+  return next;
+}
+/**
+ * An open "unavailable" answer flags its card for the operator, as the stored review reason used to: publication
+ * waits until a store check, a confirmation or an edit. Applied to the operator's view only; the input is not changed.
+ */
+export function withCustomerReportReasons(document:CatalogDocument):CatalogDocument{
+  const flagged=new Set((document.availabilityReports??[]).filter(report=>!report.resolvedAt&&report.answer==='unavailable').map(report=>report.productId));
+  if(!flagged.size)return document;
+  return {...document,entries:document.entries.map(entry=>{
+    if(!flagged.has(entry.id)||entry.draft.reviewReasons?.includes(customerUnavailableReason))return entry;
+    return {...entry,draft:{...entry.draft,reviewReasons:[...(entry.draft.reviewReasons??[]),customerUnavailableReason].slice(0,10)}};
+  })};
+}
+/** A customer link draft nobody has acted on yet: since 8 December 2026 such drafts live outside the catalog. */
+export function isWaitingCustomerLink(entry:CatalogEntry){
+  return entry.origin==='customer-link'&&!entry.published&&entry.queueState==='queued'&&!entry.autoManaged&&!entry.autoHiddenAt;
 }
 export function publicCatalog(document:Readonly<CatalogDocument>,pricing:Pricing,now=Date.now()){
   const products:MerchantFind[]=document.entries.flatMap(entry=>{

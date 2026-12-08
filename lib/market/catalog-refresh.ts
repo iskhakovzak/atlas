@@ -10,7 +10,7 @@ import {
   type CatalogDocument,
   type ScheduledRefreshOutcome,
 } from './catalog-editor.ts';
-import {readCatalog,persistCatalog} from './catalog-server.ts';
+import {readCatalog,persistCatalog,moveCustomerSignalsOutOfCatalog} from './catalog-server.ts';
 import {database,HttpError,pricing} from './server.ts';
 import {tariff} from './domain.ts';
 
@@ -61,6 +61,9 @@ function applyResult(document:CatalogDocument,result:SourceCheck,now:number,rate
  * after network work, so an editor's changes win over an older worker view.
  */
 export async function refreshDueCatalog(now=Date.now(),fetcher:MerchantFetch=fetch):Promise<CatalogRefreshResult>{
+  // Once after 8 December 2026 (and a no-op after): customer drafts and answers leave the catalog document.
+  try{await moveCustomerSignalsOutOfCatalog(now)}
+  catch(error){if(!(error instanceof HttpError&&error.status===409))console.error('Customer catalog signals move failed',error)}
   const source=await readCatalog();
   const candidates=dueCatalogEntries(source.document,now);
   if(!candidates.length)return blankResult();

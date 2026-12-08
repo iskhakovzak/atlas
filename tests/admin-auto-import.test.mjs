@@ -19,8 +19,12 @@ test('admin auto import publishes exact available prices and preserves options t
  const db={prepare:sql=>statement(sql),batch:async statements=>{assert.ok(statements.length<=80,'bounded D1 batch');sqlite.exec('BEGIN');try{const results=[];for(const item of statements)results.push(await item.run());sqlite.exec('COMMIT');return results}catch(e){sqlite.exec('ROLLBACK');throw e}}};
  globalThis.__adminAutoTestDb=db;
  const stub='data:text/javascript,'+encodeURIComponent('export const database=()=>globalThis.__adminAutoTestDb; export const deferBackground=task=>{task.catch(()=>{})}; export class HttpError extends Error {constructor(status,message){super(message);this.status=status}}');
+ const editorUrl=JSON.stringify(new URL('../lib/market/catalog-editor.ts',import.meta.url).href);
+ // Customer signals live in their own tables (migration 0028); this fixture database has none, which reads as empty.
+ const signals=(await readFile(new URL('../lib/market/catalog-signals-server.ts',import.meta.url),'utf8')).replace("'./server.ts'",JSON.stringify(stub)).replace("'./catalog-editor.ts'",editorUrl);
  let code=await readFile(new URL('../lib/market/catalog-server.ts',import.meta.url),'utf8');
- code=code.replace("'./server'",JSON.stringify(stub)).replace("'./catalog-editor'",JSON.stringify(new URL('../lib/market/catalog-editor.ts',import.meta.url).href)).replace("'./catalog-storage'",JSON.stringify(new URL('../lib/market/catalog-storage.ts',import.meta.url).href));
+ code=code.replace("'./server'",JSON.stringify(stub)).replace("'./catalog-editor'",editorUrl).replace("'./catalog-storage'",JSON.stringify(new URL('../lib/market/catalog-storage.ts',import.meta.url).href))
+  .replace("'./catalog-signals-server'",JSON.stringify('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(signals))));
  const server=await import('data:text/javascript,'+encodeURIComponent(stripTypeScriptTypes(code)));
  await server.persistCatalog(doc,null,{userId:'operator',email:'operator@example.test'},'catalog.import-batch');
  const read=await server.readCatalog();const persisted=read.document.entries.find(e=>e.id===outcome.id);assert.ok(persisted);
