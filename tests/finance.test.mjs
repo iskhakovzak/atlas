@@ -25,8 +25,11 @@ test('weighing replaces the estimated shipping; approved changes land in goods, 
     {id:'c2',kind:'warehouse-service',title:'Фото',reason:'Фото товара',amountDelta:15_000,status:'approved',createdAt:1},
     {id:'c3',kind:'source-shipping',title:'Доставка',reason:'Магазин',amountDelta:30_000,status:'declined',createdAt:1},
   ]}),'c');
-  assert.equal(f.delivery,270_000);assert.equal(f.reserve,0);
+  // The 20 000 доплата is not Atlas income until it is collected (8.12.2026): approved and paid on its invoice it is.
+  assert.equal(f.delivery,250_000);assert.equal(f.reserve,0);
   assert.equal(f.goods,1_050_000);assert.equal(f.services,15_000);assert.equal(f.storeShipping,0,'a declined change does not count');
+  const paid=orderFinance(order({settlement:{actualWeight:1.6,dimensionalWeight:1.6,chargeableWeight:1.6,shipping:260_000,refund:0,extra:20_000},extraApproved:true,extraCharges:[{id:'EXT-1',amount:20_000,amountUsd:1.65,reason:'Вес',status:'paid',requestedAt:1,paidAt:2,goods:false,settles:'shipping'}]}),'c');
+  assert.deepEqual([paid.delivery,paid.goods,paid.payable],[270_000,1_000_000,1_380_000]);
 });
 
 test('cancelled and unpaid orders bring no income',()=>{

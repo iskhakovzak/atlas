@@ -889,8 +889,11 @@ const extraChargeSchema = z.object({
   insuranceAmount: amount.optional(),
   /** False when the invoice is not for the goods (store delivery, other costs): no insurance on it. Absent = goods. */
   goods: z.boolean().optional(),
+  /** The approved доплата this invoice bills (8.12.2026): the weighing, the duty or the store delivery (invoiceApprovedExtra). */
+  settles: z.enum(["shipping", "customs", "store-shipping"]).optional(),
 });
 export type ExtraCharge = z.infer<typeof extraChargeSchema>;
+export type ExtraChargeKind = NonNullable<ExtraCharge["settles"]>;
 /**
  * A claim for a lost or damaged parcel (owner's terms, 10 October 2026). Insured: up to 100% of the goods value.
  * Without insurance: $15 per kg for a loss, $3 per kg for damage, never more than the goods value. The server works
@@ -1865,6 +1868,80 @@ export const pendingExtraCharge = (order: Pick<Order, "extraCharges" | "cancelle
   order.cancelled ? undefined : (order.extraCharges ?? []).find((charge) => charge.status === "pending");
 export const orderPayable = (order: Order) =>
   Math.max(0, order.quote.total + approvedAdjustments(order) + paidExtraCharges(order));
+/** Whether an invoice of the order bills its approved доплата of this kind (paid, waiting, or withdrawn = waived). */
+export const extraInvoiced = (order: Pick<Order, "extraCharges">, kind: ExtraChargeKind) =>
+  (order.extraCharges ?? []).some((charge) => charge.settles === kind);
+type ExtraSettlementOrder = Pick<Order, "settlement" | "customsSettlement" | "storeShippingSettlement" | "extraApproved" | "customsExtraApproved" | "storeShippingExtraApproved" | "extraCharges" | "payment">;
+/**
+ * Where each доплата of the order stands (8.12.2026): the weighing, the duty and the store delivery. `paid` — what its own
+ * invoice took (an approval made before invoices existed may be covered by a paid operator invoice not for the goods,
+ * `goods: false`, which is otherwise store delivery or a fee); `open` — approved and still owed outside `orderPayable`
+ * (a waiting invoice, a pay-on-delivery bill, an old approval nothing billed); `collected` — what Atlas received for it:
+ * the invoice, or on a pay-on-delivery order the receipt bill once approved. A withdrawn invoice waives it.
+ * `otherPaid` is what is left of the paid operator invoices not for the goods after that cover.
+ */
+export function extraSettlements(order: ExtraSettlementOrder) {
+  const charges = order.extraCharges ?? [];
+  const onReceipt = order.payment?.onReceipt === true;
+  const sum = (items: ExtraCharge[]) => items.reduce((total, charge) => total + charge.amount, 0);
+  let otherPaid = sum(charges.filter((charge) => charge.status === "paid" && charge.goods === false && !charge.settles));
+  const kinds: [ExtraChargeKind, number, boolean][] = [
+    ["shipping", order.settlement?.extra ?? 0, Boolean(order.extraApproved)],
+    ["customs", order.customsSettlement?.extra ?? 0, Boolean(order.customsExtraApproved)],
+    ["store-shipping", order.storeShippingSettlement?.extra ?? 0, Boolean(order.storeShippingExtraApproved)],
+  ];
+  const byKind = kinds.map(([kind, extra, approvedFlag]) => {
+    const own = charges.filter((charge) => charge.settles === kind);
+    const approved = extra > 0 && approvedFlag;
+    const waived = own.length > 0 && own.every((charge) => charge.status === "cancelled");
+    let paid = sum(own.filter((charge) => charge.status === "paid"));
+    if (approved && !own.length && !onReceipt) { const cover = Math.min(extra, otherPaid); paid += cover; otherPaid -= cover; }
+    const open = approved && !waived ? Math.max(0, extra - paid) : 0;
+    return { kind, extra, approved, waived, paid, open, collected: onReceipt ? (approved ? extra : 0) : Math.min(extra, paid) };
+  });
+  return { byKind, of: (kind: ExtraChargeKind) => byKind.find((item) => item.kind === kind)!, otherPaid };
+}
+const approvedExtraReason: Record<ExtraChargeKind, string> = {
+  shipping: "Доплата за доставку: посылка тяжелее расчёта",
+  customs: "Доплата пошлины: таможня начислила больше предоплаты",
+  "store-shipping": "Доплата за доставку магазина",
+};
+/**
+ * The customer approved a доплата (8.12.2026, audit). On an order paid up front it becomes an invoice: before, the
+ * approval let the order move on while nothing was billed, though the books and the customer's total counted it. The
+ * customer's "Доплатить" marks it paid in Atlas at once, as the approval dialog says (no provider is connected); on an
+ * order the operator reconciles in Telegram (manualCheckout) it waits for the operator's mark, or the operator withdraws
+ * it to waive the доплата. The order does not move on while it waits (hasUnresolvedOrderRequirements). A pay-on-delivery
+ * order takes the доплата into its receipt bill instead (receiptNetDue), as before.
+ */
+function invoiceApprovedExtra(state: State, o: Order, settles: ExtraChargeKind, amount: number, now: number): State {
+  if (!o.payment || o.payment.status === "refunded" || isPaymentDueOnReceipt(o)) return replace(state, o);
+  if ((o.extraCharges ?? []).length >= 20) throw Error("По заказу слишком много счетов на доплату.");
+  const paid = !o.manualCheckout;
+  const charge = extraChargeSchema.parse({
+    id: "EXT-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
+    amount,
+    amountUsd: Math.min(10000, Math.max(0.01, Math.round(amount / (o.quote.fx ?? tariff.fx) * 100) / 100)),
+    reason: approvedExtraReason[settles],
+    status: paid ? "paid" : "pending",
+    requestedAt: now,
+    ...(paid ? { paidAt: now } : {}),
+    goods: false,
+    settles,
+  });
+  const next = replace(state, {
+    ...o,
+    extraCharges: [...(o.extraCharges ?? []), charge],
+    history: paid
+      ? [...o.history, { at: now, text: `Доплата ${money(amount)} отмечена в Atlas. Платёжный провайдер не подтвердил списание.`, code: "extra-charge-paid", params: { amount } }]
+      : o.history,
+  });
+  if (paid) next.entries = [...state.entries, {
+    id: "extra-charge:" + charge.id, orderId: o.id, at: now, amount, debit: "demo-provider", credit: "order-funds",
+    description: "Согласованная доплата записана в Atlas; провайдер не подключён",
+  }];
+  return next;
+}
 export const orderNeedsOperatorAttention = (order: Order) =>
   Boolean(order.issueCase && order.issueCase.status !== "resolved") ||
   (!order.cancelled && (
@@ -2389,11 +2466,14 @@ function declinedCheckoutServices(state: Pick<State, "orders">, order: Order): n
 /** Outstanding receipt bill from the saved checkout, approved changes and settlements. Paid separate invoices stay separate. */
 function receiptNetDue(state: Pick<State, "orders" | "entries">, order: Order): number {
   const shipping = order.settlement, store = order.storeShippingSettlement, customs = order.customsSettlement;
-  const extras = (order.extraApproved ? shipping?.extra ?? 0 : 0) +
-    (order.customsExtraApproved ? customs?.extra ?? 0 : 0);
+  // A доплата an invoice bills (approved while the order was still paid up front) is paid on that invoice, not here.
+  const billed = (kind: ExtraChargeKind) => extraInvoiced(order, kind);
+  const extras = (order.extraApproved && !billed("shipping") ? shipping?.extra ?? 0 : 0) +
+    (order.customsExtraApproved && !billed("customs") ? customs?.extra ?? 0 : 0);
+  const storeApproved = order.storeShippingExtraApproved && !billed("store-shipping");
   const storeDue = store?.held
-    ? (store.extra && !order.storeShippingExtraApproved ? store.estimated : store.actual)
-    : (order.storeShippingExtraApproved ? store?.extra ?? 0 : 0) - (store?.refund ?? 0);
+    ? (store.extra && !storeApproved ? store.estimated : store.actual)
+    : (storeApproved ? store?.extra ?? 0 : 0) - (store?.refund ?? 0);
   const reductions = (shipping ? Math.max(0, order.quote.shipping + order.quote.reserve - shipping.shipping) : 0) +
     (customs ? Math.max(0, customs.estimated - customs.actual) : 0) + declinedCheckoutServices(state, order);
   // Older store shipping can have been refunded out of the balance before COD was selected.
@@ -2922,7 +3002,7 @@ export function approveCustomsExtra(state: State, id: string, expectedAmount: nu
   if (o.customsExtraApproved) return state;
   if (o.cancelled || !o.customsSettlement?.extra || o.customsSettlement.extra !== expectedAmount)
     throw Error("Сумма изменилась. Проверьте расчёт.");
-  return replace(state, { ...o, customsExtraApproved: true, history: [...o.history, { at: now, text: "Покупатель подтвердил доплату пошлины " + money(o.customsSettlement.extra), code: "customs-extra-approved", params: { extra: o.customsSettlement.extra } }] });
+  return invoiceApprovedExtra(state, { ...o, customsExtraApproved: true, history: [...o.history, { at: now, text: "Покупатель подтвердил доплату пошлины " + money(o.customsSettlement.extra), code: "customs-extra-approved", params: { extra: o.customsSettlement.extra } }] }, "customs", o.customsSettlement.extra, now);
 }
 export function approveStoreShippingExtra(
   state: State,
@@ -2938,7 +3018,7 @@ export function approveStoreShippingExtra(
     o.storeShippingSettlement.extra !== expectedAmount
   )
     throw Error("Сумма изменилась. Проверьте расчёт.");
-  return replace(state, {
+  return invoiceApprovedExtra(state, {
     ...o,
     storeShippingExtraApproved: true,
     history: [
@@ -2952,7 +3032,7 @@ export function approveStoreShippingExtra(
         params: { extra: o.storeShippingSettlement.extra },
       },
     ],
-  });
+  }, "store-shipping", o.storeShippingSettlement.extra, now);
 }
 
 /** The operator issues an extra invoice on a paid order: an amount in USD at the order's rate and the reason. */
@@ -3461,7 +3541,7 @@ export function approveExtra(
     o.settlement.extra !== expectedAmount
   )
     throw Error("Сумма изменилась. Проверьте расчёт.");
-  return replace(state, {
+  return invoiceApprovedExtra(state, {
     ...o,
     extraApproved: true,
     history: [
@@ -3474,7 +3554,7 @@ export function approveExtra(
         params: { extra: o.settlement.extra },
       },
     ],
-  });
+  }, "shipping", o.settlement.extra, now);
 }
 /** Split cancellation between existing internal funds and payment the operator settles separately. */
 export function cancellationAmounts(state: Pick<State, "entries">, order: Order) {

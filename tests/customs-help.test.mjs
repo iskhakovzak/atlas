@@ -127,7 +127,9 @@ test('customs charging less returns the rest to the balance; more waits for cons
   assert.throws(() => approveCustomsExtra(higher, id, extra + 1), /Сумма изменилась/);
   const approved = approveCustomsExtra(higher, id, extra, now);
   assert.equal(advanceOrder(approved, id, 6).orders[0].status, 5);
-  assert.equal(orderPayable(approved.orders[0]), approved.orders[0].quote.total);
+  // The approved доплата is billed on its own invoice, paid in Atlas with the approval (8.12.2026): the order sum carries it.
+  assert.equal(orderPayable(approved.orders[0]), approved.orders[0].quote.total + extra);
+  assert.deepEqual(approved.orders[0].extraCharges.map((charge) => [charge.settles, charge.status, charge.amount]), [['customs', 'paid', extra]]);
 });
 
 test('a store can waive the customs service fee without losing the duty advance and settlement', () => {

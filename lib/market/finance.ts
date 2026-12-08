@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { quoteFxGain, type CheckoutSnapshot } from "./checkout-snapshot.ts";
-import type { Order } from "./domain.ts";
+import { extraSettlements, type ExtraChargeKind, type Order } from "./domain.ts";
 
 /**
  * Accounting for Atlas as a purchasing agent.
@@ -96,8 +96,11 @@ export function orderFinance(order: Order, customerId: string): OrderFinance {
   const fxGain = quoteFxGain(q);
   const approved = (order.changeRequests ?? []).filter((item) => item.status === "approved" && item.amountDelta !== 0);
   const delta = (kinds: string[]) => approved.filter((item) => kinds.includes(item.kind)).reduce((sum, item) => sum + item.amountDelta, 0);
+  // A доплата (weighing, duty, store delivery) counts once Atlas received it: on its invoice or in a receipt bill.
+  const extras = extraSettlements(order);
+  const uncollected = (kind: ExtraChargeKind) => { const item = extras.of(kind); return item.extra - item.collected; };
   // After weighing, the final shipping replaces the estimate; the unused reserve went back to the customer.
-  const shipping = order.settlement ? order.settlement.shipping : q.shipping;
+  const shipping = order.settlement ? order.settlement.shipping - uncollected("shipping") : q.shipping;
   // A promo code lowers the Atlas fee only: Atlas's own income, never the goods (transit).
   const promoDiscount = q.promoDiscount ?? 0;
   const commission = q.service + (q.buyout ?? 0) + (q.conversion ?? 0) - promoDiscount;
@@ -110,15 +113,17 @@ export function orderFinance(order: Order, customerId: string): OrderFinance {
   const parcelServices = (q.parcelServiceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0)
     - (order.warehouseServiceRequests ?? []).filter((request) => request.prepaid && request.status === "declined").reduce((sum, request) => sum + (request.quotedAmount ?? 0), 0);
   const services = (q.optionalServices ?? 0) + (q.customsHelp ?? 0) + (q.serviceFees ?? []).reduce((sum, fee) => sum + fee.amount, 0) + parcelServices + delta(["warehouse-service"]) + insuranceLater;
-  // A paid extra invoice covers what the store charged above the estimate (goods or its delivery): transit, not income.
-  const extras = paidExtras.reduce((sum, charge) => sum + charge.amount - (charge.insuranceAmount ?? 0), 0);
-  const goods = q.merchandise - fxGain + delta(["price", "variant", "substitution"]) - approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + extras;
-  const storeShipping = (order.storeShippingSettlement ? order.storeShippingSettlement.actual : q.sourceShipping ?? 0) + delta(["source-shipping"]);
+  // A paid extra invoice for the goods covers what the store charged above the estimate: transit, not income. One not for
+  // the goods bills an approved доплата (booked with it above and below) or else the store delivery or a fee: transit too.
+  const goodsExtras = paidExtras.filter((charge) => charge.goods !== false).reduce((sum, charge) => sum + charge.amount - (charge.insuranceAmount ?? 0), 0);
+  const goods = q.merchandise - fxGain + delta(["price", "variant", "substitution"]) - approved.reduce((sum, item) => sum + (item.insuranceDelta ?? 0), 0) + goodsExtras;
+  const storeShipping = (order.storeShippingSettlement ? order.storeShippingSettlement.actual - uncollected("store-shipping") : q.sourceShipping ?? 0) + delta(["source-shipping"]) + extras.otherPaid;
   const status = order.cancelled ? "cancelled" : order.payment?.status === "paid" ? "paid" : order.payment?.status === "refunded" ? "refunded" : "pending";
   const paidAt = status === "paid" ? order.payment?.updatedAt : undefined;
   return {
     orderId: order.id, customerId, createdAt: order.createdAt, status, paidAt, month: paidAt ? monthOf(paidAt) : undefined,
-    goods, storeShipping, reserve: order.settlement ? 0 : q.reserve, payable: q.total,
+    // What the customer was billed and paid on record: the checkout total and the paid invoices (customer_payment entries).
+    goods, storeShipping, reserve: order.settlement ? 0 : q.reserve, payable: q.total + paidExtras.reduce((sum, charge) => sum + charge.amount, 0),
     commission, delivery, fxGain, services, revenue: commission + delivery + fxGain + services,
     ...(promoDiscount ? { promoDiscount } : {}),
     ...(order.checkoutSnapshot ? { checkoutSnapshot: order.checkoutSnapshot } : {}),

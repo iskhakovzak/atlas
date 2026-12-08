@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
+  confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+} from '../lib/market/domain.ts';
+import { cartCustomsEstimate } from '../lib/market/allowance.ts';
+import { paddedWeight } from "../lib/market/world.ts";
+import { orderFinance } from '../lib/market/finance.ts';
+import { syncOrderLedger } from '../lib/market/finance-auto.ts';
+import { orderCustomerTotal } from '../lib/market/order-groups.ts';
+import { customsVersion } from '../lib/market/world.ts';
+
+// Regression tests for the money audit of 8 December 2026 (numeric scenarios s1…s11 of the read-only audit).
+const delivery = { recipient: 'Anna Karimova', phone: '+998901234567', region: 'Ташкент', city: 'Ташкент', address: 'ул. Навои, 10', postalCode: '100000', comment: '' };
+const product = (id, usd, boxed, extra = {}) => ({
+  id, name: 'Item ' + id, brand: 'Nike', category: 'Обувь', usd, weight: paddedWeight(boxed), boxedWeight: boxed, image: '/x.webp', variants: ['A'],
+  sourceUrl: 'https://www.nike.com/t/' + id, country: 'США', shippingKnown: true, sourcePrice: usd, sourceCurrency: 'USD', sourceShipping: 0, sourceShippingUsd: 0, ...extra,
+});
+const sum = (values) => values.reduce((total, value) => total + value, 0);
+const place = (state, key, { manual = false, now = 1001, config = tariff } = {}) =>
+  checkoutCart(state, key, cartSignature(state.cart), false, now, customsVersion, delivery, undefined, undefined, config, undefined, undefined, undefined, undefined, manual);
+/** One $120 item, no guarantee, checked out and paid; then bought, received, inspected and weighed heavier than quoted. */
+function weighedHeavy({ manual }) {
+  let s = addToCart(blank(), product('a', 120, 0.6), 'A', 1000);
+  s = setCartServices(s, s.cart[0].id, []);
+  s = renewCart({ ...s, cartCustoms: { outsideUsed: false, help: false } }, 1000);
+  s = place(s, 'k7', { manual });
+  s = manual ? confirmDemoBatchPayment(s, 'k7', pendingBatchPaymentAmount(s, 'k7'), 1002, true) : confirmDemoPayment(s, s.orders[0].id, 1002);
+  const id = s.orders[0].id;
+  s = advanceOrder(s, id, 0, 1003); s = advanceOrder(s, id, 1, 1004);
+  s = inspectWarehouseOrder(s, id, { condition: 'ok', quantityReceived: 1, notes: '', services: [], packageGroup: '' }, 1005);
+  s = receiveOrder(s, id, [2.4, 40, 30, 20], 1006);
+  return { s, id };
+}
+
+test('1: an approved weighing доплата on an order the operator reconciles is invoiced and holds the order until paid', () => {
+  let { s, id } = weighedHeavy({ manual: true });
+  const before = s.orders[0], extra = before.settlement.extra, paid = before.payment.amount;
+  assert.ok(extra > 0);
+  s = approveExtra(s, id, extra, 1007);
+  s = setParcel(s, id, 'DHL', 'TRK1', 'W', 1008);
+  let o = s.orders[0];
+  const [charge] = o.extraCharges;
+  assert.deepEqual([charge.status, charge.amount, charge.goods, charge.settles], ['pending', extra, false, 'shipping']);
+  // Not paid yet: the order does not move on; the customer's total shows the доплата once, the books do not count it.
+  assert.throws(() => advanceOrder(s, id, 3, 1009), /недоступен/);
+  assert.equal(orderPayable(o), paid);
+  assert.equal(orderCustomerTotal(o), paid + extra);
+  assert.equal(orderFinance(o, 'u').delivery, before.quote.shipping + before.quote.reserve + (before.quote.deliveryMargin ?? 0));
+  // The operator records the payment: the order moves on and every figure says the same.
+  s = payExtraCharge(s, id, charge.id, extra, 1010, true);
+  s = advanceOrder(s, id, 3, 1011);
+  o = s.orders[0];
+  assert.equal(o.status, 4);
+  assert.equal(orderPayable(o), paid + extra);
+  assert.equal(orderCustomerTotal(o), paid + extra);
+  const books = orderFinance(o, 'u'), first = orderFinance(before, 'u');
+  assert.equal(books.delivery, o.settlement.shipping + (o.quote.deliveryMargin ?? 0));
+  assert.equal(books.goods, first.goods, 'a доплата for delivery is never goods');
+  assert.equal(books.payable, paid + extra);
+  const payments = syncOrderLedger(o, 'u', { balanceEntries: s.entries }).filter((entry) => entry.kind === 'customer_payment');
+  assert.equal(sum(payments.map((entry) => entry.amountUzs)), books.payable);
+});
+
+test('1: the operator can waive the доплата by withdrawing its invoice; Atlas then books only what it received', () => {
+  let { s, id } = weighedHeavy({ manual: true });
+  const extra = s.orders[0].settlement.extra, paid = s.orders[0].payment.amount;
+  s = approveExtra(s, id, extra, 1007);
+  s = cancelExtraCharge(s, id, s.orders[0].extraCharges[0].id, 1008);
+  s = setParcel(s, id, 'DHL', 'TRK1', 'W', 1009);
+  s = advanceOrder(s, id, 3, 1010);
+  const o = s.orders[0];
+  assert.equal(o.status, 4);
+  assert.equal(orderCustomerTotal(o), paid);
+  assert.equal(orderFinance(o, 'u').delivery, o.settlement.shipping - extra + (o.quote.deliveryMargin ?? 0));
+});
+
+test('1: on an order the customer pays in Atlas, "Доплатить" records the payment on the invoice at once', () => {
+  let { s, id } = weighedHeavy({ manual: false });
+  const extra = s.orders[0].settlement.extra, paid = s.orders[0].payment.amount;
+  s = approveExtra(s, id, extra, 1007);
+  const o = s.orders[0], [charge] = o.extraCharges;
+  assert.deepEqual([charge.status, charge.settles, charge.paidAt], ['paid', 'shipping', 1007]);
+  const entry = s.entries.find((item) => item.id === 'extra-charge:' + charge.id);
+  assert.deepEqual([entry.debit, entry.credit, entry.amount], ['demo-provider', 'order-funds', extra]);
+  assert.equal(o.history.at(-1).code, 'extra-charge-paid');
+  assert.equal(orderPayable(o), paid + extra);
+  assert.equal(orderCustomerTotal(o), paid + extra);
+  assert.equal(cancelRefundAmount(s, o), paid + extra);
+  assert.equal(advanceOrder(setParcel(s, id, 'DHL', 'TRK1', 'W', 1008), id, 3, 1009).orders[0].status, 4);
+  // Approving again changes nothing.
+  assert.equal(approveExtra(s, id, extra, 1010), s);
+});
+
+test('1: a pay-on-delivery order takes the approved доплата into its receipt bill, with no invoice', () => {
+  let s = addToCart(blank(), product('a', 120, 0.6), 'A', 1000);
+  s = setCartServices(s, s.cart[0].id, []);
+  s = renewCart({ ...s, cartCustoms: { outsideUsed: false, help: false } }, 1000);
+  s = place(s, 'cod', { manual: true });
+  const id = s.orders[0].id, due = pendingBatchPaymentAmount(s, 'cod');
+  s = setBatchPaymentOnReceipt(s, id, 'cod', due, true, 1002);
+  s = advanceOrder(s, id, 0, 1003); s = advanceOrder(s, id, 1, 1004);
+  s = inspectWarehouseOrder(s, id, { condition: 'ok', quantityReceived: 1, notes: '', services: [], packageGroup: '' }, 1005);
+  s = receiveOrder(s, id, [2.4, 40, 30, 20], 1006);
+  const extra = s.orders[0].settlement.extra;
+  s = approveExtra(s, id, extra, 1007);
+  assert.equal(s.orders[0].extraCharges, undefined);
+  assert.equal(pendingBatchPaymentAmount(s, 'cod'), due + extra);
+  assert.equal(orderCustomerTotal(s.orders[0]), due + extra);
+});
+
+test('1: an approved duty доплата is invoiced too; the order total no longer misses it', () => {
+  const now = Date.UTC(2026, 11, 8, 12);
+  let s = setCartCustoms(addToCart(blank(), product('d', 450, 1.2), 'A', now), { outsideUsed: false, help: true }, now);
+  const customs = cartCustomsEstimate(s, tariff, { name: 'Anna Karimova' }, s.cartCustoms, now);
+  s = checkoutCart(s, 'duty', cartSignature(s.cart), false, now, customsVersion, undefined, undefined, undefined, tariff, customs, Math.ceil(customs.estimateUsd * tariff.fx));
+  const id = s.orders[0].id;
+  s = confirmDemoPayment(s, id, now);
+  s = { ...s, orders: s.orders.map((o) => ({ ...o, status: 4, transitStage: 'tashkent' })) };
+  s = confirmCustomsDuty(s, id, 60, now);
+  const extra = s.orders[0].customsSettlement.extra, paid = s.orders[0].payment.amount;
+  assert.ok(extra > 0);
+  s = approveCustomsExtra(s, id, extra, now);
+  const o = s.orders[0];
+  assert.deepEqual([o.extraCharges[0].settles, o.extraCharges[0].status], ['customs', 'paid']);
+  assert.equal(orderPayable(o), paid + extra);
+  assert.equal(orderCustomerTotal(o), paid + extra);
+  assert.equal(advanceOrder(s, id, 6, now).orders[0].status, 5);
+});
+
+test('1: an approval from before invoices, billed later by an operator invoice not for the goods, is counted once', () => {
+  let { s, id } = weighedHeavy({ manual: true });
+  const o0 = s.orders[0], extra = o0.settlement.extra, paid = o0.payment.amount;
+  // Saved before 8.12.2026: approved, nothing billed.
+  s = { ...s, orders: [{ ...o0, extraApproved: true }] };
+  assert.equal(orderCustomerTotal(s.orders[0]), paid + extra);
+  const usd = Math.round(extra / o0.quote.fx * 100) / 100;
+  s = applyOperatorInvoice(s, id, usd);
+  const o = s.orders[0], invoice = o.extraCharges[0].amount;
+  const books = orderFinance(o, 'u'), first = orderFinance(o0, 'u');
+  assert.equal(books.goods, first.goods, 'not goods');
+  assert.equal(books.delivery, o.settlement.shipping - extra + Math.min(extra, invoice) + (o.quote.deliveryMargin ?? 0));
+  assert.equal(orderCustomerTotal(o), paid + invoice + Math.max(0, extra - invoice), 'what the customer paid, plus nothing twice');
+});
+
+function applyOperatorInvoice(state, id, usd) {
+  const order = state.orders.find((item) => item.id === id);
+  const amount = Math.ceil(usd * order.quote.fx);
+  const charge = { id: 'EXT-OLD00001', amount, amountUsd: usd, reason: 'Доплата за вес после взвешивания', status: 'paid', requestedAt: 1010, paidAt: 1011, goods: false };
+  return { ...state, orders: state.orders.map((item) => item.id === id ? { ...item, extraCharges: [charge] } : item) };
+}
