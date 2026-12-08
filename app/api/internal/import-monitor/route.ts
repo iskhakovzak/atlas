@@ -20,7 +20,7 @@ async function probeGateway(): Promise<GatewayProbe> {
 }
 
 /**
- * Called every 10 minutes by workers/import-monitor, signed with its own ATLAS_IMPORT_MONITOR_SECRET
+ * Called every 10 minutes by the VPS timer (deploy/vps/atlas-import-monitor.timer), signed with its own ATLAS_IMPORT_MONITOR_SECRET
  * (the same scheme as the catalog refresh, bound to this path).
  * Checks the gateway (🔴 at once / 🟢 when back) and sends the 10:00 Tashkent summary once a day.
  */

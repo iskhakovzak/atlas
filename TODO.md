@@ -9,7 +9,7 @@
 - [ ] Владелец: добавить `ATLAS_IMPORT_MONITOR_SECRET` в `/opt/atlas/config/environment.json` и установить юниты по `deploy/vps/README.md` («Установка таймеров 8.12.2026»).
 - [ ] Удалить из аккаунта Cloudflare Worker `atlas-catalog-refresh`, если он был развёрнут: он вызывает прежний адрес Sites.
 - [ ] Отдельной правкой `deploy/upcloud/` (автообновление шлюза уже слито, PR #156) удалить `atlas-catalog-refresh.{service,timer}` и остальные файлы выведенного сервера UpCloud: `Caddyfile`, `sshd-hardening.conf`, `atlas-import-proxy.service`, разделы `importer-proxy.md` о сервере и «Catalog scheduler operations». `*.mjs` шлюза и `gateway-autoupdate.mjs` оставить.
-- [ ] Обновить комментарии о `workers/import-monitor` в `lib/market/import-monitor.ts` и `app/api/internal/import-monitor/route.ts` (не тронуты здесь, чтобы не мешать ветке безопасности).
+- [x] Обновить комментарии о `workers/import-monitor` в `lib/market/import-monitor.ts` и `app/api/internal/import-monitor/route.ts` (после слияния ветки безопасности).
 - [x] Сторож: перезапуск `atlas-web` под замком выкладки, лёгкая проверка `/api/auth/methods`, без общего `docker builder prune`.
 - [ ] Владелец: переустановить `/opt/atlas/watchdog.py` из выложенной ревизии (шаги в отчёте 8.12.2026 и `deploy/vps/README.md`).
 - [x] Выкладка удаляет старые образы Atlas, оставляя работающий, образ отката и один более ранний.
