@@ -520,10 +520,15 @@ export function parcelExtra(cart: CartItem[], product: Product, usd: number | un
   const candidate: CartItem = { id: 'catalog-preview', product: snapshot, variant: product.variants[0] ?? '', quantity: 1, requestedServiceIds: [], deliverySpeed: speed, quote: quote(usd, product.weight, now, 1, product.sourceShippingUsd ?? 0, pricing, speed) };
   const key = merchantParcelKey(candidate);
   if (!key.startsWith('store:') || !selected.some((item) => merchantParcelKey(item) === key)) return null;
-  // Compare the same base totals as the catalog: VAT included, optional services and duty estimated in the cart.
-  const baseline = selected.map(item => ({ ...item, requestedServiceIds: [] }));
+  // Compare the same base totals as the catalog: VAT and the guarantee included (the card has the one a new parcel starts
+  // with, 8.12.2026; joining the parcel, the item takes the parcel's choice as addToCart does), the parcel's other
+  // services and the duty estimated in the cart.
+  const guaranteeIds = new Set(pricing.serviceCatalog.filter((service) => service.pricingMode === 'value-percent').map((service) => service.id));
+  const guarantee = (item: CartItem) => (item.requestedServiceIds ?? []).filter((id) => guaranteeIds.has(id));
+  const baseline = selected.map(item => ({ ...item, requestedServiceIds: guarantee(item) }));
+  const joined = { ...candidate, requestedServiceIds: guarantee(selected.find((item) => merchantParcelKey(item) === key)!) };
   const total = (items: CartItem[]) => orderBill(repriceCart(items, now, pricing).reduce((sum, item) => sum + item.quote.total, 0)).total;
-  return { store: key.split(':')[1], extra: total([...baseline, candidate]) - total(baseline) };
+  return { store: key.split(':')[1], extra: total([...baseline, joined]) - total(baseline) };
 }
 /** Stores that already have a parcel in the cart. */
 export function cartParcelStores(cart: CartItem[]) {

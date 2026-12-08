@@ -25,8 +25,11 @@ test('weighing replaces the estimated shipping; approved changes land in goods, 
     {id:'c2',kind:'warehouse-service',title:'Фото',reason:'Фото товара',amountDelta:15_000,status:'approved',createdAt:1},
     {id:'c3',kind:'source-shipping',title:'Доставка',reason:'Магазин',amountDelta:30_000,status:'declined',createdAt:1},
   ]}),'c');
-  assert.equal(f.delivery,270_000);assert.equal(f.reserve,0);
+  // The 20 000 доплата is not Atlas income until it is collected (8.12.2026): approved and paid on its invoice it is.
+  assert.equal(f.delivery,250_000);assert.equal(f.reserve,0);
   assert.equal(f.goods,1_050_000);assert.equal(f.services,15_000);assert.equal(f.storeShipping,0,'a declined change does not count');
+  const paid=orderFinance(order({settlement:{actualWeight:1.6,dimensionalWeight:1.6,chargeableWeight:1.6,shipping:260_000,refund:0,extra:20_000},extraApproved:true,extraCharges:[{id:'EXT-1',amount:20_000,amountUsd:1.65,reason:'Вес',status:'paid',requestedAt:1,paidAt:2,goods:false,settles:'shipping'}]}),'c');
+  assert.deepEqual([paid.delivery,paid.goods,paid.payable],[270_000,1_000_000,1_380_000]);
 });
 
 test('cancelled and unpaid orders bring no income',()=>{
@@ -121,7 +124,7 @@ test('obligations: unpaid orders, positive customer balances, paid orders waitin
   const o=obligations([paid,paidBought,pending,cancelled],{'AT-1':'0','AT-2':'1','AT-3':'0'},[150_000,0,-20_000,50_000]);
   assert.deepEqual(o.pendingOrders,{count:1,amount:1_360_000});
   assert.deepEqual(o.customerBalances,{count:2,amount:200_000},'negative balances are not an obligation');
-  assert.deepEqual(o.transitToStores,{count:1,goods:1_000_000,storeShipping:0,total:1_000_000},'AT-2 is already bought, AT-3 is not paid');
+  assert.deepEqual(o.transitToStores,{count:1,goods:1_000_000,storeShipping:0,total:1_000_000,customsAdvance:0,vat:0},'AT-2 is already bought, AT-3 is not paid');
 });
 
 test('ledger search and paging: kind, order, counterparty, text, voided; 100 per page',()=>{
@@ -158,7 +161,7 @@ test('new CSVs: orders with margin and the year by months with quarter rows',()=
   const f=orderFinance(order(),'c');
   const margins=orderMarginCsv([f],[entry('carrier',120_000,{orderId:'AT-1'})]);
   assert(margins.startsWith('﻿Заказ;Клиент;'));
-  assert(margins.includes('AT-1;c;2026-10-10;2026-10-10;оплачен;320000;98000;210000;12000;0;120000;200000;0;0;1000000;0;1'));
+  assert(margins.includes('AT-1;c;2026-10-10;2026-10-10;оплачен;320000;98000;210000;12000;0;120000;200000;0;0;1000000;0;0;0;1'));
   const y=yearCsv(yearSummary(2026,[f],[],0.15));
   const lines=y.trim().split('\r\n');
   assert.equal(lines.length,1+12+4+1,'header, 12 months, 4 quarters, the year');

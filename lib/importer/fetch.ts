@@ -133,6 +133,9 @@ export function isAmazonUsUrl(url: URL) {
  * The delivery location an Amazon storefront prices for. amazon.com: the US ZIP through its "Deliver to" endpoint.
  * amazon.de: a Berlin postcode through the newer glow endpoint (the /gp/ one answers 301 there) — an address in
  * Uzbekistan hides the buy box ("cannot be dispatched to your selected delivery location", 30.11.2026).
+ * amazon.de also names its own currency: Amazon shows prices in the visitor's currency unless `i18n-prefs` names one,
+ * and the Berlin page read from the US VPS came without a euro price (8.12.2026). Like amazon.com's USD, the cookie is
+ * set again before every request, whatever Amazon answered.
  */
 type AmazonLocation = {host: string; countryCode: string; zipCode: string; endpoint: string; cookies: [string, string][]; body: Record<string, string>};
 const amazonLocations: Record<string, AmazonLocation> = {
@@ -140,7 +143,7 @@ const amazonLocations: Record<string, AmazonLocation> = {
     cookies: [['i18n-prefs', 'USD'], ['lc-main', 'en_US']],
     body: {locationType: 'LOCATION_INPUT', countryCode: 'US', zipCode: AMAZON_US_POSTAL_CODE, storeContext: 'generic', deviceType: 'web', pageType: 'Gateway', actionSource: 'glow', almBrandId: 'undefined'}},
   'amazon.de': {host: 'amazon.de', countryCode: 'DE', zipCode: '10115', endpoint: 'https://www.amazon.de/portal-migration/hz/glow/address-change?actionSource=glow',
-    cookies: [],
+    cookies: [['i18n-prefs', 'EUR']],
     body: {locationType: 'LOCATION_INPUT', zipCode: '10115', storeContext: 'generic', deviceType: 'web', pageType: 'Detail', actionSource: 'glow'}},
 };
 export function amazonLocationFor(url: URL): AmazonLocation | undefined {
@@ -351,7 +354,7 @@ async function requireAmazonRoute(response: Response, route: string | null) {
 async function readAmazonWithSession(url: URL, location: AmazonLocation, signal: AbortSignal, fetcher: MerchantFetch) {
   const session = amazonSessions.get(location.host);
   if (!session || session.until < Date.now()) return undefined;
-  const jar = new Map(session.cookies);
+  const jar = new Map([...session.cookies, ...location.cookies]);
   const response = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
   if (response.status !== 200 || response.headers.get('x-atlas-route') !== session.route) {
     await response.body?.cancel();
@@ -375,6 +378,7 @@ async function readAmazon(start: URL, location: AmazonLocation, signal: AbortSig
   const jar = new Map<string, string>(location.cookies);
   let url = start;
   for (let i = 0; i < 4; i++) {
+    for (const [name, value] of location.cookies) jar.set(name, value);
     const response = await merchantFetch(url, {redirect: 'manual', signal, headers: requestHeaders('html', cookieHeader(jar), amazonUserAgent)}, fetcher);
     mergeCookies(jar, response);
     if (response.status >= 300 && response.status < 400) {

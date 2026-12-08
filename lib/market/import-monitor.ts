@@ -4,8 +4,9 @@ import {ProductPageRequiredError} from '../importer/source-identity.ts';
 
 // Import monitor (owner, 30.10.2026): every live import that fails, and every link to a store Atlas does not
 // read, is told to the owner's Telegram at once, with the customer's name and contact so the owner can call back.
+// Repeats are thinned (8.12.2026, noticeGate): per store, reason and customer, guests together, a cap per hour.
 // A store is marked down after 2 failures in a row (🔴) and up again on its next success (🟢); the gateway is
-// probed every 10 minutes by a separate cron worker (workers/import-monitor). A summary goes out at 10:00 Tashkent.
+// probed every 10 minutes by the VPS timer (deploy/vps/atlas-import-monitor.timer). A summary goes out at 10:00 Tashkent.
 // No Cloudflare imports here: the route passes the database and the sender (lib/market/import-monitor-server.ts).
 
 export type MonitorStatement = {
@@ -157,6 +158,55 @@ async function markUp(db: MonitorDb, host: string) {
   return row ? Number(row.value) : undefined;
 }
 
+const noticeWindowMs = 30 * 60_000;
+const hourMs = 60 * 60_000;
+/** Customer notices an hour before the monitor goes quiet until the next hour (the 10:00 summary still counts all). */
+export const noticeHourlyCap = 30;
+
+async function bump(db: MonitorDb, key: string, expiresAt: number) {
+  const row = await db.prepare('INSERT INTO market_rate_limits (key,count,expires_at) VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET count=count+1 RETURNING count')
+    .bind(key, expiresAt).first<{count: number}>();
+  return Number(row?.count ?? 1);
+}
+
+async function accountKey(userId: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('import-notice:' + userId));
+  return Array.from(new Uint8Array(bytes).slice(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Whether a customer event is told now (audit, 8 December 2026: anyone could flood the owner's Telegram by repeating
+ * a failing link or pasting links to made-up stores). Every attempt is still recorded and counted in the summary.
+ * - A signed-in customer: one message per store, reason and account in 30 minutes (a store Atlas does not read: per
+ *   day), so the owner still hears about each customer to call back.
+ * - Guests, who leave no contact: one message per store and reason in 30 minutes (a store Atlas does not read: the
+ *   first of the day); the next one says how many more guests met it in the previous 30 minutes.
+ * - At most noticeHourlyCap such messages an hour, then one note that the rest waits for the summary.
+ */
+async function noticeGate(db: MonitorDb, event: ImportEvent, now: number): Promise<'held' | 'capped' | {note?: string}> {
+  const who = event.customer ? 'u' + await accountKey(event.customer.userId) : 'guest';
+  const daily = event.kind === 'unsupported';
+  const period = daily ? tashkentDayStart(now) : Math.floor(now / noticeWindowMs);
+  const key = (at: number) => `import-notice:${event.kind}:${daily ? '' : event.reason ?? ''}:${who}:${at}:${event.host}`.slice(0, 400);
+  const expires = daily ? period + 2 * day : (period + 2) * noticeWindowMs;
+  if (await bump(db, key(period), expires) > 1) return 'held';
+  const hour = Math.floor(now / hourMs);
+  const sent = await bump(db, `import-notice:hour:${hour}`, (hour + 1) * hourMs);
+  if (sent > noticeHourlyCap) return sent === noticeHourlyCap + 1 ? 'capped' : 'held';
+  if (event.customer || daily) return {};
+  const earlier = await db.prepare('SELECT count FROM market_rate_limits WHERE key=?').bind(key(period - 1)).first<{count: number}>();
+  const more = Number(earlier?.count ?? 0) - 1;
+  return more > 0 ? {note: `Ещё ${more} таких же попыток гостей за прошлые 30 минут — без отдельных сообщений.`} : {};
+}
+
+/** The customer message, unless the flood gate holds it back; when the hourly cap trips, one note instead. */
+async function tell(deps: MonitorDeps, event: ImportEvent, firstToday = false) {
+  const gate = await noticeGate(deps.db, event, deps.now);
+  if (gate === 'held') return;
+  if (gate === 'capped') return deps.send(`🔇 Сообщений об импорте за час больше ${noticeHourlyCap}: остальные до конца часа — только в сводке в 10:00.`);
+  await deps.send(eventMessage(event, firstToday) + (gate.note ? '\n' + gate.note : ''));
+}
+
 /** Records one live import and tells the owner what needs telling. Never throws. */
 export async function recordImport(deps: MonitorDeps, event: ImportEvent) {
   const {db, send, now} = deps;
@@ -167,7 +217,7 @@ export async function recordImport(deps: MonitorDeps, event: ImportEvent) {
       event = {...event, url: page.origin + page.pathname};
     }
     if (event.replay) {
-      if (!event.quiet && event.kind !== 'ok') await send(eventMessage(event));
+      if (!event.quiet && event.kind !== 'ok') await tell(deps, event);
       return;
     }
     const firstToday = event.kind === 'unsupported'
@@ -182,7 +232,7 @@ export async function recordImport(deps: MonitorDeps, event: ImportEvent) {
       if (since !== undefined) await send(`🟢 <b>${escapeHtml(storeName(event.host))}</b> снова импортируется. Не работал ${minutesText(now - since)}.`);
       return;
     }
-    if (!event.quiet) await send(eventMessage(event, firstToday));
+    if (!event.quiet) await tell(deps, event, firstToday);
     if (event.kind !== 'failed') return;
     // Two failures in a row (no success between them) mark the store down.
     const last = await db.prepare("SELECT kind FROM market_import_outcomes WHERE host=? AND kind IN ('ok','failed') ORDER BY created_at DESC LIMIT 2")

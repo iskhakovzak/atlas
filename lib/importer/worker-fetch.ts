@@ -2,7 +2,7 @@ import {casioUkWatchModel} from './source-identity.ts';
 import {env} from 'cloudflare:workers';
 import {createMerchantProxyFetch} from './proxy-client.mjs';
 import {withDirectFallback} from './egress.ts';
-import {isAmazonUsUrl,type MerchantFetch} from './fetch.ts';
+import {amazonLocationFor,isAmazonUsUrl,type MerchantFetch} from './fetch.ts';
 import type {EbayBrowseConfig} from './ebay.ts';
 import {targetApiHost} from './target.ts';
 import {hmApiHost} from './hm.ts';
@@ -41,7 +41,12 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
   const residentialSecret=routing.ATLAS_RESIDENTIAL_PROXY_SECRET??'';
   // The Contabo host has US egress. Amazon still confirms the warehouse ZIP before trusting the quote.
   const target=new URL(input);
-  const localAmazon=routing.ATLAS_AMAZON_US_VPS_DIRECT==='1'&&isAmazonUsUrl(target);
+  const localAmazon=routing.ATLAS_AMAZON_US_VPS_DIRECT==='1'&&Boolean(amazonLocationFor(target));
+  // amazon.de (8.12.2026): the VPS first, the gateway second. Its price comes from the Berlin postcode and the EUR cookie
+  // (fetch.ts amazonLocations), not from the egress address; Amazon's EU storefronts answered the gateway's Tashkent
+  // address with the "continue shopping" page on most requests, the VPS read the page. The page, the address change and
+  // the priced page must come from one route: route memory keeps a route that refused the page out of the next two.
+  const amazonVpsFirst=localAmazon&&!isAmazonUsUrl(target);
   // Oh Polly US exposes both the product and its USD currency over the public Shopify API.
   const localOhPolly=routing.ATLAS_OH_POLLY_US_VPS_DIRECT==='1'&&target.hostname==='us.ohpolly.com';
   // Target's page and public product endpoint answer from the US VPS.
@@ -60,17 +65,20 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
     if(Boolean(tashkent)!==Boolean(tashkentSecret)||Boolean(residential)!==Boolean(residentialSecret)||Boolean(endpoint)!==Boolean(secret))throw new Error('Importer route is not fully configured.');
     const routes:MerchantRoute[]=[];
     if(localOhPolly||localTarget||hmApi)routes.push({name:'us-vps',fetch});
+    // A 1 MB Amazon page from the VPS takes 1-3 s: its turn is long enough for it before the gateway is asked.
+    if(amazonVpsFirst)routes.push({name:'us-vps',fetch,attemptMs:()=>6_000});
     // Stores only the gateway's own Chrome reads, and slow pages like Amazon, get time for it (1-10 s); the rest keep 3 s.
     if(tashkent)routes.push({
       name:'tashkent',
       fetch:createMerchantProxyFetch({endpoint:tashkent,secret:tashkentSecret,engine:chanelUsProduct||casioUkProduct?'browser':'auto'}),
       attemptMs:target=>chanelUsProduct||casioUkProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
     });
-    if(localAmazon)routes.push({name:'us-vps',fetch});
-    else if(endpoint&&!localOhPolly&&!localTarget&&!hmApi&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
+    if(localAmazon&&!amazonVpsFirst)routes.push({name:'us-vps',fetch});
+    else if(endpoint&&!localAmazon&&!localOhPolly&&!localTarget&&!hmApi&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
     if(residential)routes.push({name:'residential',fetch:createMerchantProxyFetch({endpoint:residential,secret:residentialSecret})});
     const routed=withMerchantRoutes(routes,undefined,preferTashkent||chanelUsProduct?undefined:routeMemory);
-    return (preferTashkent?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
+    // amazon.de already has the VPS's own request in its ladder; another one outside it would split the session.
+    return (preferTashkent||amazonVpsFirst?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
   }
   if(!endpoint&&!secret)return fetch(input,init);
   if(!endpoint||!secret)throw new Error('Importer egress proxy is not fully configured.');

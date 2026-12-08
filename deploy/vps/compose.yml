@@ -1,6 +1,8 @@
 services:
   web:
-    image: atlas-web:20261031b
+    # deploy-main.sh rewrites this line on the server copy (/opt/atlas/compose.yml) to atlas-web:main-<12-hex commit>;
+    # a fresh server starts from a manually built and tagged image.
+    image: atlas-web:main-000000000000
     container_name: atlas-web
     restart: unless-stopped
     init: true

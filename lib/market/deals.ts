@@ -1,4 +1,4 @@
-import { cartDeliverySpeed, defaultDeliverySpeed, price, orderBill, storeOrderShippingUsd, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
+import { cartDeliverySpeed, defaultCartServiceIds, defaultDeliverySpeed, price, orderBill, pricingForCountry, sellerShippingUsd, storeOrderShippingUsd, valueServiceFees, type CartItem, type DeliverySpeed, type Pricing, type Product } from './domain.ts';
 import { toUsd } from './world.ts';
 import { bundledMerchantFinds,type MerchantFind } from './catalog.ts';
 import { variantSummaryOf } from './catalog-summary.ts';
@@ -18,7 +18,8 @@ export function hasActiveDealFilters(filters: DealFilters, collectionId = '') {
 /**
  * The storefront quotes the delivery a new cart starts with, so the card's sum is the cart's (owner, 29.11.2026:
  * express by default; from 30.10 to 29.11 it was the cheapest, standard), unless the customer's cart already ships at
- * another speed; no customs and no guarantee (both are chosen in the cart and depend on the whole parcel).
+ * another speed. The duty is not in it (it depends on the recipient's month); the guarantee every new parcel starts with
+ * is (catalogCosts, 8.12.2026).
  */
 export const catalogDeliverySpeed: DeliverySpeed = defaultDeliverySpeed;
 export function catalogQuoteSpeed(cart: Pick<CartItem, 'deliverySpeed'>[]): DeliverySpeed {
@@ -42,14 +43,26 @@ export function cheapestUsd(product: Product, pricing: Pricing) {
   return lowest !== undefined && lowest < product.usd ? Math.round(lowest * 100) / 100 : product.usd;
 }
 
+/**
+ * One piece as a new cart prices it (8.12.2026, audit: the card used the base tariff and left the guarantee out, so it
+ * showed less than the cart): the dispatch country's tariff, the store's delivery (a marketplace seller's own, else the
+ * flat rule), the safe-arrival guarantee a new parcel starts with (at least its minimum), and VAT on the whole.
+ */
+export function catalogCosts(product: Product, usd: number, pricing: Pricing, speed: DeliverySpeed) {
+  const storeUsd = product.sourceUrl ? sellerShippingUsd(product) ?? storeOrderShippingUsd(usd, pricing) : 0;
+  const net = price(usd, product.weight, 1, storeUsd, pricingForCountry(pricing, product.country), speed);
+  const line = { id: 'catalog-card', product: { ...product, usd }, quantity: 1, requestedServiceIds: defaultCartServiceIds(pricing), quote: { ...net, fx: pricing.fx } };
+  const guarantee = (valueServiceFees([line], pricing).get(line.id) ?? []).reduce((sum, fee) => sum + fee.amount, 0);
+  return { ...net, guarantee, ...orderBill(net.total + guarantee) };
+}
+
 export function dealQuote(product: Product, pricing: Pricing,records:MerchantFind[]=bundledMerchantFinds,speed:DeliverySpeed=catalogDeliverySpeed) {
   const estimateUsd=product.priceNeedsConfirmation
     ?product.sourcePrice!==undefined&&product.sourceCurrency&&pricing.rates[product.sourceCurrency]
       ?toUsd(product.sourcePrice,product.sourceCurrency,pricing.rates)
       :undefined
     :cheapestUsd(product, pricing);
-  const net = estimateUsd === undefined ? null : price(estimateUsd, product.weight, 1, product.sourceUrl ? storeOrderShippingUsd(estimateUsd, pricing) : 0, pricing, speed);
-  const costs = net && { ...net, ...orderBill(net.total) };
+  const costs = estimateUsd === undefined ? null : catalogCosts(product, estimateUsd, pricing, speed);
   // Compare only the exact sourced listing; no invented price history or ID-only match.
   const referenceUsd = records.find(item=>item.id===product.id&&item.sourceUrl===product.sourceUrl&&item.usd===product.usd)?.referenceUsd;
   // A dated snapshot keeps its discount when its recorded price is in USD, the currency of the reference (owner,

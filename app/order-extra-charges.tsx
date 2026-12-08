@@ -6,6 +6,7 @@ import type { Action } from "@/lib/market/actions";
 import type { Locale } from "@/lib/market/i18n";
 import { formatSum } from "@/lib/market/format";
 import { formatDateTime } from "@/lib/market/customer-copy";
+import { orderGroupCopy } from "@/lib/market/order-groups";
 import { withCyrillic } from "@/lib/market/uz-cyrl";
 import { OperatorTelegramHint } from "./telegram-notices-link";
 import Link from '@/components/site-link';
@@ -29,6 +30,12 @@ export const insuranceShare = /*@__PURE__*/withCyrillic({
   en: (amount: string) => `Including the safe-arrival guarantee ${amount}`,
 });
 
+/** An invoice for an approved доплата (8.12.2026) says why in the customer's language; an operator's reason is shown as typed. */
+const chargeReason = (charge: ExtraCharge, locale: Locale) => {
+  const why = orderGroupCopy[locale].pay;
+  return charge.settles === "shipping" ? why.whyWeightPlain : charge.settles === "customs" ? why.whyDuty : charge.settles === "store-shipping" ? why.whyStore : charge.reason;
+};
+
 /** The customer's "now" item: the waiting invoice with its reason and the "Доплатить" button. */
 export function CustomerExtraCharge({ order, locale, busy, onPay }: { order: Order; locale: Locale; busy: boolean; onPay: (charge: ExtraCharge) => void }) {
   const charge = pendingExtraCharge(order);
@@ -36,7 +43,7 @@ export function CustomerExtraCharge({ order, locale, busy, onPay }: { order: Ord
   const t = extraChargeCopy[locale];
   return <div className="order-x-action-item">
     <Receipt size={20} aria-hidden="true" />
-    <div><h3>{t.title}</h3><p>{charge.reason}</p>{charge.insuranceAmount ? <p className="micro">{insuranceShare[locale](formatSum(charge.insuranceAmount, locale))}</p> : null}</div>
+    <div><h3>{t.title}</h3><p>{chargeReason(charge, locale)}</p>{charge.insuranceAmount ? <p className="micro">{insuranceShare[locale](formatSum(charge.insuranceAmount, locale))}</p> : null}</div>
     {order.manualCheckout&&order.batchId?<Link className="btn primary" href={'/cart/checkout?placed='+encodeURIComponent(order.batchId)}>{launchCopy[locale].proceed}<ArrowRight size={16} aria-hidden="true"/></Link>:<button type="button" className="btn primary" disabled={busy} onClick={() => onPay(charge)}>{t.pay(formatSum(charge.amount, locale))}<ArrowRight size={16} aria-hidden="true" /></button>}
   </div>;
 }
@@ -48,7 +55,7 @@ export function ExtraChargeHistory({ order, locale }: { order: Order; locale: Lo
   const t = extraChargeCopy[locale];
   return <div className="order-x-note info">
     <Receipt size={18} aria-hidden="true" />
-    <div><b>{t.list}</b>{done.map((charge) => <p key={charge.id}>{charge.status === "paid" ? t.paid : t.cancelled}: {formatSum(charge.amount, locale)} · {charge.reason}</p>)}</div>
+    <div><b>{t.list}</b>{done.map((charge) => <p key={charge.id}>{charge.status === "paid" ? t.paid : t.cancelled}: {formatSum(charge.amount, locale)} · {chargeReason(charge, locale)}</p>)}</div>
   </div>;
 }
 

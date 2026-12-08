@@ -34,6 +34,8 @@
 | `balance_refund-store-shipping` | возврат разницы по доставке магазина | запись баланса `store-shipping:<id>` | день зачисления |
 | `balance_refund-customs` | возврат остатка предоплаты пошлины | запись баланса `customs-duty:<id>` | день зачисления |
 | `balance_refund-cancel` | возврат при отмене | запись баланса `cancel:<id>` | день зачисления |
+| `balance_refund-service-<запрос>` | склад не выполнил оплаченную услугу (8.12.2026) | запись баланса `service-refund:<запрос>[:<id>]` этого заказа | день зачисления |
+| `balance_refund-receipt` | остаток ранее учтённой оплаты при расчёте при получении | запись баланса `receipt-balance-return:<id>` | день зачисления |
 
 Не автоматизируется: расход перевозчика (`carrier`), комиссии платёжной системы и банка, прочие расходы — вводятся вручную. `customs_help_fee` автозаписью **не** создаётся: комиссия за помощь с таможней уже входит в доход заказа (`services` в `market_order_finance`), запись в журнале удвоила бы доход.
 
@@ -99,9 +101,10 @@ type InvoiceData = {
   issuedAt: number; createdAt: number; paidAt?: number;
   status: "pending"|"paid"|"refunded"|"cancelled"; statusRu: string;
   customer: { id: string; name?: string; email?: string; phone?: string };
-  lines: { kind: string; label: string; amount: number }[];   // строки котировки (нулевые пропущены) + одобренные изменения
-  goods: number; services: number; delivery: number; total: number;  // total = к оплате
-  split: { transit: number; atlasIncome: number };                    // справочно
+  lines: { kind: string; label: string; amount: number }[];   // строки котировки (нулевые пропущены) + одобренные изменения + оплаченные доплаты (extra_*)
+  goods: number; services: number; delivery: number;
+  customs: number; vat: number; total: number;  // предоплата пошлины и НДС (8.12.2026); goods+services+delivery+customs+vat = total = к оплате
+  split: { transit: number; atlasIncome: number };                    // справочно; transit включает пошлину и НДС, transit + atlasIncome = total
   disclaimer: string;        // «Не фискальный документ. Оплата, выкуп и доставка в Atlas симулируются…»
 };
 ```
@@ -109,6 +112,7 @@ type InvoiceData = {
 
 ### Выгрузки (CSV: `;`, UTF-8 BOM)
 - Прежние: `?export=summary|orders|ledger|margins&from=&to=`, `?export=year&year=`.
+- С 8.12.2026: строки заказов (orders, margins, book) после «Резерв (транзит)» содержат «Пошлина (транзит)» и «НДС (транзит)» (`OrderFinance.customsAdvance`, `vat`; в D1 — колонки `customs_advance`, `vat`, миграция 0028; у строк до неё — из `checkout_snapshot`); summary и year в конце — «Пошлина получена (транзит)», «НДС получен (транзит)». Текстовые ячейки проходят `spreadsheetText` (не формула в Excel), числа остаются числами. Обязательства `transitToStores` дополнены полями `customsAdvance` и `vat` (в `total` не входят).
 - `?export=book&month=YYYY-MM` — «Полная книга месяца»: секция записей журнала (все, включая авто и аннулированные, колонка «Источник» = авто/вручную/выписка) и секция строк заказов.
 - `?export=backup&from=YYYY-MM&to=YYYY-MM` — JSON-бэкап: `{ version: 1, exportedAt, from, to, settings, orders: OrderFinance[], entries: LedgerEntry[], summaries: MonthSummary[] }` (Content-Disposition attachment).
 

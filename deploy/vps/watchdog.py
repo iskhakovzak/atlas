@@ -5,14 +5,17 @@ the shared VPS, the disk filled, the kernel kept killing processes and atlasmark
 
 It only does what is safe without a person:
 - disk over 85 %: deletes Redis temp-*.rdb / temp-rewriteaof-*.aof files older than two hours (failed snapshots that
-  Redis never cleans up), Docker build cache older than three days, old Atlas images and source archives, journal over
-  200 MB. It never touches databases, dump.rdb, appendonly files or another project's containers;
-- Atlas not answering three checks in a row: restarts the atlas-web container (compose up when it is missing);
+  Redis never cleans up), old Atlas images and source archives, journal over 200 MB. It never touches databases,
+  dump.rdb, appendonly files, the shared Docker build cache (8 Dec 2026: it cannot be limited to Atlas) or another
+  project's containers;
+- Atlas not answering three checks in a row: restarts the atlas-web container (compose up when it is missing) under the
+  release lock deploy-main.sh holds (/opt/atlas/.compose-update.lock); while a release runs, the restart waits;
 and tells the owner in Telegram (at most once an hour per problem, and once when it is over) about: low disk, low
 memory, any container without a memory limit (that is how one service can take the whole server), Atlas down.
 Prints no secrets and no customer data. `--dry-run` reports without changing anything or sending.
 """
 from pathlib import Path
+import fcntl
 import json
 import os
 import sqlite3
@@ -27,7 +30,10 @@ ROOT = Path('/opt/atlas')
 STATE = ROOT / 'watchdog-state.json'
 ENV_FILE = ROOT / 'config/environment.json'
 VOLUMES = Path('/var/lib/docker/volumes')
-HEALTH_URL = 'http://127.0.0.1:18792/'
+# A light API answer (sign-in methods, one settings read), as deploy-main.sh checks; the home page renders the catalog.
+HEALTH_URL = 'http://127.0.0.1:18792/api/auth/methods'
+HEALTH_HOST = 'atlasmarket.uz'
+RELEASE_LOCK = ROOT / '.compose-update.lock'
 DISK_CLEAN_PCT = 85
 DISK_ALERT_PCT = 90
 MEM_ALERT_MB = 700
@@ -59,10 +65,25 @@ def mem_available_mb():
 
 def atlas_ok():
     try:
-        with urllib.request.urlopen(HEALTH_URL, timeout=15) as response:
+        request = urllib.request.Request(HEALTH_URL, headers={'Host': HEALTH_HOST})
+        with urllib.request.urlopen(request, timeout=15) as response:
             return response.status == 200
     except Exception:
         return False
+
+
+def release_lock():
+    """The lock deploy-main.sh and manual releases hold while they replace atlas-web, or None while one runs."""
+    try:
+        handle = open(RELEASE_LOCK, 'a')
+    except OSError:
+        return None
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return handle
+    except OSError:
+        handle.close()
+        return None
 
 
 def unlimited_containers():
@@ -95,7 +116,7 @@ def clean_disk(log):
     if freed:
         log.append(f'удалены незавершённые снимки Redis: {freed / 2**30:.1f} ГБ')
     if not DRY:
-        run('docker', 'builder', 'prune', '-f', '--filter', 'until=72h', timeout=600)
+        # No `docker builder prune`: the build cache is shared with the other project on this server.
         tags = run('docker', 'images', 'atlas-web', '--format', '{{.Tag}}').split()
         current = run('docker', 'inspect', 'atlas-web', '--format', '{{.Config.Image}}').split(':')[-1]
         for tag in tags[3:]:
@@ -105,7 +126,7 @@ def clean_disk(log):
         for old in archives[2:]:
             old.unlink(missing_ok=True)
         run('journalctl', '--vacuum-size=200M')
-    log.append('очищены кэш сборок Docker, старые образы и архивы Atlas')
+    log.append('очищены старые образы и архивы Atlas')
 
 
 def env_value(name):
@@ -194,14 +215,23 @@ def main():
     else:
         state['atlas_fails'] = fails = state.get('atlas_fails', 0) + 1
         if fails >= ATLAS_FAILS_BEFORE_RESTART:
-            running = run('docker', 'inspect', 'atlas-web', '--format', '{{.State.Running}}') == 'true'
-            if not DRY:
-                if running:
-                    run('docker', 'restart', 'atlas-web', timeout=180)
-                else:
-                    run('docker', 'compose', '-p', 'atlas', '-f', str(ROOT / 'compose.yml'), 'up', '-d', timeout=300)
-            actions.append('Atlas не отвечал 3 проверки подряд — контейнер перезапущен')
-            state['atlas_fails'] = 0
+            lock = release_lock()
+            if lock is None:
+                # A release is replacing or testing atlas-web: it restores the previous image itself on failure.
+                # The count stays, so the first check after the release restarts Atlas if it still does not answer.
+                actions.append('Atlas не отвечает, но идёт выкладка — перезапуск отложен')
+            else:
+                try:
+                    running = run('docker', 'inspect', 'atlas-web', '--format', '{{.State.Running}}') == 'true'
+                    if not DRY:
+                        if running:
+                            run('docker', 'restart', 'atlas-web', timeout=180)
+                        else:
+                            run('docker', 'compose', '-p', 'atlas', '-f', str(ROOT / 'compose.yml'), 'up', '-d', timeout=300)
+                finally:
+                    lock.close()
+                actions.append('Atlas не отвечал 3 проверки подряд — контейнер перезапущен')
+                state['atlas_fails'] = 0
         # Already reported and still failing (also right after a restart reset the count): not «устранена» yet.
         if fails >= ATLAS_FAILS_BEFORE_ALERT or 'atlas' in state.get('sent', {}):
             problems['atlas'] = 'atlasmarket.uz не отвечает на сервере.'
