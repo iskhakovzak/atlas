@@ -4,7 +4,7 @@ import {Check,HandCoins,Scale,ShieldCheck,Star,Zap} from 'lucide-react';
 import {formatKg,formatPercent,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {allowanceAfterCartUsd,courierAllowanceUsd} from '@/lib/market/customs';
-import {customsDutySoum,deliveryPerKgUsdFor,orderBill,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
+import {customsDutySoum,deliveryPerKgUsdFor,orderBill,sellerShippingUsd,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
 import {daysRangeFor,deliverySpeedCopy,type DeliverySpeedOption} from '@/lib/market/delivery-speed';
 import {packagingKg} from '@/lib/market/world';
 import type {Locale} from '@/lib/market/i18n';
@@ -25,7 +25,8 @@ const storeDeliveryCopy = withCyrillic({
 });
 
 export function StoreDeliveryNote({items, locale, pricing}:{items:CartItem[];locale:Locale;pricing:Pricing}){
- const linked=items.filter(item=>item.product.sourceUrl);
+ // A marketplace seller's own stated delivery is on its line (domain.ts sellerShippingUsd), outside the flat rule.
+ const linked=items.filter(item=>item.product.sourceUrl&&sellerShippingUsd(item.product)===undefined);
  if(!linked.length)return null;
  const subtotal=linked.reduce((sum,item)=>sum+item.product.usd*item.quantity,0);
  const {chargeUsd,remainingUsd}=storeOrderShipping(subtotal,pricing);

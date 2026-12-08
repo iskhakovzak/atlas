@@ -28,6 +28,9 @@ const periodFactsSchema = z.object({
 });
 export type VatPeriodFacts = z.infer<typeof periodFactsSchema>;
 
+/** VAT on an order: 12 % of the sales total after discounts (domain.ts orderBill; promo.ts compares a minimum with it). */
+export const orderVatRateBps = 1200;
+
 /** Amounts explain the scenario. No tax is assessed or charged here. */
 export function splitVat({ amountUzs, rateBps, amountIncludesVat }: VatComponent): z.infer<typeof vatSplitSchema> {
   const rate = BigInt(rateBps);

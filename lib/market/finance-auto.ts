@@ -66,6 +66,13 @@ export function syncOrderLedger(order: Order, customerId: string, options: { bal
   for (const claim of order.claims ?? [])
     if (claim.status === "approved" && claim.amount) push("claim_payout", "claim-" + claim.id, claim.amount, claim.decidedAt ?? claim.reportedAt, { counterparty: customerId, note: claim.insured ? "Возмещение по гарантии сохранности на баланс клиента" : "Компенсация без гарантии сохранности на баланс клиента" });
   if (order.customsSettlement?.refund) pushRefund("customs", "customs-duty", order.customsSettlement.refund, order.customsSettlement.at, "Остаток предоплаты пошлины — на внутренний баланс");
+  // A checkout service the warehouse could not do, and a receipt bill's excess, went back to the balance as well (8.12.2026):
+  // as recorded in the account ledger, one entry per credit.
+  for (const row of options.balanceEntries ?? []) {
+    if (row.orderId !== id || row.credit !== "customer-credit") continue;
+    if (row.id.startsWith("service-refund:")) push("balance_refund", "service-" + row.id.split(":")[1], row.amount, row.at, { counterparty: customerId, note: "Оплата услуги склада, которую склад не смог выполнить, — на внутренний баланс" });
+    else if (row.id === "receipt-balance-return:" + id) push("balance_refund", "receipt", row.amount, row.at, { counterparty: customerId, note: "Остаток ранее учтённой оплаты по расчёту при получении — на внутренний баланс" });
+  }
   if (order.cancelled) pushRefund("cancel", "cancel", (paidMark && pay ? pay.amount : 0) + balanceUsed + extrasPaid, historyAt(order, (text) => text.startsWith("Заказ отменён")) ?? order.createdAt, "Отмена заказа: сумма учтена на внутреннем балансе, банковский перевод не выполнялся");
   return out;
 }
@@ -307,7 +314,9 @@ export type InvoiceData = {
   status: OrderFinance["status"]; statusRu: string;
   customer: { id: string; name?: string; email?: string; phone?: string };
   lines: InvoiceLine[];
-  goods: number; services: number; delivery: number; total: number;
+  goods: number; services: number; delivery: number;
+  /** Prepaid duty and VAT (8.12.2026): with goods, services and delivery they add up to `total`. */
+  customs: number; vat: number; total: number;
   split: { transit: number; atlasIncome: number };
   disclaimer: string;
 };
@@ -320,13 +329,14 @@ export function invoiceData(finance: OrderFinance, feeLines: InvoiceLine[], cust
   return {
     number: finance.orderId, issuedAt: now, createdAt: finance.createdAt, ...(finance.paidAt !== undefined ? { paidAt: finance.paidAt } : {}),
     status: finance.status, statusRu: invoiceStatusRu[finance.status], customer, lines,
-    goods: of("item", "adjustment_price", "adjustment_variant", "adjustment_substitution"),
+    goods: of("item", "adjustment_price", "adjustment_variant", "adjustment_substitution", "extra_goods"),
     // A promo code's discount (a negative line) comes off the Atlas service, so the services subtotal is what was charged.
     // The guarantee and the parcel services paid with the order are services too (29.11.2026: the guarantee is on by default).
-    services: of("service", "buyout", "conversion", "optional_services", "parcel_services", "insurance", "customs_help", "adjustment_warehouse-service", "promo_discount"),
-    delivery: of("merchant_shipping", "international_shipping", "delivery_margin", "international_reserve", "adjustment_source-shipping"),
+    services: of("service", "buyout", "conversion", "optional_services", "parcel_services", "insurance", "customs_help", "adjustment_warehouse-service", "promo_discount", "extra_insurance"),
+    delivery: of("merchant_shipping", "international_shipping", "delivery_margin", "international_reserve", "adjustment_source-shipping", "extra_shipping", "extra_store_shipping", "extra_other"),
+    customs: of("customs_duty", "extra_customs"), vat: of("vat"),
     total: total ?? Math.max(0, finance.payable + adjustments),
-    split: { transit: finance.goods + finance.storeShipping + finance.reserve, atlasIncome: finance.revenue },
+    split: { transit: finance.goods + finance.storeShipping + finance.reserve + (finance.customsAdvance ?? 0) + (finance.vat ?? 0), atlasIncome: finance.revenue },
     disclaimer: invoiceDisclaimer,
   };
 }
@@ -338,7 +348,7 @@ export function fullBookCsv(month: string, orders: OrderFinance[], entries: Ledg
   const rows: unknown[][] = [["Полная книга месяца", month], ["Доход Atlas", summary.income.total, "Расходы", summary.expenses.total, "Прибыль до налога", summary.profit, `Налог (${Math.round(summary.taxRate * 1000) / 10}%, ориентир)`, summary.tax, "Налог уплачен", summary.taxPaid], []];
   rows.push(["Журнал"], ["Номер", "Источник", "Дата", "Вид", "Группа", "Направление", "Сумма, сум", "Сумма в валюте", "Валюта", "Заказ", "Контрагент", "Комментарий", "Внёс", "Аннулировано", "Причина"]);
   for (const e of entries) { const k = ledgerKinds[e.kind]; rows.push([e.id, entrySourceRu(e.id), e.occurredOn, k.ru, { transit: "транзит", expense: "расход", income: "доход", tax: "налог" }[k.group], k.direction === "in" ? "приход" : "расход", e.amountUzs, e.originalAmount === undefined ? "" : String(e.originalAmount).replace(".", ","), e.originalCurrency ?? "", e.orderId ?? "", e.counterparty ?? "", e.note ?? "", e.createdBy, dayText(e.voidedAt), e.voidReason ?? ""]); }
-  rows.push([], ["Заказы"], ["Заказ", "Клиент", "Создан", "Оплачен", "Статус", "Товар (транзит)", "Доставка магазина (транзит)", "Резерв (транзит)", "Комиссия Atlas", "Международная доставка", "Курсовая наценка", "Услуги", "Доход Atlas", "К оплате клиентом", "Скидка по промокоду (уже в комиссии)"]);
-  for (const o of orders) rows.push([o.orderId, o.customerId, dayText(o.createdAt), dayText(o.paidAt), statusRu[o.status], o.goods, o.storeShipping, o.reserve, o.commission, o.delivery, o.fxGain, o.services, o.revenue, o.payable, o.promoDiscount ?? 0]);
+  rows.push([], ["Заказы"], ["Заказ", "Клиент", "Создан", "Оплачен", "Статус", "Товар (транзит)", "Доставка магазина (транзит)", "Резерв (транзит)", "Пошлина (транзит)", "НДС (транзит)", "Комиссия Atlas", "Международная доставка", "Курсовая наценка", "Услуги", "Доход Atlas", "К оплате клиентом", "Скидка по промокоду (уже в комиссии)"]);
+  for (const o of orders) rows.push([o.orderId, o.customerId, dayText(o.createdAt), dayText(o.paidAt), statusRu[o.status], o.goods, o.storeShipping, o.reserve, o.customsAdvance ?? 0, o.vat ?? 0, o.commission, o.delivery, o.fxGain, o.services, o.revenue, o.payable, o.promoDiscount ?? 0]);
   return toCsv(rows);
 }

@@ -46,11 +46,15 @@ export function samePerson(a: AllowancePerson, b: AllowancePerson) {
 /**
  * Orders that use the allowance: paid and not cancelled. A paid order counts at once, while it still waits to be
  * bought, so the cabinet does not show the money as free (owner, 12 October 2026; before that only bought orders
- * counted). Unpaid, refunded and cancelled orders do not count. An old order without a payment record counts once bought.
+ * counted). An order the operator reconciles in Telegram (manualCheckout) counts while its payment waits too, and so does
+ * one paid on delivery (8.12.2026, audit): it is placed and will be bought, so two such checkouts of one month no longer
+ * each get the whole allowance. An unpaid order paid in Atlas, a refunded and a cancelled one do not count. An old order
+ * without a payment record counts once bought.
  */
 export function countsTowardAllowance(order: Order) {
   if (order.cancelled) return false;
-  return order.payment ? order.payment.status === 'paid' : order.status >= 1;
+  if (!order.payment) return order.status >= 1;
+  return order.payment.status === 'paid' || (order.manualCheckout === true && order.payment.status === 'pending');
 }
 
 /** "2026-10" for a moment in Tashkent time (UTC+5): the calendar month the allowance is counted in, whatever the

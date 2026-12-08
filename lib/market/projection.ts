@@ -11,17 +11,18 @@ export type ProjectionStatement={
 };
 export type ProjectionDb={prepare(sql:string):ProjectionStatement;batch(statements:ProjectionStatement[]):Promise<unknown>};
 
-// A new app build can start before migration 0019. Probe only while there are snapshots to write and recheck a
-// missing column after a minute so a running instance picks up the migration without waiting for a restart.
-const checkoutSnapshotSchemaByDb = new WeakMap<ProjectionDb, { available: boolean; recheckAt: number }>();
-async function canProjectCheckoutSnapshot(db: ProjectionDb): Promise<boolean> {
+// A new app build can start before migration 0019 (checkout_snapshot) or 0028 (customs_advance, vat). Probe the books'
+// columns once and recheck a missing one after a minute so a running instance picks up the migration without a restart.
+const optionalFinanceColumns = ['checkout_snapshot', 'customs_advance', 'vat'] as const;
+const financeColumnsByDb = new WeakMap<ProjectionDb, { columns: Set<string>; recheckAt: number }>();
+async function financeColumns(db: ProjectionDb): Promise<Set<string>> {
   const now = Date.now();
-  const cached = checkoutSnapshotSchemaByDb.get(db);
-  if (cached && now < cached.recheckAt) return cached.available;
+  const cached = financeColumnsByDb.get(db);
+  if (cached && now < cached.recheckAt) return cached.columns;
   const { results } = await db.prepare('PRAGMA table_info(market_order_finance)').all<{ name: string }>();
-  const available = results.some(column => column.name === 'checkout_snapshot');
-  checkoutSnapshotSchemaByDb.set(db, { available, recheckAt: available ? Infinity : now + 60_000 });
-  return available;
+  const columns = new Set(results.map(column => column.name));
+  financeColumnsByDb.set(db, { columns, recheckAt: optionalFinanceColumns.every(name => columns.has(name)) ? Infinity : now + 60_000 });
+  return columns;
 }
 
 /**
@@ -73,6 +74,14 @@ export function feeLines(order:Order){
  // A promo code's discount on the Atlas fee (redesign stage 6), as a negative line; only on orders that had one.
  if(order.quote.promoDiscount)lines.push([`${order.id}:promo_discount`,'promo_discount',`Скидка по промокоду ${order.promo?.code??''}`.trim(),-order.quote.promoDiscount,order.createdAt]);
  for(const adjustment of (order.changeRequests??[]).filter(item=>item.status==='approved'&&item.amountDelta!==0))lines.push([`${order.id}:adjustment:${adjustment.id}`,`adjustment_${adjustment.kind}`,adjustment.title,adjustment.amountDelta,adjustment.respondedAt??adjustment.createdAt]);
+ // Paid extra invoices (8.12.2026): the invoice total (orderPayable) includes them, so the lines must too. The goods with the
+ // guarantee on the difference apart, an approved доплата by what it settles, any other invoice as delivery or a fee.
+ for(const charge of (order.extraCharges??[]).filter(item=>item.status==='paid')){
+  const at=charge.paidAt??charge.requestedAt,insurance=charge.goods!==false?charge.insuranceAmount??0:0;
+  const kind=charge.goods!==false?'extra_goods':charge.settles?`extra_${charge.settles.replace('-','_')}`:'extra_other';
+  lines.push([`${order.id}:extra:${charge.id}`,kind,charge.reason,charge.amount-insurance,at]);
+  if(insurance)lines.push([`${order.id}:extra:${charge.id}:insurance`,'extra_insurance','Гарантия сохранности на доплату',insurance,at]);
+ }
  return lines;
 }
 
@@ -101,9 +110,10 @@ export async function writeProjection(db:ProjectionDb,id:string,state:State,opti
  await db.batch(statements);
  // The books (migration 0009) in their own batch: a database without the table still syncs everything above.
  if(orders.length)try{
-  const hasSnapshotColumn = orders.some(order => order.checkoutSnapshot) && await canProjectCheckoutSnapshot(db);
+  const known = await financeColumns(db);
+  const hasSnapshotColumn = known.has('checkout_snapshot'), hasCustomsVat = known.has('customs_advance') && known.has('vat');
   await db.batch(orders.map(order => {
-    const f = orderFinance(order, id);
+    const f = orderFinance(order, id, state.orders);
     const columns = ['order_id', 'customer_id', 'status', 'created_at', 'paid_at', 'month', 'goods', 'store_shipping',
       'reserve', 'payable', 'commission', 'delivery', 'fx_gain', 'services', 'revenue', 'updated_at'];
     const values = [f.orderId, f.customerId, f.status, f.createdAt, f.paidAt ?? null, f.month ?? null, f.goods,
@@ -112,6 +122,11 @@ export async function writeProjection(db:ProjectionDb,id:string,state:State,opti
     if (f.promoDiscount) {
       columns.push('promo_discount');
       values.push(f.promoDiscount);
+    }
+    // The prepaid duty and the VAT, transit like the goods (migration 0028, 8.12.2026).
+    if (hasCustomsVat) {
+      columns.push('customs_advance', 'vat');
+      values.push(f.customsAdvance ?? 0, f.vat ?? 0);
     }
     const updates = columns.slice(1).map(column => `${column}=excluded.${column}`);
     if (hasSnapshotColumn && f.checkoutSnapshot) {

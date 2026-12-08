@@ -73,7 +73,8 @@ export async function POST(request:Request){try{
   ]);
   if(status==='blocked')throw new HttpError(403, 'err_11');
   if(parsed.data.type==='checkout'&&needsContactPhone(user.method,current.state.launchContact?.phone))throw new HttpError(400,'err_100');
-  if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
+  // Approving a доплата on a prepaid order marks its invoice paid (domain.ts invoiceApprovedExtra): a payment like the rest.
+  if(status==='review'&&['checkout','payment-demo','payment-demo-batch','extra-charge-pay','approve-extra','approve-customs-extra','approve-store-shipping-extra'].includes(parsed.data.type))throw new HttpError(403, 'err_12');
   if(identityAction){
     if(identityAction.documentId&&!owned)throw new HttpError(404, 'err_13');
     if(identityAction.recipientProfileId&&!current.state.deliveryProfiles.some(profile=>profile.id===identityAction.recipientProfileId))throw new HttpError(400, 'err_14');
