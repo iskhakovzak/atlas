@@ -221,7 +221,15 @@ export type AnyStoreResult = {
  */
 export async function fetchAnyStoreProduct(value: string, transport: HopTransport, {timeoutMs = 10_000}: {timeoutMs?: number} = {}): Promise<AnyStoreResult> {
   const start = anyStoreUrl(value);
-  const signal = AbortSignal.timeout(timeoutMs);
+  // A timer of our own, cleared when the read ends: AbortSignal.timeout's timer is unref'd and on Node 22 an await on
+  // it alone can leave the event loop with nothing to wait for.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(Object.assign(new Error('timeout'), {name: 'TimeoutError'})), timeoutMs);
+  try { return await readForForm(start, transport, controller.signal); }
+  finally { clearTimeout(timer); }
+}
+
+async function readForForm(start: URL, transport: HopTransport, signal: AbortSignal): Promise<AnyStoreResult> {
   const fallback = (reason: AnyStoreReadError['reason'], partial: Extracted = linkPartial(start.href)): AnyStoreResult =>
     ({partial: mark(partial, start), complete: false, reason});
   let page: {url: URL; text: string};
