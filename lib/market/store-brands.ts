@@ -57,7 +57,7 @@ const rows: [key: string, name: string, focus: StoreFocus, country: StoreCountry
   ['rhodeskin', 'rhode', 'beauty', 'us'], ['kyliecosmetics', 'Kylie Cosmetics', 'beauty', 'us'], ['colourpop', 'ColourPop', 'beauty', 'us'], ['summerfridays', 'Summer Fridays', 'beauty', 'us'],
   ['tartecosmetics', 'tarte', 'beauty', 'us'], ['maccosmetics', 'MAC Cosmetics', 'beauty', 'us'], ['elfcosmetics', 'e.l.f. Cosmetics', 'beauty', 'us'], ['morphe', 'Morphe', 'beauty', 'us'], ['charlottetilbury', 'Charlotte Tilbury', 'beauty', 'us'], ['kosas', 'Kosas', 'beauty', 'us'], ['meritbeauty', 'Merit', 'beauty', 'us'], ['milkmakeup', 'Milk Makeup', 'beauty', 'us'],
   ['patrickta', 'Patrick Ta', 'beauty', 'us'], ['tower28beauty', 'Tower 28', 'beauty', 'us'], ['cultbeauty', 'Cult Beauty', 'beauty', 'uk'], ['lookfantastic', 'LOOKFANTASTIC', 'beauty', 'uk'],
-  ['spacenk', 'Space NK', 'beauty', 'uk'], ['douglas', 'Douglas', 'beauty', 'de'], ['notino', 'Notino', 'beauty', 'cz'], ['druni', 'Druni', 'beauty', 'es'], ['arenal', 'Perfumerías Arenal', 'beauty', 'es'], ['primor', 'Primor', 'beauty', 'es'],
+  ['spacenk', 'Space NK', 'beauty', 'uk'], ['douglas', 'Douglas', 'beauty', 'de'], ['notino', 'Notino', 'beauty', 'de'], ['druni', 'Druni', 'beauty', 'es'], ['arenal', 'Perfumerías Arenal', 'beauty', 'es'], ['primor', 'Primor', 'beauty', 'es'],
   ['3ina', '3INA', 'beauty', 'es'], ['saigucosmetics', 'Saigu', 'beauty', 'es'], ['kikomilano', 'KIKO Milano', 'beauty', 'it'],
 
   ['casio', 'CASIO', 'tech', 'uk'], ['apple', 'Apple', 'tech', 'us'], ['samsung', 'Samsung', 'tech', 'us'], ['google', 'Google Store', 'tech', 'us'], ['microsoft', 'Microsoft Store', 'tech', 'us'], ['sony', 'Sony', 'tech', 'us'],
@@ -68,7 +68,7 @@ const rows: [key: string, name: string, focus: StoreFocus, country: StoreCountry
   ['monoprice', 'Monoprice', 'tech', 'us'], ['gamestop', 'GameStop', 'tech', 'us'], ['backmarket', 'Back Market', 'tech', 'us'], ['mediamarkt', 'MediaMarkt', 'tech', 'de'], ['saturn', 'Saturn', 'tech', 'de'],
   ['pccomponentes', 'PcComponentes', 'tech', 'es'], ['coolblue', 'Coolblue', 'tech', 'nl'], ['notebooksbilliger', 'notebooksbilliger.de', 'tech', 'de'],
 
-  ['ikea', 'IKEA', 'home', 'us'], ['wayfair', 'Wayfair', 'home', 'us'], ['zarahome', 'Zara Home', 'home', 'es'], ['decathlon', 'Decathlon', 'home', 'fr'],
+  ['ikea', 'IKEA', 'home', 'us'], ['wayfair', 'Wayfair', 'home', 'us'], ['zarahome', 'Zara Home', 'home', 'es'], ['decathlon', 'Decathlon', 'home', 'de'],
 ];
 
 /** Shown first: the stores customers ask for most. */
@@ -119,7 +119,10 @@ const logos = new Set<string>(storeLogoKeys);
 export const storeBrands: StoreBrand[] = rows.filter(([key]) => grouped.has(key)).map(([key, name, focus, country]) => {
   const roots = grouped.get(key)!;
   const storefronts = roots.map((root) => ({ root, country: storefrontCountry(root, country) }))
-    .sort((a, b) => Number(b.root.endsWith('.com') && b.country === country) - Number(a.root.endsWith('.com') && a.country === country) || a.root.localeCompare(b.root));
+    // The main storefront is the one in the brand's own country (a .com first), so a new country domain sorted earlier
+    // in the alphabet (calvinklein.at, aboutyou.at) never becomes the card's main store (8.12.2026).
+    .sort((a, b) => main(b) - main(a) || a.root.localeCompare(b.root));
+  function main(front: { root: string; country: StoreCountry }) { return (front.country === country ? 2 : 0) + (front.root.endsWith('.com') && front.country === country ? 1 : 0); }
   return { key, name, focus, country, storefronts, logo: logos.has(key), popular: popularBrandKeys.includes(key) };
 }).sort((a, b) => order.get(a.key)! - order.get(b.key)!);
 /** Roots without a brand row; a test keeps this empty. */
