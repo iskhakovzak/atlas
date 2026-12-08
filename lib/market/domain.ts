@@ -1455,25 +1455,29 @@ export function declineWarehouseService(state: State, id: string, requestId: str
     throw Error("Сначала обработайте ожидающее согласование услуги.");
   const note = reason.trim();
   if (note.length < 2 || note.length > 500) throw Error("Укажите причину недоступности услуги.");
-  // A checkout service on a receipt bill is deducted from the amount still due.
-  // If a different line of that parcel was already paid, release only that line's funded share.
+  // Each order of the parcel gets back its own share (8.12.2026, audit: the holder used to get the whole parcel's amount,
+  // though a sibling cancelled before the purchase had its share back already). A cancelled order had all of it back on
+  // cancel; a share on a receipt bill is deducted from the amount still due (receiptNetDue).
   const affected = (request.parcelOrderIds ?? [id]).flatMap((orderId) => state.orders.filter((item) => item.id === orderId));
   const receipt = affected.some(isPaymentDueOnReceipt);
-  const credited = !prepaid ? [] : receipt
-    ? affected.flatMap((item) => {
-        if (isPaymentDueOnReceipt(item)) return [];
-        const value = Math.min(checkoutServiceShare(item, request, id), cancelRefundAmount(state, item));
-        return value ? [{ orderId: item.id, amount: value }] : [];
-      })
-    : request.quotedAmount ? [{ orderId: id, amount: request.quotedAmount }] : [];
+  const credited = !prepaid ? [] : affected.flatMap((item) => {
+    if (item.cancelled || isPaymentDueOnReceipt(item)) return [];
+    const value = Math.min(checkoutServiceShare(item, request, id), cancelRefundAmount(state, item));
+    return value ? [{ orderId: item.id, amount: value }] : [];
+  });
   const refund = credited.reduce((sum, credit) => sum + credit.amount, 0);
-  const next = replace(state, {
+  let next = replace(state, {
     ...order,
     warehouseServiceRequests: (order.warehouseServiceRequests ?? []).map((item) => item.id === requestId ? { ...item, status: "declined" as const } : item),
     history: [...order.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}${refund ? `. Оплата услуги ${money(refund)} возвращена на баланс Atlas.` : ""}`, code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } }],
   });
+  // Every other order of the parcel that got its share back says so too (its books row is rewritten with it).
+  for (const credit of credited.filter((item) => item.orderId !== id)) {
+    const sibling = getOrder(next, credit.orderId);
+    next = replace(next, { ...sibling, history: [...sibling.history, { at: now, text: `Оператор отклонил услугу «${request.title.ru}»: ${note}. Оплата услуги ${money(credit.amount)} возвращена на баланс Atlas.`, code: "service-declined", params: { ...serviceParams(request), reason: note, refund: credit.amount } }] });
+  }
   if (refund) next.entries = [...next.entries, ...credited.map((credit) => ({
-    id: "service-refund:" + requestId + (receipt ? ":" + credit.orderId : ""),
+    id: "service-refund:" + requestId + (receipt || request.parcelOrderIds?.length ? ":" + credit.orderId : ""),
     ...credit, at: now, debit: "warehouse-services", credit: "customer-credit",
     description: `Возврат оплаты услуги «${request.title.ru}»: склад не смог её выполнить`,
   }))];
@@ -2451,7 +2455,11 @@ function checkoutServiceShare(order: Order, request: WarehouseServiceRequest, ho
   return (order.quote.parcelServiceFees ?? []).filter((fee) => fee.id === request.serviceId).reduce((sum, fee) => sum + fee.amount, 0);
 }
 
-function declinedCheckoutServices(state: Pick<State, "orders">, order: Order): number {
+/**
+ * This order's share of the checkout services the warehouse declined, wherever the parcel keeps the request: credited back
+ * to the balance (declineWarehouseService) or taken off a receipt bill. The books take it off the order's services.
+ */
+export function declinedCheckoutServices(state: { orders: readonly Order[] }, order: Order): number {
   let amount = 0;
   for (const holder of state.orders) {
     if (holder.batchId !== order.batchId) continue;
@@ -3575,6 +3583,40 @@ export function cancellationAmounts(state: Pick<State, "entries">, order: Order)
 }
 
 /**
+ * A cancelled order leaves its checkout's parcel services (8.12.2026, audit): its share came back with the cancel, so each
+ * request covering it drops the order and its share; a request the cancelled order kept moves to the first live order it
+ * still covers, so the warehouse can still do or decline it and that order is not weighed without a service it paid for.
+ */
+function releaseParcelServices(state: State, cancelled: Order): State {
+  if (!cancelled.batchId) return state;
+  const share = (request: WarehouseServiceRequest) => [...(cancelled.quote.parcelServiceFees ?? []), ...(cancelled.quote.serviceFees ?? [])]
+    .filter((fee) => fee.id === request.serviceId).reduce((sum, fee) => sum + fee.amount, 0);
+  const covers = (request: WarehouseServiceRequest) => (request.parcelOrderIds?.length ?? 0) > 1 && request.parcelOrderIds!.includes(cancelled.id);
+  const trim = (request: WarehouseServiceRequest): WarehouseServiceRequest => ({
+    ...request,
+    parcelOrderIds: request.parcelOrderIds!.filter((orderId) => orderId !== cancelled.id),
+    ...(request.quotedAmount !== undefined ? { quotedAmount: Math.max(0, request.quotedAmount - share(request)) } : {}),
+  });
+  const live = new Set(state.orders.filter((order) => !order.cancelled && order.id !== cancelled.id && order.batchId === cancelled.batchId).map((order) => order.id));
+  const moved = new Map<string, WarehouseServiceRequest[]>();
+  const kept = (cancelled.warehouseServiceRequests ?? []).filter((request) => {
+    const heir = covers(request) ? request.parcelOrderIds!.find((orderId) => live.has(orderId)) : undefined;
+    if (heir) moved.set(heir, [...(moved.get(heir) ?? []), trim(request)]);
+    return !heir;
+  });
+  if (!moved.size && !state.orders.some((order) => order.batchId === cancelled.batchId && (order.warehouseServiceRequests ?? []).some(covers))) return state;
+  return {
+    ...state,
+    orders: state.orders.map((order) => {
+      if (order.batchId !== cancelled.batchId) return order;
+      if (order.id === cancelled.id) return order.warehouseServiceRequests ? { ...order, warehouseServiceRequests: kept } : order;
+      const own = (order.warehouseServiceRequests ?? []).map((request) => covers(request) ? trim(request) : request);
+      const next = [...own, ...(moved.get(order.id) ?? [])];
+      return next.length || order.warehouseServiceRequests ? { ...order, warehouseServiceRequests: next } : order;
+    }),
+  };
+}
+/**
  * Cancels an order before purchase. Only the funds actually recorded for it go back to the internal balance
  * (cancellationAmounts). An operator-recorded payment is routed to manual refund review.
  */
@@ -3588,7 +3630,7 @@ export function cancelOrder(state: State, id: string, now = Date.now()): State {
     id: "cancel-refund:" + id, at: now, category: "payment", status: "refund-review",
     ...(manual <= 100_000_000 ? { proposedRefund: manual } : {}),
   };
-  const next = replace(state, {
+  const next = releaseParcelServices(replace(state, {
     ...o,
     cancelled: true,
     payment: o.payment?.status === "paid" && !manual
@@ -3607,7 +3649,7 @@ export function cancelOrder(state: State, id: string, now = Date.now()): State {
         ? { at: now, text: "Заказ отменён до выкупа. Сумма учтена на внутреннем балансе Atlas; банковский перевод не выполнялся.", code: "cancel-refund", params: { refund } }
         : { at: now, text: "Заказ отменён до оплаты. Списаний не было.", code: "cancel-unpaid" },
     ],
-  });
+  }), o);
   if (!refund) return next;
   return {
     ...next,

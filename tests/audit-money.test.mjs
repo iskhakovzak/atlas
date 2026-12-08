@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {
   addToCart, advanceOrder, approveCustomsExtra, approveExtra, blank, orderChargeableWeight, reportParcelClaim, cancelExtraCharge, cancelRefundAmount, cartSignature, checkoutCart,
   confirmCustomsDuty, confirmDemoBatchPayment, confirmDemoPayment, inspectWarehouseOrder, orderPayable, payExtraCharge,
-  pendingBatchPaymentAmount, receiveOrder, renewCart, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
+  pendingBatchPaymentAmount, receiveOrder, renewCart, balanceOf, cancelOrder, declineWarehouseService, parcelServiceFeesOf, readyToWeigh, saveDeliveryProfile, customsDutySoum, setBatchPaymentOnReceipt, setCartCustoms, setCartServices, setParcel, tariff,
 } from '../lib/market/domain.ts';
 import { cartCustomsEstimate, countsTowardAllowance } from '../lib/market/allowance.ts';
 import { paddedWeight } from "../lib/market/world.ts";
 import { orderFinance } from '../lib/market/finance.ts';
+import { actionSchema, applyAction } from "../lib/market/actions.ts";
 import { syncOrderLedger } from '../lib/market/finance-auto.ts';
 import { orderCustomerTotal } from '../lib/market/order-groups.ts';
 import { customsVersion } from '../lib/market/world.ts';
@@ -199,4 +200,70 @@ test('3: a manual order awaiting payment and a pay-on-delivery order use the mon
   // Still not counted: a cancelled order, and an unpaid one the customer pays in Atlas.
   assert.equal(countsTowardAllowance({ ...s.orders[0], cancelled: true }), false);
   assert.equal(countsTowardAllowance({ ...s.orders[0], manualCheckout: undefined, payment: { ...s.orders[0].payment, onReceipt: undefined } }), false);
+});
+
+/** Two lines of one Nike parcel ($80 and $20) with the contents photo and 10 extra photos at $5 each, paid with the order. */
+function parcelWithServices({ manual = false } = {}) {
+  let s = addToCart(blank(), product('a', 80, 1), 'A', 1000);
+  s = addToCart(s, product('b', 20, 1), 'A', 1000);
+  const ids = s.cart.map((line) => line.id);
+  s = applyAction(s, actionSchema.parse({ type: 'cart-services', id: ids[0], ids, serviceIds: ['content-photo', 'detailed-photos'], serviceUnits: { 'detailed-photos': 10 } }), false);
+  s = renewCart({ ...s, cartCustoms: { outsideUsed: false, help: false } }, 1000);
+  s = place(s, 'k2', { manual });
+  s = manual ? confirmDemoBatchPayment(s, 'k2', pendingBatchPaymentAmount(s, 'k2'), 1002, true) : s.orders.reduce((state, o) => confirmDemoPayment(state, o.id, 1002), s);
+  const a = s.orders.find((o) => o.product.id === 'a'), b = s.orders.find((o) => o.product.id === 'b');
+  return { s, a, b };
+}
+const atWarehouse = (s, id) => inspectWarehouseOrder(advanceOrder(advanceOrder(s, id, 0, 1004), id, 1, 1005), id, { condition: 'ok', quantityReceived: 1, notes: '', services: [], packageGroup: '' }, 1006);
+
+test('4: a declined parcel service returns each live order its own share, never a cancelled sibling\'s again', () => {
+  let { s, a, b } = parcelWithServices();
+  const whole = 11 * Math.round(5 * tariff.fx);
+  assert.equal(parcelServiceFeesOf(a.quote) + parcelServiceFeesOf(b.quote), whole);
+  const request = a.warehouseServiceRequests.find((item) => item.serviceId === 'detailed-photos');
+  assert.deepEqual(request.parcelOrderIds, [a.id, b.id]);
+  const before = balanceOf(s);
+  s = cancelOrder(s, b.id, 1003);
+  const cancelRefund = balanceOf(s) - before;
+  assert.equal(cancelRefund, b.quote.total, 'B\'s share of the services came back with the cancel');
+  // B left the parcel's requests: A keeps them for its own share only.
+  const kept = s.orders.find((o) => o.id === a.id).warehouseServiceRequests;
+  assert.deepEqual(kept.map((item) => item.parcelOrderIds), [[a.id], [a.id]]);
+  assert.equal(kept.reduce((total, item) => total + item.quotedAmount, 0), parcelServiceFeesOf(a.quote));
+  s = atWarehouse(s, a.id);
+  const at = balanceOf(s);
+  for (const item of s.orders.find((o) => o.id === a.id).warehouseServiceRequests) s = declineWarehouseService(s, a.id, item.id, 'Склад не делает фото', 1007);
+  assert.equal(balanceOf(s) - at, parcelServiceFeesOf(a.quote), 'A gets back what A paid, not the whole parcel');
+  const books = orderFinance(s.orders.find((o) => o.id === a.id), 'u', s.orders);
+  assert.equal(books.services, 0, 'never negative');
+});
+
+test('4: with both orders live, each gets its own share back and its books drop exactly that share', () => {
+  let { s, a, b } = parcelWithServices();
+  s = atWarehouse(atWarehouse(s, a.id), b.id);
+  const balance = balanceOf(s);
+  for (const item of s.orders.find((o) => o.id === a.id).warehouseServiceRequests) s = declineWarehouseService(s, a.id, item.id, 'Склад не делает фото', 1007);
+  assert.equal(balanceOf(s) - balance, parcelServiceFeesOf(a.quote) + parcelServiceFeesOf(b.quote));
+  const credits = s.entries.filter((entry) => entry.id.startsWith('service-refund:'));
+  assert.deepEqual(new Set(credits.map((entry) => entry.orderId)), new Set([a.id, b.id]));
+  assert.equal(sum(credits.filter((entry) => entry.orderId === b.id).map((entry) => entry.amount)), parcelServiceFeesOf(b.quote));
+  const bAfter = s.orders.find((o) => o.id === b.id);
+  assert.equal(bAfter.history.at(-1).code, 'service-declined', 'B\'s own history says its share came back');
+  for (const order of s.orders) assert.equal(orderFinance(order, 'u', s.orders).services, 0);
+});
+
+test('4: when the order holding the parcel services is cancelled, they move to the order that remains', () => {
+  let { s, a, b } = parcelWithServices();
+  s = cancelOrder(s, a.id, 1003);
+  const moved = s.orders.find((o) => o.id === b.id).warehouseServiceRequests;
+  assert.deepEqual(moved.map((item) => [item.serviceId, item.status, item.parcelOrderIds]), [['content-photo', 'approved', [b.id]], ['detailed-photos', 'approved', [b.id]]]);
+  assert.equal(moved.reduce((total, item) => total + item.quotedAmount, 0), parcelServiceFeesOf(b.quote));
+  assert.deepEqual(s.orders.find((o) => o.id === a.id).warehouseServiceRequests, []);
+  s = atWarehouse(s, b.id);
+  // The paid services hold B back from weighing until the warehouse does or declines them.
+  assert.equal(readyToWeigh(s.orders.find((o) => o.id === b.id)), false);
+  const at = balanceOf(s);
+  for (const item of moved) s = declineWarehouseService(s, b.id, item.id, 'Склад не делает фото', 1007);
+  assert.equal(balanceOf(s) - at, parcelServiceFeesOf(b.quote));
+  assert.equal(readyToWeigh(s.orders.find((o) => o.id === b.id)), true);
 });

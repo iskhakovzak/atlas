@@ -103,7 +103,7 @@ export async function writeProjection(db:ProjectionDb,id:string,state:State,opti
  if(orders.length)try{
   const hasSnapshotColumn = orders.some(order => order.checkoutSnapshot) && await canProjectCheckoutSnapshot(db);
   await db.batch(orders.map(order => {
-    const f = orderFinance(order, id);
+    const f = orderFinance(order, id, state.orders);
     const columns = ['order_id', 'customer_id', 'status', 'created_at', 'paid_at', 'month', 'goods', 'store_shipping',
       'reserve', 'payable', 'commission', 'delivery', 'fx_gain', 'services', 'revenue', 'updated_at'];
     const values = [f.orderId, f.customerId, f.status, f.createdAt, f.paidAt ?? null, f.month ?? null, f.goods,
