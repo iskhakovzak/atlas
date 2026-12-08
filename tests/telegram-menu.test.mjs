@@ -235,11 +235,11 @@ test('first sign-in through Telegram registers an account and keeps order notifi
   assert.equal(findBuyer(),undefined);
   const next=await f.h.call(login.POST,{method:'POST',body:{step:'start'}});
   assert.equal(next.status,200);
-  const {token:code}=await next.json();
+  const {token:code,code:shown}=await next.json();
   const browserCookie=next.headers.get('set-cookie').split(';')[0];
   await f.say(buyer,'/start '+code);
-  assert.ok(markup(f.last(buyer).body).includes('ok:'+code));
-  await f.tap(buyer,'ok:'+code);
+  assert.ok(markup(f.last(buyer).body).includes(`ok:${code}:${shown}`));
+  await f.tap(buyer,`ok:${code}:${shown}`);
   const signedIn=await f.h.call(login.POST,{method:'POST',cookie:browserCookie,body:{step:'check',token:code}});
   assert.equal(signedIn.status,200);
   assert.equal((await signedIn.json()).status,'done');

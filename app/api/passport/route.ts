@@ -18,18 +18,16 @@ export async function GET(request: Request) {
   }
 }
 
-/** Passport scans and photos are no longer collected (13.10.2026): they may count as biometric data. Details are typed as text. */
+/**
+ * Passport scans and photos are no longer collected (13.10.2026): they may count as biometric data. Details are typed
+ * as text. Any upload gets 410 at once, before the session, the Origin or a byte of the body: reading the body to the
+ * end let anyone make the server take in up to 10 MB per request (audit, 8 December 2026). The connection is closed
+ * after the answer, so the unread body never reaches the next request on it.
+ */
 export async function POST(request: Request) {
-  try {
-    sameOrigin(request);
-    await identity();
-    throw new HttpError(410, 'err_79');
-  } catch (error) {
-    // The upload is never stored, but it is read to the end: an unread (or cancelled) body left the local workerd
-    // hanging or restarting on the next request on that connection.
-    await request.arrayBuffer().catch(() => undefined);
-    return failure(error, request);
-  }
+  const response = await failure(new HttpError(410, 'err_79'), request);
+  response.headers.set('Connection', 'close');
+  return response;
 }
 
 export async function DELETE(request: Request) {

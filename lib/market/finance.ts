@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { quoteFxGain, type CheckoutSnapshot } from "./checkout-snapshot.ts";
-import { spreadsheetText } from "./spreadsheet-text.ts";
+import { spreadsheetText } from "./admin-dashboard.ts";
 import { declinedCheckoutServices, extraSettlements, type ExtraChargeKind, type Order } from "./domain.ts";
 
 /**

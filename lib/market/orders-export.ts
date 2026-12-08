@@ -1,8 +1,7 @@
 import { normalizeEmail, normalizeUzPhone } from '../auth/core.ts';
 import { telegramPublicProfile } from '../auth/telegram-contact.ts';
-import { csvOf } from './admin-dashboard.ts';
+import { csvOf, spreadsheetText } from './admin-dashboard.ts';
 import { deliveryAddressLine, parcelStageOf, parcelStages, type Payment, type TransitStage } from './domain.ts';
-import { spreadsheetText } from './spreadsheet-text.ts';
 
 type OrderExportRow = {
   id: string;

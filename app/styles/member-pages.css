@@ -598,6 +598,9 @@ html[data-theme="dark"] .login-tabs button.active{background:var(--night-hover);
 .tg-login-wait{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-control);background:#eaf6fd;color:#1f5f80;font-size:14px;line-height:1.5}
 .tg-login-wait svg{flex-shrink:0;margin-top:2px}
 .tg-login-web{align-self:center;font-size:13px}
+.tg-login-code{margin:0;text-align:center;font-size:14px;line-height:1.5;color:var(--text-2)}
+.tg-login-code b{display:inline-block;min-width:2.6em;margin-left:6px;padding:2px 10px;border-radius:var(--r-control);background:#eaf6fd;color:#1f5f80;font-size:22px;font-weight:var(--fw-semibold);letter-spacing:.12em;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .tg-login-code b{background:#12303f;color:#bfe3f6}
 html[data-theme="dark"] .tg-login-wait{background:#12303f;color:#bfe3f6}
 /* Sign-in methods: Telegram first, then "or" and one full-width button per method, spaced, never in one cramped row. */
 .login-or{display:flex;align-items:center;gap:12px;margin:2px 0;color:#64746c;font-size:13px}
