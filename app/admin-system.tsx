@@ -14,6 +14,7 @@ import {AiUsageCard} from "./admin-telegram-settings";
 import {ago,dateTime,getOperations,postOperations,type AdminData,type AuditEvent,type SystemStatus} from "./admin-shared";
 
 type Thresholds=AdminSettings['attention'];
+const megabytes=(bytes:number)=>`${new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(bytes/1_048_576)} МБ`;
 const thresholdFields:Array<{key:keyof Thresholds;label:string;unit:string;max:number}>=[
  {key:'pendingPaymentDays',label:'Ожидают оплаты дольше',unit:'дн.',max:365},{key:'paidNotBoughtDays',label:'Оплачены, но не выкуплены дольше',unit:'дн.',max:365},{key:'warehouseDays',label:'На складе дольше',unit:'дн.',max:365},
  {key:'topupDays',label:'Доплата без ответа дольше',unit:'дн.',max:365},{key:'ticketDays',label:'Обращение открыто дольше',unit:'дн.',max:365},{key:'fxStaleHours',label:'Курс старше',unit:'ч',max:720},
@@ -70,7 +71,8 @@ export function AdminSystem({data,copy,locale,onChanged}:{data:AdminData;copy:{s
     <article><WalletCards/><span>Курс USD</span><strong>{status?`${new Intl.NumberFormat('ru-RU').format(Math.round(status.fx.rate))} сум`:'…'}</strong><small>{status?status.fx.source==='cbu'?`Банк${status.fx.cbuDate?` на ${status.fx.cbuDate}`:''}${status.fx.updatedAt?` · обновлён ${ago(status.fx.updatedAt)}`:' · ещё не читался'}`:'установлен вручную':''}</small></article>
     <article><RefreshCw/><span>Синхронизация</span><strong>{status?.projection.lastSyncAt?ago(status.projection.lastSyncAt):'—'}</strong><small>{status?`${status.projection.customers} клиентов · ${status.projection.orders} заказов в проекции`:''}</small></article>
     <article><Package/><span>Версия тарифа</span><strong>{status?.pricing.revision??'—'}</strong><small>{status?`${status.pricing.version} · ${dateTime(status.pricing.updatedAt)}`:''}</small></article>
-    <article><History/><span>Резервная копия</span><strong>{status?.backup.lastAt?ago(status.backup.lastAt):'не делалась'}</strong><small>{status?.backup.records!=null?`${status.backup.records} записей · ${status.backup.checksum}…`:'объём виден после первого экспорта'}</small></article>
+    {/* The nightly VPS archive and the PC's copy (10.12.2026); a manual export from this page is the third, optional kind. */}
+    <article className={status&&(!status.backup.server||status.checkedAt-status.backup.server.at>30*3_600_000)?'bad':''}><History/><span>Резервная копия</span><strong>{status?.backup.server?ago(status.backup.server.at):status?'нет данных':'…'}</strong><small>{status?[status.backup.server?`ночная копия сервера · ${megabytes(status.backup.server.bytes)}`:'ночная копия сервера ещё не отметилась',status.backup.offsite?`копия на ПК ${ago(status.backup.offsite.at)}`:'копии на ПК ещё нет',status.backup.lastAt?`выгрузка отсюда ${ago(status.backup.lastAt)}`:''].filter(Boolean).join(' · '):''}</small></article>
     <AiUsageCard/>
     <article><Database/><span>Операционная база</span><strong>{data.health.orders}</strong><small>{data.health.customers} клиентов · {data.health.feeLines} начислений · {data.health.events} событий</small></article>
    </section>

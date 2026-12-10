@@ -35,6 +35,11 @@ HEALTH_URL = 'http://127.0.0.1:18792/api/auth/methods'
 HEALTH_HOST = 'atlasmarket.uz'
 RELEASE_LOCK = ROOT / '.compose-update.lock'
 DISK_CLEAN_PCT = 85
+# The nightly archive (atlas-backup.timer, 02:15 UTC) and the PC's pull of it (atlas-offsite, 10.12.2026).
+BACKUPS = ROOT / 'backups'
+OFFSITE_MARK = Path('/var/lib/atlas-offsite/last-pull')
+BACKUP_STALE_S = 30 * 3600
+OFFSITE_STALE_S = 50 * 3600
 DISK_ALERT_PCT = 90
 MEM_ALERT_MB = 700
 ALERT_EVERY_S = 3600
@@ -206,6 +211,13 @@ def main():
         heavy = sorted(top.splitlines(), key=share, reverse=True)[:3]
         problems['memory'] = f'Свободно памяти {mem} МБ. Крупнейшие контейнеры: ' + '; '.join(heavy)
 
+    archives = sorted(BACKUPS.glob('atlas-*.tar.gz'), key=lambda path: path.stat().st_mtime)
+    if not archives or now - archives[-1].stat().st_mtime >= BACKUP_STALE_S:
+        problems['backup'] = 'Ночная резервная копия не создавалась больше 30 часов: проверьте atlas-backup.service.'
+    # Only once the PC has pulled at least once: a server without the offsite user is not alarmed.
+    if OFFSITE_MARK.exists() and now - OFFSITE_MARK.stat().st_mtime >= OFFSITE_STALE_S:
+        problems['offsite'] = 'ПК владельца не забирал копию базы больше 2 суток: проверьте задачу «Atlas Offsite Backup» и pull.log на ПК.'
+
     unlimited = unlimited_containers()
     if unlimited:
         problems['limits'] = 'Контейнеры без лимита памяти (один такой может занять весь сервер): ' + ', '.join(sorted(unlimited))
@@ -238,12 +250,12 @@ def main():
 
     sent = state.setdefault('sent', {})
     for key, text in problems.items():
-        # Missing limits are a standing risk, not an outage: once a day is enough.
-        if now - sent.get(key, 0) >= (86400 if key == 'limits' else ALERT_EVERY_S):
+        # Missing limits and an old copy are standing risks, not outages: once a day is enough.
+        if now - sent.get(key, 0) >= (86400 if key in ('limits', 'backup', 'offsite') else ALERT_EVERY_S):
             send('⚠️ Сервер Atlas: ' + text + ('\n' + '\n'.join(actions) if actions else ''))
             sent[key] = now
     for key in [k for k in sent if k not in problems]:
-        send('✅ Сервер Atlas: проблема устранена — ' + {'disk': 'диск', 'memory': 'память', 'limits': 'лимиты контейнеров', 'atlas': 'сайт отвечает'}.get(key, key))
+        send('✅ Сервер Atlas: проблема устранена — ' + {'disk': 'диск', 'memory': 'память', 'limits': 'лимиты контейнеров', 'atlas': 'сайт отвечает', 'backup': 'ночная копия есть', 'offsite': 'копия на ПК есть'}.get(key, key))
         del sent[key]
     if actions and not problems and now - state.get('cleaned_sent', 0) >= ALERT_EVERY_S:
         send('🧹 Сервер Atlas: ' + '; '.join(actions))

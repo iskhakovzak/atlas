@@ -1,0 +1,10 @@
+#!/bin/sh
+# Forced command of the atlas-offsite SSH key: only "latest" or "stream atlas-YYYYMMDD-HHMMSS.tar.gz".
+set -eu
+cmd="${SSH_ORIGINAL_COMMAND:-}"
+case "$cmd" in
+  latest) exec sudo -n /usr/local/sbin/atlas-offsite-backup latest ;;
+  "stream atlas-"[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]"-"[0-9][0-9][0-9][0-9][0-9][0-9]".tar.gz")
+    exec sudo -n /usr/local/sbin/atlas-offsite-backup stream "${cmd#stream }" ;;
+  *) echo "refused" >&2; exit 2 ;;
+esac

@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+"""Offsite copy of the newest local Atlas backup, for the owner's PC (pulled over SSH, read-only).
+
+Runs as root through sudo from the forced command of the atlas-offsite key. Two commands only:
+  latest         name and size of the newest /opt/atlas/backups/atlas-*.tar.gz
+  stream NAME    that archive re-packed to stdout WITHOUT config/ (production secrets never leave the server)
+Prints no customer records; every stream is logged with its size to /var/lib/atlas-offsite/pulls.log.
+"""
+import os, re, sys, tarfile, time
+from pathlib import Path
+
+BACKUPS = Path('/opt/atlas/backups')
+STATE = Path('/var/lib/atlas-offsite')
+NAME = re.compile(r'^atlas-\d{8}-\d{6}\.tar\.gz$')
+
+def newest():
+    files = sorted((p for p in BACKUPS.glob('atlas-*.tar.gz') if NAME.match(p.name)), key=lambda p: p.stat().st_mtime)
+    if not files:
+        sys.exit('no backup yet')
+    return files[-1]
+
+class Counter:
+    def __init__(self, raw): self.raw, self.size = raw, 0
+    def write(self, data):
+        self.size += len(data); return self.raw.write(data)
+    def flush(self): self.raw.flush()
+
+def stream(name):
+    if not NAME.match(name):
+        sys.exit('bad name')
+    source = BACKUPS / name
+    if not source.is_file():
+        sys.exit('no such backup')
+    out = Counter(sys.stdout.buffer)
+    kept = 0
+    with tarfile.open(source, 'r:gz') as archive, tarfile.open(fileobj=out, mode='w|gz', compresslevel=1) as copy:
+        for member in archive:
+            if member.name == 'config' or member.name.startswith('config/'):
+                continue
+            if not (member.isfile() or member.isdir()):
+                continue
+            copy.addfile(member, archive.extractfile(member) if member.isfile() else None)
+            kept += 1
+    out.flush()
+    STATE.mkdir(mode=0o750, exist_ok=True)
+    with open(STATE / 'pulls.log', 'a') as log:
+        log.write(f'{int(time.time())} {name} members={kept} bytes={out.size}\n')
+    (STATE / 'last-pull').write_text(f'{int(time.time())} {name}\n')
+    record_mark(name, out.size)
+
+def record_mark(name, size):
+    """The admin's system tab shows when the PC last took a copy (market_settings 'backup:offsite'). Best effort;
+    skipped while the app is down, so no root-owned WAL file is created for the app's database."""
+    import json, sqlite3
+    database = Path('/opt/atlas/data/atlas.sqlite')
+    if not Path(str(database) + '-wal').exists():
+        return
+    now = int(time.time() * 1000)
+    try:
+        with sqlite3.connect(database, timeout=30) as db:
+            db.execute('PRAGMA busy_timeout=30000')
+            db.execute('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?) '
+                       'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by',
+                       ('backup:offsite', json.dumps({'at': now, 'bytes': size, 'name': name}), now, 'system:offsite'))
+    except sqlite3.Error as error:
+        print('Offsite backup mark not recorded:', error, file=sys.stderr)
+
+def main(argv):
+    if argv == ['latest']:
+        path = newest()
+        print(path.name, path.stat().st_size)
+    elif len(argv) == 2 and argv[0] == 'stream':
+        stream(argv[1])
+    else:
+        sys.exit('usage: latest | stream NAME')
+
+if __name__ == '__main__':
+    os.umask(0o027)
+    main(sys.argv[1:])
