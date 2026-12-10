@@ -88,3 +88,15 @@ test('back closes an open sheet; a page opened from the sheet takes its history 
   assert.match(hook, /__vinext_scrollY: window\.scrollY/, 'the scroll is kept in the entry the router comes back to');
   assert.match(hook, /window\.setTimeout\(\(\) => \{/, 'pushed a tick later: no stray entry from a development double mount');
 });
+
+test('checkout on a phone: the keyboard key reads Next and walks name, phone, street, postcode; the last puts it away', () => {
+  const view = source('app/checkout-view.tsx');
+  assert.match(view, /const enterTo = \(next: string \| null\) => \(event: KeyboardEvent<HTMLInputElement>\) => \{\s*if \(event\.key !== "Enter" \|\| event\.nativeEvent\.isComposing\) return;/);
+  assert.match(view, /<input id=\{fieldIds\.recipient\} enterKeyHint="next" onKeyDown=\{enterTo\(fieldIds\.phone\)\}/);
+  assert.match(view, /<UzPhoneInput id=\{fieldIds\.phone\} enterKeyHint="next" onKeyDown=\{enterTo\(fieldIds\.address\)\}/);
+  assert.match(view, /<input id=\{fieldIds\.address\} enterKeyHint="next" onKeyDown=\{enterTo\(fieldIds\.postal\)\}/);
+  assert.match(view, /<input id=\{fieldIds\.postal\} enterKeyHint="done" onKeyDown=\{enterTo\(null\)\}/);
+  assert.match(view, /<input id=\{fieldIds\.savedPostal\} enterKeyHint="done" onKeyDown=\{enterTo\(null\)\}/);
+  // The phone field hands its keys on after its own (Backspace across the spaces).
+  assert.match(source('app/phone-input.tsx'), /onKeyDown\?\.\(event\);/);
+});
