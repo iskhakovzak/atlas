@@ -61,3 +61,11 @@ test('eBay\'s plain "Size" beside "US Shoe Size" is the same size: sizes stay a 
  assert.deepEqual(data.variants[1].sizeAlternates,[{system:'US',value:'5.5'}],'"5-" is not offered as another size system');
  assert.equal(data.variants[0].sellerId,'adidas_official');
 });
+test('a doubled adidas file name from the eBay feed is saved once',async()=>{
+ clearEbayTokenCacheForTests();
+ const doubled='https://assets.adidas.com/images/6e274800a8f9461e8b550ebfe797937b_9366/KT3301_000_plp_model.jpgKT3301_000_plp_model.jpg';
+ const item={itemId:'v1|157751149633|9001',title:'adidas women polo',price:{value:'25',currency:'USD'},buyingOptions:['FIXED_PRICE'],image:{imageUrl:doubled}};
+ const fetcher=async input=>new Response(JSON.stringify(String(input).includes('oauth2')?{access_token:'test',expires_in:3600}:item),{headers:{'content-type':'application/json'}});
+ const result=await fetchEbayProduct('https://www.ebay.com/itm/157751149633?var=9001',{clientId:'test',clientSecret:'test',environment:'production'},fetcher);
+ assert.deepEqual(result.images,['https://assets.adidas.com/images/6e274800a8f9461e8b550ebfe797937b_9366/KT3301_000_plp_model.jpg']);
+});

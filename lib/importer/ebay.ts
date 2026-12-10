@@ -8,6 +8,7 @@ import {
   type ProductVariant,
 } from './extract.ts';
 import {categoryFromFacets, deriveCatalogFacets} from '../market/catalog-facets.ts';
+import {undoubledAdidasFile} from '../market/image-size.ts';
 
 export type EbayBrowseConfig = {
   clientId?: string;
@@ -170,6 +171,7 @@ function safeEbayImage(value: unknown, sourceUrl: string) {
     // Official adidas listings return their own exact brand CDN in Browse API.
     if (!['i.ebayimg.com','assets.adidas.com'].includes(image.hostname.toLowerCase()) || image.username || image.password || image.port || !['https:', 'http:'].includes(image.protocol)) return undefined;
     image.protocol = 'https:';
+    if (image.hostname.toLowerCase() === 'assets.adidas.com') image.pathname = undoubledAdidasFile(image.pathname);
     return safeImage(image.href, sourceUrl);
   } catch {
     return undefined;
