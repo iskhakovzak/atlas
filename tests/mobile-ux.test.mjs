@@ -100,3 +100,12 @@ test('checkout on a phone: the keyboard key reads Next and walks name, phone, st
   // The phone field hands its keys on after its own (Backspace across the spaces).
   assert.match(source('app/phone-input.tsx'), /onKeyDown\?\.\(event\);/);
 });
+
+test('waiting photos and the action dot animate on the compositor, so a page goes idle once it has loaded', () => {
+  const motion = source('app/motion.css');
+  // A lazy photo far along the home rail waits until it is scrolled to: its shimmer ran on the main thread all that time.
+  assert.match(motion, /:has\(> img\.product-img\[data-fade\]\)::after \{[^}]*transform: translate3d\(-100%, 0, 0\); animation: atlas-photo-wait 1\.4s linear infinite;/);
+  assert.match(motion, /@keyframes atlas-photo-wait \{ from \{ transform: translate3d\(-100%, 0, 0\); \} to \{ transform: translate3d\(100%, 0, 0\); \} \}/);
+  assert.doesNotMatch(motion, /atlas-photo-wait[^}]*background-position/);
+  assert.match(source('app/experience.css'), /@keyframes atlas-status-pulse\{0%,100%\{transform:scale\(1\)\}50%\{transform:scale\(\.7\)\}\}/);
+});

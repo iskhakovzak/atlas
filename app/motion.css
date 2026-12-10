@@ -272,17 +272,22 @@ html body :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[
    at once. */
 img.product-img { transition: opacity .36s var(--ease-out), scale .42s var(--ease-out); }
 img.product-img[data-fade] { opacity: 0; scale: 1.02; }
-:is(.pcard-photo, .find-photo, .basket-photo, .order-photo, .product-gallery-stage, .cart-line-photo):has(> img.product-img[data-fade]) {
-  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .55) 50%, transparent 70%);
-  background-size: 240% 100%; background-repeat: no-repeat; animation: atlas-photo-wait 1.4s linear infinite;
+/* The shimmer is a band that slides over the box (transform: the compositor moves it). It animated background-position
+   before, which the compositor cannot run: style and paint on the main thread every frame, for as long as a photo waited —
+   and a lazy photo far along the home rail waits until it is scrolled to (11.12.2026: the home page never went idle). */
+:is(.find-photo, .basket-photo, .order-photo, .cart-line-photo):has(> img.product-img[data-fade]) { position: relative; }
+:is(.pcard-photo, .find-photo, .basket-photo, .order-photo, .product-gallery-stage, .cart-line-photo):has(> img.product-img[data-fade])::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .55) 50%, transparent 70%);
+  transform: translate3d(-100%, 0, 0); animation: atlas-photo-wait 1.4s linear infinite;
 }
-@keyframes atlas-photo-wait { from { background-position-x: 140%; } to { background-position-x: -100%; } }
-html[data-theme="dark"] :is(.pcard-photo, .find-photo, .basket-photo, .order-photo, .product-gallery-stage, .cart-line-photo):has(> img.product-img[data-fade]) { background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .25) 50%, transparent 70%); }
+@keyframes atlas-photo-wait { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
+html[data-theme="dark"] :is(.pcard-photo, .find-photo, .basket-photo, .order-photo, .product-gallery-stage, .cart-line-photo):has(> img.product-img[data-fade])::after { background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .25) 50%, transparent 70%); }
 
 @media (prefers-reduced-motion: reduce) {
   html body :is([data-slot="sheet-overlay"], [data-slot="sheet-content"], [data-slot="dropdown-menu-content"], [data-slot="popover-content"], [data-slot="select-content"], [data-slot="hover-card-content"], [data-slot="tooltip-content"])[data-state="open"] { animation: atlas-fade-in var(--dur-reduced) linear both; }
   html body :is([data-slot="sheet-overlay"], [data-slot="sheet-content"], [data-slot="dropdown-menu-content"], [data-slot="popover-content"], [data-slot="select-content"], [data-slot="hover-card-content"])[data-state="closed"] { animation: atlas-fade-out var(--dur-reduced) linear both; }
   .lang-menu-list, .lang-menu-list[hidden] { transform: none; transition-duration: var(--dur-reduced); }
   img.product-img, img.product-img[data-fade] { scale: none; transition: none; }
-  :is(.pcard-photo, .find-photo, .basket-photo, .order-photo, .product-gallery-stage, .cart-line-photo):has(> img.product-img[data-fade]) { animation: none; }
+  :is(.pcard-photo, .find-photo, .basket-photo, .order-photo, .product-gallery-stage, .cart-line-photo):has(> img.product-img[data-fade])::after { animation: none; }
 }

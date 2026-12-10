@@ -54,7 +54,8 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline-color:va
 .surface, .find-card, .order-card{box-shadow:var(--shadow-2)}
 a, button, input, textarea, select, summary, .surface, .find-card{transition:color .18s ease,background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease}
 @keyframes atlas-loading-shimmer{to{background-position-x:-220%}}
-@keyframes atlas-status-pulse{0%{box-shadow:0 0 0 0 #d2a95166}70%{box-shadow:0 0 0 5px #d2a95100}100%{box-shadow:0 0 0 0 #d2a95100}}
+/* The "needs your action" dot breathes by its size (transform: run by the compositor; a box-shadow ripple repainted on the main thread every frame for as long as the order waited). */
+@keyframes atlas-status-pulse{0%,100%{transform:scale(1)}50%{transform:scale(.7)}}
 @media(max-width:600px){
   :root{--atlas-mobile-nav-clearance:max(68px,calc(56px + env(safe-area-inset-bottom)))}
   .site-header{min-width:0;justify-content:space-between}
