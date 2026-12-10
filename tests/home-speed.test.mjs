@@ -30,7 +30,8 @@ test('the home page sends the rail with itself and the rail asks the server only
   // A broken catalog read must not break the home page: the rail then asks /api/catalog as before.
   assert.match(page, /try \{ const \{ products, pricing \} = await loadPublicCatalogList\(\); return homeCatalogPreview\(products, pricing\); \} catch \{ return null; \}/);
   const rail = source('app/home-catalog.tsx');
-  assert.match(rail, /if\(initialPreview\)\{queueMicrotask\(\(\)=>\{applyPublicPricing\(initialPreview\.pricing\);setPreview\(initialPreview\)\}\);return;\}\r?\n\s*const controller=new AbortController\(\);/);
+  assert.match(rail, /const \[preview,setPreview\]=useState<HomeCatalogPreview\|null>\(initialPreview\);/, 'the server rail is the first state on both sides');
+  assert.match(rail, /if\(initialPreview\)\{queueMicrotask\(\(\)=>applyPublicPricing\(initialPreview\.pricing\)\);return;\}\r?\n\s*const controller=new AbortController\(\);/);
 });
 
 test('the page preloads the first rail photo as the very file its card picks, and that card loads it at once', async () => {
@@ -52,4 +53,15 @@ test('the page preloads the first rail photo as the very file its card picks, an
   assert.match(source('app/market-ui.tsx'), /referrerPolicy="no-referrer"/);
   assert.match(source('app/catalog-teaser.tsx'), /priority=\{index === 0 \? 'high' : index < homeRailEagerCards \? 'eager' : undefined\} photoSizes=\{homeRailPhotoSizes\}/);
   assert.match(source('app/catalog-card.tsx'), /<span className="find-photo"><ProductImage product=\{product\} decorative locale=\{locale\} priority=\{priority\} sizes=\{photoSizes\} \/><\/span>/);
+});
+
+test('the rail is part of the home page: rendered by the server in the shell, not a lazy boundary streamed out of line', () => {
+  const rail = source('app/home-catalog.tsx');
+  assert.match(rail, /^import \{CatalogTeaser\} from '\.\/catalog-teaser';$/m);
+  // React 19 streams a large lazy boundary out of line and reveals it 300 ms after the first paint, or only once a
+  // background tab is shown; an update before its chunk arrived left a hidden copy of the rail in the page.
+  assert.doesNotMatch(rail, /lazy\(|<Suspense/);
+  assert.match(rail, /\{!railReady\?<RailSkeleton\/>:showTeaser&&<CatalogTeaser select=\{setSelected\} preview=\{previewForRail\}\/>\}/);
+  // The cards' styles are linked by the page, so the server HTML is styled before any script runs.
+  assert.match(source('app/page.tsx'), /^import '\.\/styles\/catalog-cards\.css';$/m);
 });
