@@ -32,12 +32,15 @@ const anchors=new Set(['how','tariffs','trust','faq','bill','example']);
 // Home order (owner, 1.11.2026, plan stage 3): the first screen holds the hero with the link field, the example bill beside
 // it on wide screens, and a rail of real catalog products with their sums in soum. Then how it works (3 steps), rates in
 // short, money and guarantees (3 cards) and five questions. The atmosphere stays behind the first screen only.
-export function HomeCatalog(){
+export function HomeCatalog({initialPreview=null}:{initialPreview?:HomeCatalogPreview|null}){
  const {catalogProducts,catalogReady,catalogError,loadCatalog,applyPublicPricing,state}=useMarket();
  const [preview,setPreview]=useState<HomeCatalogPreview|null>(null);
  const fullReady=catalogReady&&!catalogError;
  useEffect(()=>{
   if(fullReady)return;
+  // The server sent the rail with the page (app/page.tsx): used after hydration, so the first render still matches the
+  // server's placeholder, and nothing waits for a request.
+  if(initialPreview){queueMicrotask(()=>{applyPublicPricing(initialPreview.pricing);setPreview(initialPreview)});return;}
   const controller=new AbortController();
   async function loadPreview(){
    try{
@@ -54,7 +57,7 @@ export function HomeCatalog(){
   }
   void loadPreview();
   return ()=>controller.abort();
- },[fullReady,loadCatalog,applyPublicPricing]);
+ },[fullReady,loadCatalog,applyPublicPricing,initialPreview]);
  const [selected,setSelected]=useState<Product|null>(null);
  // Back closes a product opened from the rail instead of leaving the site (components/use-back-to-close.ts).
  useBackToClose(selected!==null,()=>setSelected(null));
