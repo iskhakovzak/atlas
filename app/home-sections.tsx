@@ -32,6 +32,7 @@ import {Money} from './money';
 import {JsonLd} from './json-ld';
 import {faqPage} from '@/lib/seo/structured-data';
 import {MissingContent} from './site-footer';
+import {SeasonGreeting} from './season-greeting';
 
 /**
  * The worked example on the home page, priced as a real cart prices it (owner, 14.10.2026; a guest cart's estimate since
@@ -151,6 +152,7 @@ export function HomeHero(){
  const {c,locale}=useHomeCopy();
  const help=telegramHelpUrl(telegramBot,locale);
  return <section className="home-hero" aria-labelledby="home-title">
+  <SeasonGreeting locale={locale}/>
   <h1 id="home-title">{c.hero.title}</h1>
   <p className="home-hero-lead">{c.hero.lead}</p>
   <HomeLinkForm/>
