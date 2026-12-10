@@ -271,6 +271,16 @@ html:not([data-theme="dark"]) .cl-photo .product-img { mix-blend-mode: multiply;
 .cl-variants { margin: 0; padding: 0; }
 .basket-group-head.cl { padding-bottom: 10px; }
 
+/* Narrow parcel (phones up to ~470 px): the sum goes under the name instead of beside it. Beside it, a 125 px sum left
+   the name 27 px at 320 px wide («adi d…») and two cut lines at 375 px; under it the name keeps the whole row. */
+@container cartparcel (max-width: 439px) {
+  .basket-item.cl {
+    grid-template-columns: 20px 64px minmax(0, 1fr);
+    grid-template-areas: "sel photo text" "sel photo sum" ". bar bar" ". notes notes" ". note note";
+  }
+  .basket-item.cl > .cl-sum { justify-self: start; margin-top: 4px; text-align: left; }
+}
+
 @media (pointer: coarse) {
   :is(.basket-item.cl, .cl-variant) { --cart-quantity-column: 116px; }
   .cl-sub { flex-wrap: wrap; }

@@ -45,6 +45,8 @@ html:root .home-footer-bottom .home-footer-consent { font-size: 12.5px; color: v
 html:root .home-footer-langs { display: inline-flex; align-items: center; gap: 2px; }
 html:root .home-footer-langs a:not(.wordmark) { justify-content: center; min-width: 28px; font-size: 12px; letter-spacing: .02em; color: var(--text-3); }
 html:root .home-footer-langs a[aria-current="true"] { color: var(--text); font-weight: var(--fw-semibold, 600); }
+/* Fingers: 40 px targets instead of 28 px ones (four of them fit the line on every phone). */
+@media (pointer: coarse) { html:root .home-footer-langs a:not(.wordmark) { min-width: 40px; min-height: 40px; } }
 /* «ЎЗ» is the only Cyrillic on an Uzbek (Latin) or English page: drawn in the system face there, so those pages do not
    download Inter's Cyrillic file (29 KB) for two letters (audit 8.12.2026). Russian and Uzbek Cyrillic pages load it anyway. */
 html:root:is([lang="uz"], [lang="en"]) .home-footer-langs a[lang="uz-Cyrl"] { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }

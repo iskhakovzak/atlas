@@ -138,7 +138,7 @@ test('review fixes: a browsed catalog card leaves no draft, the dated sum is an 
   assert.match(engine, /<p className="pd-brand">\{plateBrand && <StoreBadge brand=\{plateBrand\} size=\{28\} official=\{Boolean\(officialMark\)\}/);
   assert.match(engine, /<span>\{brandLine\}<\/span>/);
   // A guest's heart signs in and saves the card afterwards.
-  assert.match(engine, /rememberPendingFavorite\(catalogStorage\(\), guestFavoriteId, Date\.now\(\)\)/);
+  assert.match(engine, /rememberPendingFavorite\(catalogStorage\(\), guestFavoriteId\)/); // the helper reads the clock (lib/market/catalog-links.ts)
   assert.match(engine, /loginPath\(catalogItemHref\("\/catalog", guestFavoriteId\)\)/);
   const css = source('app/styles/link-pages.css');
   assert.match(css, /\.pd-dated \{ display: grid;/);
