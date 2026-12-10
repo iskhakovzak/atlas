@@ -93,7 +93,7 @@ export function resolveAccess(input: { email?: string | null; method?: string | 
  *
  * | action                                              | permission     | roles (besides admin)   |
  * |-----------------------------------------------------|----------------|-------------------------|
- * | advance                                             | operations.act | procurement             |
+ * | advance, operator-cancel (before the buyout)        | operations.act | procurement             |
  * | confirm-store-shipping, change-request-create       | operations.act | procurement             |
  * | extra-charge-request, extra-charge-cancel           | operations.act | procurement             |
  * | order-issue-update (may propose a refund)           | operations.act | procurement             |
@@ -109,6 +109,7 @@ export const operatorActions: Record<string, { permission: Permission; roles?: r
   'manual-payment-on-receipt': { permission: 'finance.write', roles: ['admin'] },
   'manual-extra-record': { permission: 'finance.write' },
   'advance': { permission: 'operations.act', roles: ['procurement'] },
+  'operator-cancel': { permission: 'operations.act', roles: ['procurement'] },
   'pickup-ready': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-store-shipping': { permission: 'operations.act', roles: ['procurement'] },
   'confirm-customs-duty': { permission: 'operations.act', roles: ['procurement'] },

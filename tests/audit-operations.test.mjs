@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder, cancelOrder, saveDeliveryProfile, updateOrderIssueCase, parseState, setParcel, receiveOrder, requestExtraCharge, readyToWeigh, parcelStageOf, tariff} from '../lib/market/domain.ts';
 import {customsVersion} from '../lib/market/world.ts';
 import {operatorQueue, operatorQueueCounts} from '../lib/market/operator-queue-server.ts';
-import {orderCredit, operatorNextStep, orderIdleDays, parseQueueCursor, queueTabTotals, queueCursor, queueMatches, queueOrder, queueSearchFields, queueTabsOf, slimQueueAccount} from '../lib/market/operator-queue.ts';
+import {orderCredit, operatorNextStep, operatorStepOverdue, orderIdleDays, parseQueueCursor, queueTabTotals, queueCursor, queueMatches, queueOrder, queueSearchFields, queueTabsOf, slimQueueAccount} from '../lib/market/operator-queue.ts';
 import {routeHarness} from './support/route-harness.mjs';
 
 const checkout = (s, key, now) => checkoutCore(s, key, cartSignature(s.cart), false, now, customsVersion);
@@ -415,4 +415,16 @@ test('receipt payment orders are ready for buyout and wait for the actual paymen
  assert.deepEqual(operatorNextStep(ready,{receiptPaymentReady:true}),{kind:'yours',key:'receiptPayment'});
  assert.deepEqual(operatorNextStep({...ready,payment:{...ready.payment,status:'paid'}}),{kind:'yours',key:'deliver'});
  db.sqlite.close();
+});
+
+test('the queue marks an operator step overdue after its usual wait', () => {
+  assert.equal(operatorStepOverdue('problem', 0), false);
+  assert.equal(operatorStepOverdue('problem', 1), true);
+  assert.equal(operatorStepOverdue('buyout', 1), false);
+  assert.equal(operatorStepOverdue('buyout', 2), true, 'a paid order waits two days for its buyout at most');
+  assert.equal(operatorStepOverdue('storeShipping', 6), false, 'stores ship to the warehouse in 3–7 days');
+  assert.equal(operatorStepOverdue('storeShipping', 18), true);
+  assert.equal(operatorStepOverdue('weigh', 3), true);
+  const source = fs.readFileSync(new URL('../app/order-workspace.tsx', import.meta.url), 'utf8');
+  assert.match(source, /step\.kind === "yours" && operatorStepOverdue\(step\.key, idle\) \? " is-overdue"/);
 });

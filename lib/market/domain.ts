@@ -3690,6 +3690,29 @@ export function cancelOrder(state: State, id: string, now = Date.now()): State {
     ],
   };
 }
+/**
+ * An operator cancels an order the customer asked to cancel (by Telegram, phone or support), before the purchase:
+ * the same money rules as `cancelOrder` (only recorded funds go back to the internal balance; an operator-recorded
+ * payment goes to refund review), plus a history line and a notice saying it was the customer's request. The order
+ * leaves the work queue. Customers have no cancel button since 6.10.2026, so this is how a cancellation is done.
+ */
+export function cancelOrderByStaff(state: State, id: string, reason?: string, now = Date.now()): State {
+  const before = getOrder(state, id);
+  if (before.cancelled) return state;
+  const { internal: refund, manual } = cancellationAmounts(state, before);
+  const cancelled = cancelOrder(state, id, now);
+  const note = reason?.replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
+  const params: HistoryParams = { ...(note ? { reason: note } : {}), ...(refund ? { refund } : {}), ...(manual ? { manual } : {}) };
+  const order = getOrder(cancelled, id);
+  const marked = replace(cancelled, {
+    ...order,
+    history: [...order.history, { at: now, text: `Заказ отменён оператором по просьбе покупателя${note ? `: ${note}` : ""}.`, code: "cancel-by-staff", ...(note ? { params: { reason: note } } : {}) }],
+  });
+  const product = order.product.name.slice(0, 80);
+  const funds = refund ? ` Сумма ${money(refund)} учтена на внутреннем балансе Atlas.` : manual ? " Возврат оформит администратор." : "";
+  return withNotification(marked, "Заказ отменён", `«${product}» отменён по вашей просьбе.${funds}`.slice(0, 300), id, now, { code: "order-cancelled-by-staff", params: { ...params, product } });
+}
+
 export function validateSource(value: string): string {
   let url: URL;
   try {

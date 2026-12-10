@@ -190,6 +190,11 @@ const historyCopy: Record<string, Copy> = {
     uz: () => 'Buyurtma to‘lovdan oldin bekor qilindi. Pul yechilmagan.',
     en: () => 'Order cancelled before payment. Nothing was charged.',
   }),
+  'cancel-by-staff': /*@__PURE__*/withCyrillic({
+    ru: v => `Заказ отменён оператором по просьбе покупателя${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
+    uz: v => `Buyurtma xaridorning iltimosiga ko‘ra operator tomonidan bekor qilindi${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
+    en: v => `An operator cancelled the order at the customer’s request${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
+  }),
   'tracking-added': /*@__PURE__*/withCyrillic({
     ru: v => `Добавлен трек-номер ${v.text('tracking')}.`,
     uz: v => `Kuzatuv raqami qo‘shildi: ${v.text('tracking')}.`,
@@ -269,9 +274,15 @@ const noticeTitles: Record<string, Record<Locale, string>> = {
   dutyPaid: /*@__PURE__*/withCyrillic({ ru: 'Начисление пошлины учтено', uz: 'Boj hisoblangani qayd etildi', en: 'Duty assessment recorded' }),
   extra: /*@__PURE__*/withCyrillic({ ru: 'Нужна доплата за доставку', uz: 'Yetkazib berish uchun qo‘shimcha to‘lov kerak', en: 'Extra delivery payment needed' }),
   weighed: /*@__PURE__*/withCyrillic({ ru: 'Посылка взвешена', uz: 'Jo‘natma tortildi', en: 'Parcel weighed' }),
+  cancelled: /*@__PURE__*/withCyrillic({ ru: 'Заказ отменён', uz: 'Buyurtma bekor qilindi', en: 'Order cancelled' }),
 };
 type NoticeCopy = { title: Record<Locale, string> | Copy; message: Copy };
 const noticeCopy: Record<string, NoticeCopy> = {
+  'order-cancelled-by-staff': { title: noticeTitles.cancelled, message: /*@__PURE__*/withCyrillic({
+    ru: v => `«${v.text('product')}» отменён по вашей просьбе.${v.has('refund') ? ` Сумма ${v.sum('refund')} учтена на внутреннем балансе Atlas.` : v.has('manual') ? ' Возврат оформит администратор.' : ''}`,
+    uz: v => `«${v.text('product')}» iltimosingizga ko‘ra bekor qilindi.${v.has('refund') ? ` ${v.sum('refund')} Atlas ichki balansida qayd etildi.` : v.has('manual') ? ' Qaytarishni administrator rasmiylashtiradi.' : ''}`,
+    en: v => `“${v.text('product')}” was cancelled at your request.${v.has('refund') ? ` ${v.sum('refund')} was recorded in the Atlas internal balance.` : v.has('manual') ? ' An administrator will arrange the refund.' : ''}`,
+  }) },
   'store-shipping-over': { title: noticeTitles.approval, message: /*@__PURE__*/withCyrillic({
     ru: v => `Фактическая стоимость доставки магазина — ${v.sum('actual')}, это больше резерва ${v.sum('hold')}. Откройте заказ и доплатите ${v.sum('extra')}.`,
     uz: v => `Do‘kon yetkazib berishining haqiqiy narxi ${v.sum('actual')} — bu ${v.sum('hold')} zaxiradan ko‘p. Buyurtmani oching va ${v.sum('extra')} qo‘shimcha to‘lang.`,

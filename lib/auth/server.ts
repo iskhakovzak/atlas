@@ -473,8 +473,20 @@ export async function startApple(request:Request){
 }
 
 /** POST /api/auth/apple/callback (form_post from appleid.apple.com). */
+/** Apple's form_post carries a code, an id_token (~1 KB), the state and on first sign-in the name: a few KB. The body is
+ *  read up to this cap, so a large POST to the public callback is refused before it is buffered and parsed. */
+const APPLE_FORM_MAX_BYTES=32*1024;
+async function cappedForm(request:Request,maxBytes:number):Promise<FormData|null>{
+ if(Number(request.headers.get('content-length')??0)>maxBytes)return null;
+ const reader=request.body?.getReader();if(!reader)return null;
+ const chunks:Uint8Array[]=[];let size=0;
+ for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel().catch(()=>undefined);return null}chunks.push(value)}
+ const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.byteLength}
+ return new Response(bytes,{headers:{'content-type':request.headers.get('content-type')??''}}).formData().catch(()=>null);
+}
+
 export async function finishApple(request:Request){
- const form=await request.formData().catch(()=>null);
+ const form=await cappedForm(request,APPLE_FORM_MAX_BYTES).catch(()=>null);
  const field=(name:string)=>{const value=form?.get(name);return typeof value==='string'?value:''};
  const state=field('state'),code=field('code'),idToken=field('id_token');
  const expected=readCookie(request.headers.get('cookie'),APPLE_STATE_COOKIE)??'';

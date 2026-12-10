@@ -24,6 +24,7 @@ try {
     console.log(JSON.stringify({
       event: 'atlas_catalog_refresh', outcome: 'success', attempts: attempt, ...normalizeCatalogRefreshSummary(body),
       providerEntries: count(body.providerEntries), passportScansRemoved: count(body.passportScansRemoved),
+      retiredChunksRemoved: count(body.retiredChunksRemoved),
     }));
     break;
   }

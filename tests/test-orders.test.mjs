@@ -113,3 +113,52 @@ test('a refusal to write the archive leaves the original orders and revision int
   assert.deepEqual(parseState(current.state),parseState(JSON.stringify(original)));
   assert.equal(h.db.sqlite.prepare("SELECT count(*) AS n FROM market_audit_events WHERE action='order.test-archive'").get().n,0);
 });
+
+// 10.12.2026: customers who write to drop an order. Unpaid requests can be removed (restorable); a paid one is cancelled.
+function savedCustomerRequest(h, user, prefix, paid) {
+  const product = products.find(item => !item.sourceUrl && item.variants.length > 1);
+  const cart = addToCart(addToCart(blank(),product,product.variants[0],now),product,product.variants[1],now);
+  let state = checkoutCart(cart,prefix+'-batch',cartSignature(cart.cart),false,now,customsVersion);
+  if (paid) state = confirmDemoBatchPayment(state,prefix+'-batch',state.orders.reduce((total,order) => total+order.payment.amount,0),now+1000);
+  state.orders = state.orders.map((order,index) => ({...order,id:prefix+'-'+(index+1)}));
+  if (paid) state.entries = [{id:prefix+'-paid',orderId:state.orders[0].id,at:now,amount:1,debit:'demo-provider',credit:'order-funds',description:'Payment fixture'}];
+  h.db.sqlite.prepare('INSERT INTO market_accounts (user_id,name,state,revision,created_at,updated_at) VALUES (?,?,?,0,?,?)')
+    .run(user.userId,'Buyer',JSON.stringify(state),now,now);
+  return state;
+}
+
+test('the primary operator removes a customer\'s unpaid request from the queue and can restore it', async () => {
+  const h = routeHarness();
+  savedTestOrders(h,primary,'OWN');
+  const original = savedCustomerRequest(h,buyer,'CUST',false);
+  const testOrders = await h.route('app/api/operations/test-orders/route.ts');
+  const cookie = h.signIn(primary);
+  const write = (body,options={}) => h.call(testOrders.POST,{method:'POST',cookie,body,...options});
+  const buyerState = () => parseState(h.db.sqlite.prepare('SELECT state,revision FROM market_accounts WHERE user_id=?').get(buyer.userId).state);
+  const req = {kind:'archive',orderId:'CUST-1',revision:0,confirm:true,accountId:buyer.userId};
+  assert.equal((await write(req,{cookie:h.signIn(buyer)})).status,403,'a customer cannot remove orders');
+  assert.equal((await write({...req,revision:5})).status,409,'the customer account revision is checked');
+  const done = await write(req);
+  assert.equal(done.status,200,await done.clone().text());
+  const summary = await done.json();
+  const entry = summary.archived.find(item => item.accountId === buyer.userId);
+  assert.ok(entry && entry.own === false);
+  assert.deepEqual(entry.orders.map(order => order.id),['CUST-1','CUST-2'],'the whole request leaves together');
+  assert.deepEqual(buyerState().orders,[]);
+  assert.equal(summary.revision,0,'the operator\'s own account is untouched');
+  const restored = await write({kind:'restore',id:entry.id,revision:summary.revision,accountId:buyer.userId});
+  assert.equal(restored.status,200,await restored.clone().text());
+  assert.deepEqual(buyerState().orders,parseState(JSON.stringify(original)).orders);
+  assert.deepEqual(h.db.sqlite.prepare("SELECT action FROM market_audit_events WHERE action IN ('order.archive','order.restore') ORDER BY rowid").all().map(row => row.action),['order.archive','order.restore']);
+});
+
+test('a customer\'s paid request cannot be removed: it is cancelled instead', async () => {
+  const h = routeHarness();
+  savedTestOrders(h,primary,'OWN');
+  savedCustomerRequest(h,buyer,'PAID',true);
+  const testOrders = await h.route('app/api/operations/test-orders/route.ts');
+  const response = await h.call(testOrders.POST,{method:'POST',cookie:h.signIn(primary),body:{kind:'archive',orderId:'PAID-1',revision:0,confirm:true,accountId:buyer.userId}});
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).errorCode,'err_105');
+  assert.equal(parseState(h.db.sqlite.prepare('SELECT state FROM market_accounts WHERE user_id=?').get(buyer.userId).state).orders.length,2);
+});

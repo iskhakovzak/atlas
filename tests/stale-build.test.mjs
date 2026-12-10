@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { earlyCatalogNavigationScript, earlyImportNavigationScript, isStaleChunkError, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
+import { earlyCatalogNavigationScript, earlyImportNavigationScript, isStaleChunkError, pageTransitionGuardScript, loadChunk, reloadForStaleBuild, rememberImportNavigation, staleBuildReloadAllowed, staleBuildReloadPauseMs, staleBuildStorageKey } from '../lib/market/stale-build.ts';
 
 const chrome = new TypeError('Failed to fetch dynamically imported module: https://atlas.example/_next/static/chunks/product-sheet-Abc123.js');
 
@@ -140,4 +140,22 @@ test('lazy parts and the layout use the stale build guard; preloads never reload
     assert.doesNotMatch(source, /void load\(\)/, file);
   }
   assert.match(readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8'), /<StaleBuildReload \/>/);
+});
+
+test('an aborted page transition rejects quietly instead of as an uncaught error', async () => {
+  const listeners = new Map();
+  const win = { addEventListener: (type, listener) => listeners.set(type, listener) };
+  runInNewContext(pageTransitionGuardScript, { window: win });
+  assert.deepEqual([...listeners.keys()].sort(), ['pageswap', 'pagereveal'].sort());
+  const unhandled = [];
+  const onUnhandled = reason => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const aborted = () => Promise.reject(new Error('InvalidStateError: Transition was aborted because of invalid state. Page already revealed'));
+    listeners.get('pagereveal')({ viewTransition: { ready: aborted(), finished: aborted(), updateCallbackDone: aborted() } });
+    listeners.get('pageswap')({ viewTransition: null });
+    listeners.get('pagereveal')({});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(unhandled, []);
+  } finally { process.off('unhandledRejection', onUnhandled); }
 });

@@ -31,6 +31,8 @@ main[data-view="operations"] .ops-next{display:inline-flex;align-items:flex-star
 main[data-view="operations"] .ops-next svg{flex:none;margin-top:1px}
 main[data-view="operations"] .compact-order-name>.ops-next.is-yours{color:var(--day-accent,var(--c-brand));font-weight:600}
 main[data-view="operations"] .compact-order-name>.ops-next.is-waiting{color:var(--day-muted,var(--c-ink-2))}
+/* An operator step waiting past its usual time (lib/market/operator-queue.ts operatorStepOverdue): red, so it is seen first. */
+main[data-view="operations"] .compact-order-name>.ops-next.is-yours.is-overdue{color:var(--danger,#b42318)}
 main[data-view="operations"] :is(.ops-row-tracking,.ops-tracking-number){overflow-wrap:anywhere}
 main[data-view="operations"] .status-badge.is-waiting{background:transparent;border:1px solid var(--day-line-strong,var(--c-line-strong));color:var(--day-muted,var(--c-ink-2))}
 main[data-view="operations"] .ops-action-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:12px 0 16px;padding:12px 14px;border:1px solid var(--day-line,var(--c-line));border-radius:var(--r-control);background:var(--day-surface,#fff)}
@@ -55,6 +57,7 @@ main[data-view="operations"] .ops-buyout-facts dd>.copy-text-btn{flex:none}
 .site-main[data-view="operations"] .ops-search-row .search-field{flex:1 1 auto;max-width:none;min-width:0}
 .site-main[data-view="operations"] .ops-search-row .order-refresh{flex:0 0 auto}
 html[data-theme="dark"] main[data-view="operations"] .compact-order-name>.ops-next.is-yours{color:var(--night-jade)}
+html[data-theme="dark"] main[data-view="operations"] .compact-order-name>.ops-next.is-yours.is-overdue{color:var(--danger)}
 html[data-theme="dark"] main[data-view="operations"] .compact-order-name>.ops-next.is-waiting,html[data-theme="dark"] main[data-view="operations"] .status-badge.is-waiting{color:var(--night-muted);border-color:var(--night-line-strong);background:transparent}
 html[data-theme="dark"] main[data-view="operations"] .ops-action-bar{background:var(--night-raised);border-color:var(--night-line)}
 html[data-theme="dark"] main[data-view="operations"] .ops-buyout>b{color:var(--night-ink)}
@@ -78,3 +81,6 @@ html[data-theme="dark"] .atlas-modal .support-thread{border-color:var(--night-li
 html[data-theme="dark"] .atlas-modal .support-thread li{background:var(--night-raised);border-color:var(--night-line)}
 html[data-theme="dark"] .atlas-modal .support-thread li.is-support{background:var(--night-hover);border-color:transparent}
 html[data-theme="dark"] .atlas-modal .support-thread li>div,html[data-theme="dark"] .atlas-modal .support-reply-count{color:var(--night-muted)}
+/* Cancel at the customer's request / remove an unpaid order (10.12.2026), at the foot of an open queue card. */
+main[data-view="operations"] .ops-order-drop{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:10px}
+main[data-view="operations"] .ops-order-drop .text-button{color:var(--danger,#b42318)}
