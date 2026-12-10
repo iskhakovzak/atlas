@@ -159,6 +159,7 @@ test('the gateway gets a long turn for browser stores and for slow plain pages l
   const { needsLongGatewayTurn } = await import('../lib/importer/stores.ts');
   assert.equal(needsLongGatewayTurn('www.amazon.com'), true);
   assert.equal(needsLongGatewayTurn('www.amazon.de'), true);
+  assert.equal(needsLongGatewayTurn('us.puma.com'), true, 'PUMA US answers the gateway in 0.5–6 s');
   assert.equal(needsLongGatewayTurn('www.sephora.com'), true);
   assert.equal(needsLongGatewayTurn('www.nike.com'), false);
 });
