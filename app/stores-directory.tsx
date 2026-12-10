@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ArrowRight, ChevronDown, Link2, Search, X } from 'lucide-react';
 import Link from '@/components/site-link';
 import {PasteButton} from '@/components/paste-button';
@@ -154,16 +154,20 @@ export function StoresDirectory() {
   });
 
   // The same understanding as the catalog search: "ё" as "е", a Cyrillic query transliterated, and the Russian spellings of brands ("найк", "зара").
-  const search = normalizeSearch(query);
-  const matchesSearch = (brand: StoreBrand) => {
-    if (!search) return true;
-    const text = normalizeSearch([brand.name, brand.key, storeFocusNames[brand.focus][locale], ...brand.storefronts.flatMap((s) => [s.root, storeCountryNames[s.country][locale]])].join(' '));
+  // Typing stays quick on a phone (11.12.2026): the field shows each letter at once, and the 226 stores are filtered
+  // and drawn from a deferred copy of the query, a render React drops when the next letter comes (it took 220-480 ms per
+  // letter at a 4x slower CPU). Each store's searchable text is normalized once, not on every letter.
+  const search = normalizeSearch(useDeferredValue(query));
+  const searchTexts = useMemo(() => new Map(storeBrands.map((brand) => [brand.key, normalizeSearch([brand.name, brand.key, storeFocusNames[brand.focus][locale], ...brand.storefronts.flatMap((s) => [s.root, storeCountryNames[s.country][locale]])].join(' '))])), [locale]);
+  const searched = useMemo(() => !search ? storeBrands : storeBrands.filter((brand) => {
+    const text = searchTexts.get(brand.key) ?? '';
     return wordMatches(text, search) || brandAliases.some(([cyrillic, latin]) => cyrillic.startsWith(search) && text.includes(latin));
-  };
-  const searched = storeBrands.filter(matchesSearch);
+  }), [search, searchTexts]);
   const inRegion = (brand: StoreBrand) => !region || brandRegions(brand).has(region);
   const inCountry = (brand: StoreBrand) => !country || brand.storefronts.some((front) => front.country === country);
-  const list = searched.filter((brand) => (!focus || brand.focus === focus) && inRegion(brand) && inCountry(brand)).sort((a, b) => a.name.localeCompare(b.name));
+  // Kept between renders while the filters stay the same, so the store grids (memo) are not drawn again for nothing.
+  const list = useMemo(() => searched.filter((brand) => (!focus || brand.focus === focus) && (!region || brandRegions(brand).has(region)) && (!country || brand.storefronts.some((front) => front.country === country))).sort((a, b) => a.name.localeCompare(b.name)), [searched, focus, region, country]);
+  const groups = useMemo(() => storeFocusOrder.map((key) => [key, list.filter((brand) => brand.focus === key).sort(byRank)] as const), [list]);
   const focusCount = (key: StoreFocus) => searched.filter((brand) => brand.focus === key && inRegion(brand) && inCountry(brand)).length;
   const regionCount = (key: StoreRegion) => searched.filter((brand) => (!focus || brand.focus === focus) && brandRegions(brand).has(key) && inCountry(brand)).length;
   const grouped = !search && !focus;
@@ -253,9 +257,8 @@ export function StoresDirectory() {
         {country && <button type="button" className="stores-country-chip" aria-pressed="true" onClick={() => setCountry('')}><CountryFlag code={country} />{storeCountryNames[country][locale]}<X size={14} aria-hidden="true" /><span className="sr-only">{c.clear}</span></button>}
       </div>
       {!list.length ? <div className="stores-empty" role="status"><p>{c.noResults}</p><button type="button" className="btn primary" onClick={() => { setQuery(''); setFocus(''); setRegion(''); setCountry(''); field.current?.focus(); }}><Link2 size={18} aria-hidden="true" />{c.pasteLabel}</button></div>
-        : grouped ? storeFocusOrder.map((key) => {
+        : grouped ? groups.map(([key, items]) => {
           // Without a search or a type filter each type is a short shelf, popular stores first, opened on demand.
-          const items = list.filter((brand) => brand.focus === key).sort(byRank);
           const isOpen = expanded.includes(key);
           // le8/le9/le10: everything fits in the collapsed rows of that breakpoint, so no "show all" there.
           const fits = [8, 9, 10].filter((limit) => items.length <= limit).map((limit) => ' le' + limit).join('');
@@ -282,7 +285,7 @@ export function StoresDirectory() {
  * `drawnUpTo`: tiles past it sit hidden in a closed shelf, so they keep their name and country (the page lists every
  * store) but skip the logo and flag — their SVG made up most of the page's ~9000 elements. Opening the shelf draws them.
  */
-function StoreGrid({ items, locale, c, catalog, marks, terms, drawnUpTo = Infinity }: { items: StoreBrand[]; locale: Locale; c: Copy; catalog: CatalogByBrand; marks: Map<string, PersonalMark>; terms: TermsByCountry; drawnUpTo?: number }) {
+const StoreGrid = memo(function StoreGrid({ items, locale, c, catalog, marks, terms, drawnUpTo = Infinity }: { items: readonly StoreBrand[]; locale: Locale; c: Copy; catalog: CatalogByBrand; marks: Map<string, PersonalMark>; terms: TermsByCountry; drawnUpTo?: number }) {
   return <ul className="stores-grid" id={items[0] ? 'stores-grid-' + items[0].focus : undefined}>{items.map((brand, index) => {
     const drawn = index < drawnUpTo;
     const main = brand.storefronts[0], t = terms[main.country], mark = marks.get(brand.key);
@@ -299,7 +302,7 @@ function StoreGrid({ items, locale, c, catalog, marks, terms, drawnUpTo = Infini
       </span>
     </Link></li>;
   })}</ul>;
-}
+});
 
 /** The `sizes` of a showcase photo: its share of the ~300 px stage (one, two or three photos side by side). */
 function showcaseSizes(count: number): string {
