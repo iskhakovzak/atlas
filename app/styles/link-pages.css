@@ -1267,6 +1267,11 @@ html:root main.site-main:not([data-view="admin"]):not([data-view="operations"]):
 .pd-name-row .lo-save { flex: none; position: static; display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line-strong); border-radius: var(--r-pill); background-color: var(--surface); color: var(--text); }
 .pd-name-row .lo-save[aria-pressed="true"] { border-color: var(--brand); background-color: var(--brand); color: var(--on-brand); }
 .pd-name-row .lo-save[aria-pressed="true"] svg { fill: currentColor; }
+/* «Поделиться» beside the heart (app/share-button.tsx): the same round outline button, 44 px to tap. */
+.pd-name-row .lo-share { position: relative; cursor: pointer; }
+.pd-name-row .lo-share::after { content: ""; position: absolute; inset: -2px; }
+.pd-name-row .lo-share:hover { background-color: var(--hover, var(--sunken)); }
+.pd-name-row .lo-share:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .pd-sum { display: grid; gap: 2px; margin: var(--space-2) 0 0; }
 .pd-sum strong { color: var(--text); font-size: var(--fs-30); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: -.01em; font-feature-settings: var(--tnum); }
 .pd-sum strong .money-unit { font-size: var(--fs-18); font-weight: var(--fw-semibold); }
@@ -1342,6 +1347,11 @@ html:root main.site-main:not([data-view="admin"]):not([data-view="operations"]):
 .lo-page .pd-section .lo-data { margin: 0; }
 .lo-page .pd-section .basket-assurance { margin: 0; }
 .lo-page .pd-section .lo-speed { margin: 0; }
+/* The narrowest phones (320–360 px): the sum, the button and the cart icon do not fit together, and the button clipped its
+   label («Narxni tekshirish», «Выберите размер»). The cart with the same count is right below, in the bottom menu. */
+@media (max-width: 360px) {
+  .lo-sticky .lo-cart-entry.compact { display: none; }
+}
 /* Touch targets on phones: the heart and the store link are 44 px (the sheet's "×" below). */
 @media (max-width: 760px) {
   .lo-page .pd-source { min-height: 44px; }

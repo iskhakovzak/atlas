@@ -47,7 +47,7 @@ type ReadStorage = Pick<Storage, 'getItem' | 'removeItem'>;
 type WriteStorage = Pick<Storage, 'setItem'>;
 
 /** Remembers the guest's heart; storage may be missing or throw (private mode, blocked site data). */
-export function rememberPendingFavorite(storage: WriteStorage | null | undefined, id: string, now: number): void {
+export function rememberPendingFavorite(storage: WriteStorage | null | undefined, id: string, now = Date.now()): void {
   try { storage?.setItem(pendingFavoriteKey, JSON.stringify({ id, at: now })); } catch { /* a convenience only */ }
 }
 

@@ -313,6 +313,8 @@ html:has(main[data-view="checkout"] .co-paybar > .co-purchase-notice) { --co-pur
 html:not([data-theme="dark"]) .co-layout .co-item-photo img { mix-blend-mode: multiply; }
 .co-layout .co-item-text b { display: block; overflow: hidden; color: var(--text); font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .co-layout .co-item-text small { overflow: hidden; color: var(--text-2); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+/* Phones: the name takes two lines instead of one cut line (at 320 px it had 89 px beside the sum: «adidas kids Sh…»). */
+@media (max-width: 600px) { .co-layout .co-item-text b { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } }
 .co-layout .co-item-sum { color: var(--text); font-size: 14px; font-weight: 600; text-align: right; }
 .co-layout .co-lines { gap: 10px; }
 .co-layout .co-lines > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; font-size: 14px; }
