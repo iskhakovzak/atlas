@@ -225,7 +225,11 @@ test('only the appropriate staff can accept a request and agree to payment on re
   assert.equal(cancelledState.orders[0].cancelled,true);
   assert.equal(cancelledState.orders[0].payment.status,'paid');
   assert.equal(cancelledState.orders[0].issueCase.status,'refund-review');
-  assert.equal(cancelledState.orders[0].issueCase.proposedRefund,terms.amount);
+  // The refund the operators review is their case note: the customer's answer shows the case status only, and the
+  // stored order keeps the amount for staff (lib/market/customer-state.ts, 11.12.2026).
+  assert.equal(cancelledState.orders[0].issueCase.proposedRefund,undefined);
+  const storedOrder=JSON.parse(h.db.sqlite.prepare('SELECT state FROM market_accounts WHERE user_id=?').get(buyerId).state).orders[0];
+  assert.equal(storedOrder.issueCase.proposedRefund,terms.amount);
   assert.equal(cancelledState.entries.some(entry=>entry.id==='cancel:'+order.id),false);
   await h.settle();
 });
