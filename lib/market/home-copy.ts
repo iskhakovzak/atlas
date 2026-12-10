@@ -19,11 +19,9 @@ type Fact = { title: string; text: string };
 export type HomeCopy = {
   hero: {
     title: string; lead: string; label: string; placeholder: string; calculate: string; invalid: string;
-    /** Plain words in the link field (no link at all): how to get a link, with the catalog and store buttons under it. */
-    notLink: string; searchCatalog: (q: string) => string; openStoreNamed: (store: string) => string;
     /** The two facts with a tick under the field (guest / signed in). */
     guestPoints: [string, string]; memberPoints: [string, string];
-    openStore: string; batch: string };
+    batch: string };
   /** Three steps (owner, 1.11.2026: was four): the link, the bill and payment, the parcel in Tashkent. */
   how: { title: string; steps: [Step, Step, Step]; paymentsLabel: string; deliveryLabel: string; courier: string; allStores: (count: number) => string };
   example: {
@@ -67,10 +65,8 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       lead: 'Вставьте ссылку на товар. Atlas Market рассчитает предварительную стоимость в сумах с доставкой в Ташкент.',
       label: 'Ссылка на товар', placeholder: 'Вставьте ссылку', calculate: 'Рассчитать',
       invalid: 'Вставьте полную ссылку на страницу товара — она начинается с https://',
-      notLink: 'Это не ссылка на товар. Откройте товар в магазине, скопируйте адрес страницы и вставьте сюда.',
-      searchCatalog: (q) => `Найти «${q}» в каталоге Atlas`, openStoreNamed: (store) => `Открыть ${store}`,
       guestPoints: ['Расчёт бесплатный', 'Регистрация не нужна'], memberPoints: ['Расчёт бесплатный', 'Ни к чему не обязывает'],
-      openStore: 'откроется в новой вкладке', batch: 'Несколько ссылок сразу',
+      batch: 'Несколько ссылок сразу',
     },
     how: {
       title: 'Как это работает',
@@ -147,10 +143,8 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       lead: 'Tovar havolasini qo‘ying. Atlas Market Toshkentga yetkazish bilan dastlabki summani so‘mda hisoblaydi.',
       label: 'Tovar havolasi', placeholder: 'Havolani qo‘ying', calculate: 'Hisoblash',
       invalid: 'Tovar sahifasining to‘liq havolasini qo‘ying — u https:// bilan boshlanadi',
-      notLink: 'Bu tovar havolasi emas. Tovarni do‘konda oching, sahifa manzilini nusxalab, shu yerga qo‘ying.',
-      searchCatalog: (q) => `Atlas katalogida qidirish: «${q}»`, openStoreNamed: (store) => `${store} saytini ochish`,
       guestPoints: ['Hisoblash bepul', 'Ro‘yxatdan o‘tish shart emas'], memberPoints: ['Hisoblash bepul', 'Hech narsaga majburlamaydi'],
-      openStore: 'yangi oynada ochiladi', batch: 'Bir nechta havola',
+      batch: 'Bir nechta havola',
     },
     how: {
       title: 'Bu qanday ishlaydi',
@@ -227,10 +221,8 @@ export const homeCopy: Record<Locale, HomeCopy> = /*@__PURE__*/withCyrillic({
       lead: 'Paste a product link. Atlas Market estimates the cost in soum for delivery to Tashkent.',
       label: 'Product link', placeholder: 'Paste a link', calculate: 'Calculate',
       invalid: 'Paste the full product page link — it starts with https://',
-      notLink: 'That’s not a product link. Open the item in the store, copy the page address and paste it here.',
-      searchCatalog: (q) => `Search the Atlas catalog for “${q}”`, openStoreNamed: (store) => `Open ${store}`,
       guestPoints: ['Free estimate', 'No sign-up needed'], memberPoints: ['Free estimate', 'No commitment'],
-      openStore: 'opens in a new tab', batch: 'Several links at once',
+      batch: 'Several links at once',
     },
     how: {
       title: 'How it works',

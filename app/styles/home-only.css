@@ -47,9 +47,6 @@ html[data-theme="dark"] body .home-main .home-link-field input:not([type="checkb
 .home-main .home-link-batch { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-size: var(--fs-13); font-weight: var(--fw-semibold); }
 .home-main .home-link-batch:hover { text-decoration: underline; text-underline-offset: 3px; }
 .home-main .home-link-error { margin: var(--space-3) 0 0; color: var(--danger); font-size: var(--fs-14); font-weight: var(--fw-semibold); line-height: var(--lh-body); }
-.home-main .home-link-help { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
-.home-main .home-link-help .btn { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; max-width: 100%; padding: var(--space-2) var(--space-4); font-size: var(--fs-14); line-height: var(--lh-snug); text-align: left; white-space: normal; overflow-wrap: anywhere; }
-.home-main .home-link-help .btn :is(svg, .store-logo) { flex: none; }
 
 /* The signed-in "continue" card (app/home-resume.tsx) keeps its place while the account loads. */
 .home-main .home-resume-slot { min-height: 56px; margin-top: var(--space-4); }

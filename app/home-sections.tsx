@@ -2,7 +2,7 @@
 import {Suspense,lazy,useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {launchCopy} from '@/lib/market/launch-copy';
 import {telegramHelpUrl} from '@/lib/market/telegram-commerce';
-import {ArrowRight,ArrowUpRight,Check,ChevronDown,Link2,Loader2,MessageCircle,ReceiptText,Scale,Search,SearchCheck,ShieldCheck} from 'lucide-react';
+import {ArrowRight,Check,ChevronDown,Link2,Loader2,MessageCircle,ReceiptText,Scale,SearchCheck,ShieldCheck} from 'lucide-react';
 import {useRouter} from 'next/navigation';
 import Link from '@/components/site-link';
 import {PasteButton} from '@/components/paste-button';
@@ -19,15 +19,16 @@ import {packagingKg} from '@/lib/market/world';
 import {homeCopy} from '@/lib/market/home-copy';
 import {formatKg,formatPercent,formatPriceUsd,formatSum,formatUsd,groupDigits} from '@/lib/market/format';
 import {expressLead,factPrice,speedDaysRange,speedPriceRange,tariffRows} from '@/lib/market/home-facts';
-import {catalogSearchFor,looksLikeLink,storeNamedIn} from '@/lib/market/shared-link';
+import {looksLikeLink} from '@/lib/market/shared-link';
+import {WordsHelp,wordsNotLink} from './words-help';
 import {startNavigationFeedback} from '@/lib/market/navigation-feedback';
 import {loadChunk,rememberImportNavigation} from '@/lib/market/stale-build';
 import {firstProfileAction} from '@/lib/market/profile-strip';
 import {deliveryDaysFor,deliveryRegions,paymentLabels} from '@/lib/market/site-content';
 import type {Locale} from '@/lib/market/i18n';
 import {pickLocale} from '@/lib/market/uz-cyrl';
-import {storeBrands,storefrontUrl,type StoreBrand} from '@/lib/market/store-brands';
-import {StoreLogo,StoreMark} from './store-logo';
+import {storeBrands} from '@/lib/market/store-brands';
+import {StoreMark} from './store-logo';
 import {Money} from './money';
 import {JsonLd} from './json-ld';
 import {faqPage} from '@/lib/seo/structured-data';
@@ -49,7 +50,6 @@ export function useHomeCopy(){
 }
 
 /** After plain words in the field: the store they name and a catalog search that finds something (either may be missing). */
-type LinkHelp={store:StoreBrand|null;search:string};
 
 /**
  * A product link field. A link opens the order by link in place, the button waiting meanwhile: a link inside shared text,
@@ -58,11 +58,11 @@ type LinkHelp={store:StoreBrand|null;search:string};
  */
 function useLinkSubmit(){
  const {c,locale}=useHomeCopy();
- const {catalogProducts}=useMarket();
  const router=useRouter();
  const field=useRef<HTMLInputElement>(null);
  const [error,setError]=useState('');
- const [help,setHelp]=useState<LinkHelp|null>(null);
+ // Words typed instead of a link: the store's site and the catalog are offered under the error (app/words-help.tsx).
+ const [words,setWords]=useState('');
  const [pendingTarget,setPendingTarget]=useState('');
  const busy=Boolean(pendingTarget);
  const prefetched=useRef(false);
@@ -84,21 +84,21 @@ function useLinkSubmit(){
   const target=orderLinkIn(raw);
   if(!target){
    if(!showInvalid)return;
-   const words=Boolean(raw)&&!looksLikeLink(raw);
+   const typed=Boolean(raw)&&!looksLikeLink(raw);
    field.current?.focus();
-   setError(words?c.hero.notLink:c.hero.invalid);
-   setHelp(words?{store:storeNamedIn(raw,storeBrands),search:catalogSearchFor(raw,catalogProducts,locale)}:null);
+   setError(typed?wordsNotLink(locale):c.hero.invalid);
+   setWords(typed?raw:'');
    return;
   }
   if(target===pendingTarget)return;
-  setError('');setHelp(null);setPendingTarget(target);
+  setError('');setWords('');setPendingTarget(target);
   // In place, as SiteLink does: the order page reads ?url= on arrival and starts loading the product (app/global-link-order.tsx).
   startNavigationFeedback();
   const href='/order-by-link?'+new URLSearchParams({url:target,lang:locale}).toString();
   rememberImportNavigation(new URL(href,window.location.origin));
   router.push(href);
  }
- const change=useCallback(()=>{setError('');setHelp(null)},[]);
+ const change=useCallback(()=>{setError('');setWords('')},[]);
  // A pasted store link goes straight to its calculation (the order page starts loading it on arrival); other text just pastes.
  function pasted(value:string){
   if(field.current)field.current.value=value;
@@ -111,7 +111,7 @@ function useLinkSubmit(){
   prefetched.current=true;
   try{router.prefetch('/order-by-link')}catch{/* the submit still loads the page */}
  },[router]);
- return {field,error,help,busy,submit,change,pasted,prefetch};
+ return {field,error,words,busy,submit,change,pasted,prefetch};
 }
 
 /**
@@ -123,7 +123,7 @@ function useLinkSubmit(){
 function HomeLinkForm(){
  const {status}=useMarket();
  const {c,locale}=useHomeCopy();
- const {field,error,help,busy,submit,change,pasted,prefetch}=useLinkSubmit();
+ const {field,error,words,busy,submit,change,pasted,prefetch}=useLinkSubmit();
  const clip=useClipboardLink();
  const points=status==='authenticated'?c.hero.memberPoints:c.hero.guestPoints;
  return <>
@@ -136,10 +136,7 @@ function HomeLinkForm(){
   </form>
   {error?<>
    <p id="home-link-error" className="home-link-error" role="alert">{error}</p>
-   {help&&(help.store||help.search)&&<div className="home-link-help">
-    {help.store&&<a className="btn secondary" href={storefrontUrl(help.store)} target="_blank" rel="noopener noreferrer"><StoreLogo brand={help.store} size={18}/>{c.hero.openStoreNamed(help.store.name)}<ArrowUpRight size={16} aria-hidden="true"/><span className="sr-only"> ({c.hero.openStore})</span></a>}
-    {help.search&&<Link className="btn secondary" href={'/catalog?q='+encodeURIComponent(help.search)}><Search size={16} aria-hidden="true"/>{c.hero.searchCatalog(help.search)}</Link>}
-   </div>}
+   {words&&<WordsHelp text={words} locale={locale}/>}
   </>:<div className="home-link-meta"><ul id="home-link-note" className="home-link-points">{points.map(point=><li key={point}><Check size={14} aria-hidden="true"/>{point}</li>)}</ul><Link className="home-link-batch" href="/batch-import">{c.hero.batch}</Link></div>}
  </>;
 }

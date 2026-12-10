@@ -46,3 +46,23 @@ test('the backdrop watermarks are outlines, so a 3.5 % decoration is never the l
   assert.doesNotMatch(css, /\.ambient-mark::before/, 'no generated text');
   assert.doesNotMatch(css, /\.ambient-mark \{[^}]*font-family/, 'no font to wait for');
 });
+
+test('words typed where a link belongs get the store and the catalog, on the home page and on the order page', () => {
+  const help = source('app/words-help.tsx');
+  // A page without the catalog (the home page holds only its rail) fetches it, and the search is offered on a match.
+  assert.match(help, /useEffect\(\(\) => \{ if \(!catalogProducts\.length\) void loadCatalog\(\); \}, \[catalogProducts\.length, loadCatalog\]\);/);
+  assert.match(help, /const search = useMemo\(\(\) => catalogSearchFor\(text, catalogProducts, locale\)/);
+  assert.match(help, /const store = useMemo\(\(\) => storeNamedIn\(text, storeBrands\)/);
+  const home = source('app/home-sections.tsx');
+  assert.match(home, /setError\(typed\?wordsNotLink\(locale\):c\.hero\.invalid\);/);
+  assert.match(home, /\{words&&<WordsHelp text=\{words\} locale=\{locale\}\/>\}/);
+  const order = source('app/global-link-order.tsx');
+  assert.match(order, /setLinkError\(typed && !looksLikeLink\(typed\) \? wordsNotLink\(lang\) : invalidLinkText\)/);
+  assert.match(order, /linkError === wordsNotLink\(lang\) && <WordsHelp text=\{url\.trim\(\)\} locale=\{lang\} \/>/);
+  // The bottom bar's link sheet too; the catalog link closes the sheet.
+  const sheet = source('app/link-sheet.tsx');
+  assert.match(sheet, /setError\(typed\?wordsNotLink\(locale\):c\.invalid\);setWords\(typed\?raw:''\);/);
+  assert.match(sheet, /\{words&&<WordsHelp text=\{words\} locale=\{locale\} onLeave=\{leave\}\/>\}/);
+  assert.match(help, /href=\{'\/catalog\?q=' \+ encodeURIComponent\(search\)\} onClick=\{onLeave\}/);
+  assert.match(source('app/link-inputs.css'), /\.words-help \.btn \{[^}]*min-height: 44px/);
+});
