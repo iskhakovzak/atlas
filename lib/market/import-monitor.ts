@@ -1,6 +1,7 @@
 import {telegramPublicProfile} from '../auth/telegram-contact.ts';
 import {operatorCustomerPath} from './operator-links.ts';
 import {ProductPageRequiredError} from '../importer/source-identity.ts';
+import {storeFamilyRoot} from '../importer/stores.ts';
 
 // Import monitor (owner, 30.10.2026): every live import that fails, and every link to a store Atlas does not
 // read, is told to the owner's Telegram at once, with the customer's name and contact so the owner can call back.
@@ -153,10 +154,27 @@ async function markDown(db: MonitorDb, host: string, now: number) {
   return Boolean(row);
 }
 
-/** Marks it up again; the time it went down, only for the request that cleared it (🟢 goes out once). */
+/** The store a host belongs to: us.ohpolly.com and www.ohpolly.com are one store, so are de.tommy.com and tommy.com. */
+export function storeOfHost(host: string) {
+  return storeFamilyRoot(host.toLowerCase().replace(/^(?:www2?|shop|m|us|usa|en)\./, ''));
+}
+
+/** Marks it up again; the time it went down, only for the request that cleared it (🟢 goes out once). A success on
+ *  any host of the store clears the store's marks: Oh Polly failed on www.ohpolly.com on 20.11.2026 and kept being
+ *  reported down after imports through us.ohpolly.com worked again on 22.11 and 30.11. */
 async function markUp(db: MonitorDb, host: string) {
-  const row = await db.prepare('DELETE FROM market_settings WHERE key=? RETURNING value').bind(downKey(host)).first<{value: string}>();
-  return row ? Number(row.value) : undefined;
+  const store = storeOfHost(host);
+  const rows = (await db.prepare("SELECT key FROM market_settings WHERE key LIKE 'import-monitor:down:%'").all<{key: string}>()).results ?? [];
+  let since: number | undefined;
+  for (const {key} of rows) {
+    const marked = key.slice(downKey('').length);
+    // The gateway's own mark goes only with the gateway's probe; a store's marks with any host of that store.
+    const same = marked === host || (host !== gatewayHost && marked !== gatewayHost && storeOfHost(marked) === store);
+    if (!same) continue;
+    const row = await db.prepare('DELETE FROM market_settings WHERE key=? RETURNING value').bind(key).first<{value: string}>();
+    if (row) since = Math.min(since ?? Infinity, Number(row.value));
+  }
+  return since;
 }
 
 const noticeWindowMs = 30 * 60_000;
@@ -288,12 +306,28 @@ export async function sendDailyDigest(deps: MonitorDeps) {
   if (!claimed) return 'sent';
   const rows = (await db.prepare('SELECT host,kind,COUNT(*) AS count FROM market_import_outcomes WHERE created_at>=? AND created_at<? GROUP BY host,kind')
     .bind(today - day, today).all<{host: string; kind: ImportOutcomeKind; count: number}>()).results ?? [];
-  const down = (await db.prepare("SELECT key,value FROM market_settings WHERE key LIKE 'import-monitor:down:%'").all<{key: string; value: string}>()).results ?? [];
-  await send(digestMessage(tashkentDate(today - day), rows, down.map(row => ({host: row.key.slice('import-monitor:down:'.length), since: Number(row.value)})), now));
+  const marks = (await db.prepare("SELECT key,value FROM market_settings WHERE key LIKE 'import-monitor:down:%'").all<{key: string; value: string}>()).results ?? [];
+  // A store nobody tried for a week is not known to be down: Zara was reported down for 40 days after two timeouts
+  // during the 31.10.2026 server outage, while it imported fine. Its mark is lifted once and said so; the next two
+  // failures in a row mark it again.
+  const down: {host: string; since: number}[] = [], lifted: string[] = [];
+  for (const row of marks) {
+    const host = row.key.slice(downKey('').length), since = Number(row.value);
+    const last = host === gatewayHost || now - since < staleMarkMs ? undefined
+      : await db.prepare('SELECT MAX(created_at) AS at FROM market_import_outcomes WHERE host=?').bind(host).first<{at: number | null}>();
+    if (last && (last.at ?? 0) < now - staleMarkMs) {
+      await db.prepare('DELETE FROM market_settings WHERE key=?').bind(row.key).run();
+      lifted.push(host);
+    } else down.push({host, since});
+  }
+  await send(digestMessage(tashkentDate(today - day), rows, down, now, lifted));
   return 'sent-now';
 }
 
-export function digestMessage(date: string, rows: {host: string; kind: ImportOutcomeKind; count: number}[], down: {host: string; since: number}[], now: number) {
+/** A down mark with no import attempt for this long is lifted by the daily summary (it says so once). */
+export const staleMarkMs = 7 * day;
+
+export function digestMessage(date: string, rows: {host: string; kind: ImportOutcomeKind; count: number}[], down: {host: string; since: number}[], now: number, lifted: string[] = []) {
   const total = (kind: ImportOutcomeKind) => rows.filter(row => row.kind === kind).reduce((sum, row) => sum + row.count, 0);
   const top = (kind: ImportOutcomeKind) => rows.filter(row => row.kind === kind).sort((a, b) => b.count - a.count)
     .slice(0, 10).map(row => `${escapeHtml(storeName(row.host))} ×${row.count}`).join(', ');
@@ -303,5 +337,6 @@ export function digestMessage(date: string, rows: {host: string; kind: ImportOut
   if (total('failed')) lines.push(`Сбои: ${top('failed')}`);
   if (down.length) lines.push(`Сейчас не работает: ${down.map(item => `${item.host === gatewayHost ? 'шлюз' : escapeHtml(storeName(item.host))} (${minutesText(now - item.since)})`).join(', ')}`);
   else lines.push('Сейчас всё работает.');
+  if (lifted.length) lines.push(`Сняты старые отметки «не работает» (неделю никто не пробовал, статус неизвестен): ${lifted.map(host => escapeHtml(storeName(host))).join(', ')}`);
   return lines.join('\n');
 }

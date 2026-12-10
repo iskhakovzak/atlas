@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {
   classifyImportError, customerLines, digestMessage, eventMessage, gatewayAlive, recordGatewayProbe, recordImport,
-  sendDailyDigest, tashkentDayStart,
+  sendDailyDigest, staleMarkMs, storeOfHost, tashkentDayStart,
 } from '../lib/market/import-monitor.ts';
 
 // Import monitor (owner, 30.10.2026): no request reaches Telegram here; messages are collected from `send`.
@@ -183,6 +183,38 @@ test('the summary goes out once a day after 10:00 Tashkent, about yesterday', as
   assert.match(h.sent[0], /Хотели магазины, которых нет: shein\.com ×2, temu\.com ×1/);
   assert.match(h.sent[0], /Сейчас всё работает\./);
   assert.match(digestMessage('d', [], [{host: 'gateway', since: 0}], 90 * 60_000), /Сейчас не работает: шлюз \(1 ч 30 мин\)/);
+});
+
+test('a success on another host of the store clears its mark (Oh Polly: www failed, us worked)', async () => {
+  assert.equal(storeOfHost('us.ohpolly.com'), storeOfHost('www.ohpolly.com'));
+  assert.equal(storeOfHost('de.tommy.com'), 'tommy.com');
+  assert.notEqual(storeOfHost('www.zara.com'), storeOfHost('www.mango.com'));
+  const h = harness();
+  const fail = {host: 'www.ohpolly.com', url: 'https://www.ohpolly.com/products/a', kind: 'failed', reason: 'blocked', detail: 'x', quiet: true};
+  await recordImport(h.deps(), fail); h.state.now += 1000; await recordImport(h.deps(), fail);
+  await recordImport(h.deps(), {host: 'www.zara.com', url: 'https://www.zara.com/p', kind: 'failed', reason: 'timeout', detail: 'x', quiet: true});
+  await recordImport(h.deps(), {host: 'www.zara.com', url: 'https://www.zara.com/p', kind: 'failed', reason: 'timeout', detail: 'x', quiet: true});
+  assert.equal(h.sent.filter(m => m.startsWith('🔴')).length, 2);
+  h.state.now += 60_000;
+  await recordImport(h.deps(), {host: 'us.ohpolly.com', url: 'https://us.ohpolly.com/products/a', kind: 'ok'});
+  assert.match(h.sent.at(-1), /^🟢 <b>us\.ohpolly\.com<\/b> снова импортируется/);
+  const marks = h.sqlite.prepare("SELECT key FROM market_settings WHERE key LIKE 'import-monitor:down:%'").all().map(row => row.key);
+  assert.deepEqual(marks, ['import-monitor:down:www.zara.com'], 'Zara stays marked: another store');
+});
+
+test('the summary lifts a down mark nobody tested for a week and says so once (Zara, 31.10–10.12.2026)', async () => {
+  const h = harness(Date.UTC(2026, 11, 10, 5, 5)); // 10:05 in Tashkent
+  const old = Date.UTC(2026, 9, 31, 2, 39);
+  h.sqlite.prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)').run('import-monitor:down:www.zara.com', String(old), old, 'import-monitor');
+  h.sqlite.prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)').run('import-monitor:down:www.mediamarkt.de', String(h.state.now - 2 * 86_400_000), 0, 'import-monitor');
+  h.sqlite.prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)').run('import-monitor:down:gateway', String(old), old, 'import-monitor');
+  h.sqlite.prepare('INSERT INTO market_import_outcomes (id,host,kind,url,created_at) VALUES (?,?,?,?,?)').run('z', 'www.zara.com', 'failed', 'https://www.zara.com/p', old);
+  assert.equal(await sendDailyDigest(h.deps()), 'sent-now');
+  assert.match(h.sent[0], /Сейчас не работает: шлюз \([^)]*\), mediamarkt\.de|Сейчас не работает: mediamarkt\.de \([^)]*\), шлюз/);
+  assert.match(h.sent[0], /Сняты старые отметки «не работает» \(неделю никто не пробовал, статус неизвестен\): zara\.com/);
+  const marks = h.sqlite.prepare("SELECT key FROM market_settings WHERE key LIKE 'import-monitor:down:%' ORDER BY key").all().map(row => row.key);
+  assert.deepEqual(marks, ['import-monitor:down:gateway', 'import-monitor:down:www.mediamarkt.de'], 'the gateway mark is the probe’s; a fresh store mark stays');
+  assert.ok(staleMarkMs >= 7 * 86_400_000);
 });
 
 // The 10-minute signed call now comes from the VPS timer (scripts/vps-import-monitor.mjs, tests/vps-internal-jobs.test.mjs).
