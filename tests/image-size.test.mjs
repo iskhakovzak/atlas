@@ -64,3 +64,18 @@ test('sizedSrcSet offers the half, two-thirds and full copies only when the stor
   // Wolverine has one preset at or under 600 px: nothing to choose from.
   assert.equal(sizedSrcSet('https://thekit.wolverineworldwide.com/match/media_lookup/X?preset=dw-large', 600), undefined);
 });
+
+test('adidas: a doubled file name from the eBay feed is shown and saved once; the photo is resized as before', async () => {
+  const { undoubledAdidasFile } = await import('../lib/market/image-size.ts');
+  const doubled = 'https://assets.adidas.com/images/6e274800a8f9461e8b550ebfe797937b_9366/KT3301_000_plp_model.jpgKT3301_000_plp_model.jpg';
+  assert.equal(undoubledAdidasFile('/images/6e274800a8f9461e8b550ebfe797937b_9366/KT3301_000_plp_model.jpgKT3301_000_plp_model.jpg'),
+    '/images/6e274800a8f9461e8b550ebfe797937b_9366/KT3301_000_plp_model.jpg');
+  assert.equal(undoubledAdidasFile('/images/x/a.jpgb.jpg'), '/images/x/a.jpgb.jpg', 'two different names are left alone');
+  assert.equal(sizedImage(doubled, 300), 'https://assets.adidas.com/images/w_300,f_auto,q_auto/6e274800a8f9461e8b550ebfe797937b_9366/KT3301_000_plp_model.jpg');
+  // A transformation already at or under the size is kept, with the single name.
+  assert.equal(sizedImage('https://assets.adidas.com/images/w_280,f_auto,q_auto/abc_9366/A1_01.jpgA1_01.jpg', 600),
+    'https://assets.adidas.com/images/w_280,f_auto,q_auto/abc_9366/A1_01.jpg');
+  // A normal address is returned exactly as given when nothing changes.
+  const plain = 'https://assets.adidas.com/images/w_280,f_auto,q_auto/abc_9366/A1_01.jpg';
+  assert.equal(sizedImage(plain, 600), plain);
+});

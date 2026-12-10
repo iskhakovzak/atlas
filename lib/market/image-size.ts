@@ -16,6 +16,12 @@ const EBAY_SIZES = [140, 225, 300, 400, 500, 640, 960, 1600];
 // next to it is 2-5 times lighter.
 const DEMO_JPG = /^\/images\/(sneaker|backpack|headphones)\.jpg$/;
 
+/** eBay's feed of the official adidas store doubles the file name ("…/KT3301_000_plp_model.jpgKT3301_000_plp_model.jpg",
+ * seen 11.12.2026). The CDN still answers it, but the single name is the real address: shown and saved that way. */
+export function undoubledAdidasFile(pathname: string): string {
+  return pathname.replace(/\/([^/]+\.(?:jpe?g|png|webp))\1$/i, '/$1');
+}
+
 export function sizedImage(src: string, px: number): string {
   if (DEMO_JPG.test(src)) return src.replace(/\.jpg$/, '.webp');
   if (!src || !/^https:\/\//i.test(src) || !(px > 0)) return src;
@@ -48,13 +54,15 @@ export function sizedImage(src: string, px: number): string {
   // original). A bare one gets a width with the automatic format and quality; a transformation with the automatic
   // format keeps its settings and only its width (and the height beside it, in proportion) shrinks, never grows.
   if (host === 'assets.adidas.com' && url.pathname.startsWith('/images/')) {
+    const single = undoubledAdidasFile(url.pathname), doubled = single !== url.pathname;
+    url.pathname = single;
     const first = url.pathname.split('/')[2] ?? '';
     if (/^[0-9a-f]{32}_[0-9a-z]+$/i.test(first)) {
       url.pathname = url.pathname.replace(/^\/images\//, `/images/w_${size},f_auto,q_auto/`);
       return url.toString();
     }
     const width = Number(first.match(/(?:^|,)w_(\d+)(?=,|$)/)?.[1]);
-    if (!width || width <= size || !/(?:^|,)f_auto(?=,|$)/.test(first)) return src;
+    if (!width || width <= size || !/(?:^|,)f_auto(?=,|$)/.test(first)) return doubled ? url.toString() : src;
     const height = Number(first.match(/(?:^|,)h_(\d+)(?=,|$)/)?.[1]);
     const next = first.replace(/(^|,)w_\d+(?=,|$)/, `$1w_${size}`)
       .replace(/(^|,)h_\d+(?=,|$)/, (_whole, lead: string) => `${lead}h_${Math.round(height * size / width)}`);
