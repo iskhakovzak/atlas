@@ -32,7 +32,10 @@ export function ProductGallery({ product, images, activeImage, onImageChange, lo
   const [selection, setSelection] = useState('');
   const [failed, setFailed] = useState<string[]>([]);
   // Photos still on their way show a soft sheen in their place and then settle in (motion.css, 29 October 2026).
-  const [loaded, setLoaded] = useState<string[]>([]);
+  // Not the first one: it is the page's largest paint, and the server HTML hid it (opacity 0) until the script ran.
+  // On a phone the photo arrived in 0.7 s and was drawn 2.8 s later (Lighthouse, /catalog/p/*, 10.12.2026); it now
+  // shows as it loads, and the sheen stays for the photos after it.
+  const [loaded, setLoaded] = useState<string[]>(() => photos.slice(0, 1));
   const markLoaded = (photo: string) => setLoaded(current => current.includes(photo) ? current : [...current, photo]);
   const [dragging, setDragging] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
