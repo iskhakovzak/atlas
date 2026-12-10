@@ -17,6 +17,7 @@ import type {Order} from '@/lib/market/domain';
 import {TelegramBellLink} from './telegram-notices-link';
 import {PushBellLink} from './push-toggle';
 import './notice-panel.css';
+import {useBackToClose} from '@/components/use-back-to-close';
 
 const panelCopy=/*@__PURE__*/withCyrillic({
   ru:{action:'Нужно ваше действие',updates:'Последние обновления',reasons:{extra:'Нужна доплата',change:'Ответьте на изменение заказа',payment:'Завершите оплату'} as Record<OrderAttention,string>,order:'Позиция',open:'Открыть',document:'Открыть документ',reply:'Открыть ответ',all:'Все уведомления',close:'Закрыть уведомления',read:'Отметить все прочитанными',nothing:'Других обновлений нет.',none:'Новых уведомлений нет',emptyCta:'Заказать по ссылке',today:'Сегодня',yesterday:'Вчера',earlier:'Раньше'},
@@ -52,6 +53,7 @@ export function NotificationsSheet({open,onOpenChange,bell}:{open:boolean;onOpen
   const waiting=new Map(panel.action.some(item=>item.reason==='payment')?groupOrders(state.orders).flatMap(group=>group.payment?[[group.key,group.payment.amount] as const]:[]):[]);
   const toPay=(order:{id:string;batchId?:string})=>waiting.get(order.batchId?'batch:'+order.batchId:'order:'+order.id);
   const close=()=>onOpenChange(false);
+  useBackToClose(open,close);
   const orderOf=new Map(state.orders.map(order=>[order.id,order]));
   // Updates by day (today, yesterday, earlier); the headings show only when there is more than one group.
   const days=(['today','yesterday','earlier'] as Day[]).map(day=>({day,items:panel.updates.filter(item=>dayOf(item.at)===day)})).filter(group=>group.items.length);

@@ -35,6 +35,7 @@ import { CatalogMore, CatalogPagination } from './catalog-pagination';
 import { firstPageEager, firstPageHigh, type CatalogFirstView } from '@/lib/market/catalog-first-page';
 import { LazyProductSheet, preloadProductSheet } from './product-sheet-lazy';
 import { useSheetSide } from './use-sheet-side';
+import { useBackToClose } from '@/components/use-back-to-close';
 import {uzText} from '@/lib/market/uz-cyrl';
 import {isUzbek} from '@/lib/market/i18n';
 
@@ -84,6 +85,8 @@ export function CatalogView({ mode, initial, lang, store, firstPage }: { mode: '
   const [selected, setSelected] = useState<Product | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [draftFilters, setDraftFilters] = useState<CatalogQuery | null>(null);
+  // Back closes the filters on a phone instead of leaving the catalog (components/use-back-to-close.ts).
+  useBackToClose(draftFilters !== null, () => setDraftFilters(null));
   const [saving] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const gridRef = useRef<HTMLElement>(null);

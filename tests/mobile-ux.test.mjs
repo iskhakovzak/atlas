@@ -66,3 +66,25 @@ test('words typed where a link belongs get the store and the catalog, on the hom
   assert.match(help, /href=\{'\/catalog\?q=' \+ encodeURIComponent\(search\)\} onClick=\{onLeave\}/);
   assert.match(source('app/link-inputs.css'), /\.words-help \.btn \{[^}]*min-height: 44px/);
 });
+
+test('back closes an open sheet; a page opened from the sheet takes its history entry without the mark', async () => {
+  const writes = [];
+  globalThis.window = { history: { state: { atlasSheet: true, __vinext_scrollY: 120 }, replaceState(state) { writes.push(state); this.state = state; } } };
+  try {
+    const { leaveSheetEntry } = await import('../components/use-back-to-close.ts');
+    assert.equal(leaveSheetEntry(), true, 'inside a sheet: replace the entry');
+    assert.deepEqual(writes.at(-1), { __vinext_scrollY: 120 }, 'the mark comes off, the router state stays');
+    assert.equal(leaveSheetEntry(), false, 'no sheet entry: a plain push');
+  } finally { delete globalThis.window; }
+  // The four sheets of a phone: the link sheet, notifications, the catalog filters and a product opened from the home rail.
+  assert.match(source('app/link-sheet.tsx'), /useBackToClose\(open,\(\)=>change\(false\)\);/);
+  assert.match(source('app/link-sheet.tsx'), /const replace=leaveSheetEntry\(\);[\s\S]*if\(replace\)router\.replace\(href\);else router\.push\(href\);/);
+  assert.match(source('app/notifications-sheet.tsx'), /useBackToClose\(open,close\);/);
+  assert.match(source('app/catalog-view.tsx'), /useBackToClose\(draftFilters !== null, \(\) => setDraftFilters\(null\)\);/);
+  assert.match(source('app/home-catalog.tsx'), /useBackToClose\(selected!==null,\(\)=>setSelected\(null\)\);/);
+  // Every site link inside a sheet replaces the sheet's entry instead of pushing after it.
+  assert.match(source('components/site-link.tsx'), /if \(leaveSheetEntry\(\)\) router\.replace\(href\); else router\.push\(href\);/);
+  const hook = source('components/use-back-to-close.ts');
+  assert.match(hook, /__vinext_scrollY: window\.scrollY/, 'the scroll is kept in the entry the router comes back to');
+  assert.match(hook, /window\.setTimeout\(\(\) => \{/, 'pushed a tick later: no stray entry from a development double mount');
+});
