@@ -72,3 +72,18 @@ test('admin export reports absent VAT schema while carrying the existing data', 
   assert.equal(Object.hasOwn(backup.tables, 'market_vat_scenarios'), false);
   assert.ok(Array.isArray(backup.tables.market_order_finance));
 });
+
+test('admin export carries the current catalog version only, not the retired chunk rows', async () => {
+  const h = routeHarness();
+  const {GET} = await h.route('app/api/backup/route.ts');
+  const put = h.db.sqlite.prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)');
+  const live = 'catalog.chunk.' + 'a'.repeat(32) + '.0', retired = 'catalog.chunk.' + 'b'.repeat(32) + '.0';
+  put.run('catalog', JSON.stringify({atlasCatalogStorage: 'atlas.catalog.chunks.v1', metadata: {}, chunks: [live], decodedBytes: 1}), 1, 'test');
+  put.run(live, '{"entries":[]}', 1, 'test');
+  put.run(retired, '{"entries":[]}', 1, 'test');
+  put.run('pricing-note', 'kept', 1, 'test');
+  const backup = await (await h.call(GET, {url: '/api/backup', cookie: h.signIn(owner)})).json();
+  const keys = backup.tables.market_settings.map(row => row.key);
+  assert.ok(keys.includes('catalog') && keys.includes(live) && keys.includes('pricing-note'));
+  assert.equal(keys.includes(retired), false, '418 MB of retired versions on 10.12.2026');
+});
