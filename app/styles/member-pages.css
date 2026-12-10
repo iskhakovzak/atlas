@@ -698,7 +698,7 @@ details[open] > summary .disclosure-chevron { transform: rotate(180deg); }
 /* Reviewable palette and interaction layer: keeps product data and workflows untouched. */
 .warehouse-issue-resolution input{accent-color:var(--c-brand)}
 .status-badge.needs-action{display:inline-flex;align-items:center;gap:7px}
-.status-badge.needs-action::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#9a6a14;box-shadow:0 0 0 3px #f5e8c8;animation:atlas-status-pulse 2s ease-out infinite}
+.status-badge.needs-action::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#9a6a14;box-shadow:0 0 0 3px #f5e8c8;animation:atlas-status-pulse 2s ease-in-out infinite}
 .order-id-copy{display:inline-flex;align-items:center;gap:5px;min-width:0}
 .copy-text-btn{position:relative;display:inline-grid;place-items:center;width:var(--h-sm);height:var(--h-sm);padding:0;border:0;border-radius:50%;background:transparent;color:var(--link);cursor:pointer}
 .copy-text-btn::after{content:"";position:absolute;inset:-2px}
