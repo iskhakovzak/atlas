@@ -3,9 +3,9 @@ import { HomeCatalog } from './home-catalog';
 import type { Metadata } from 'next';
 import { pageLocale } from './page-locale';
 import { publicMetadata } from './route-metadata';
-import { preconnect } from 'react-dom';
+import { preconnect, preload } from 'react-dom';
 import { loadPublicCatalogList } from '@/lib/market/public-catalog-server';
-import { homeCatalogPreview, homeRailPhotoOrigins, type HomeCatalogPreview } from '@/lib/market/catalog-teaser';
+import { homeCatalogPreview, homeRailLeadPhoto, homeRailPhotoOrigins, type HomeCatalogPreview } from '@/lib/market/catalog-teaser';
 // The home page's own styles (app/styles/home-only.css): the build links them with the page's CSS, so other pages do
 // not load them (tests/css-split.test.mjs).
 import './styles/home-only.css';
@@ -25,5 +25,9 @@ async function homePreview(): Promise<HomeCatalogPreview | null> {
 export default async function Page() {
   const preview = await homePreview();
   for (const origin of homeRailPhotoOrigins(preview)) preconnect(origin);
+  // On a phone the first rail photo is the largest paint, and its card renders only after hydration: the page asks for
+  // the very file the card's <img> picks (same srcset, sizes and referrer policy), so it is there when the card arrives.
+  const lead = homeRailLeadPhoto(preview);
+  if (lead) preload(lead.href, { as: 'image', imageSrcSet: lead.imageSrcSet, imageSizes: lead.imageSizes, fetchPriority: 'high', referrerPolicy: 'no-referrer' });
   return <Marketplace view="catalog"><HomeCatalog initialPreview={preview}/></Marketplace>;
 }

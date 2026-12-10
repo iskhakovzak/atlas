@@ -9,7 +9,7 @@ import { useMarket } from '@/lib/market/store';
 import { catalogCopy } from '@/lib/market/catalog-copy';
 import { catalogItems } from '@/lib/market/catalog-query';
 import { homeCatalogTeaserSize } from '@/lib/market/catalog-summary';
-import { rankedHomeCatalog, type HomeCatalogPreview } from '@/lib/market/catalog-teaser';
+import { homeRailEagerCards, homeRailPhotoSizes, rankedHomeCatalog, type HomeCatalogPreview } from '@/lib/market/catalog-teaser';
 import type { Locale } from '@/lib/market/i18n';
 import { CatalogCard } from './catalog-card';
 import { preloadProductSheet } from './product-sheet-lazy';
@@ -70,6 +70,6 @@ export function CatalogTeaser({ select, preview }: { select: (product: Product) 
       {edges.scrolls && <span className="home-rail-pager"><button type="button" className="icon-btn" aria-label={cc.teaserPrev} aria-controls={trackId} disabled={edges.start} onClick={() => page(-1)}><ChevronLeft size={20} aria-hidden="true" /></button><button type="button" className="icon-btn" aria-label={cc.teaserNext} aria-controls={trackId} disabled={edges.end} onClick={() => page(1)}><ChevronRight size={20} aria-hidden="true" /></button></span>}
       <Link className="home-rail-all" href="/catalog">{total >= countFrom ? cc.viewAll(total) : cc.viewAllShort}<ArrowRight size={16} aria-hidden="true" /></Link>
     </div>
-    <div className="home-rail-track" id={trackId} ref={track} onPointerEnter={preloadProductSheet} onFocus={preloadProductSheet}>{shown.map((item) => <CatalogCard key={item.product.id} item={item} locale={locale} select={select} variant="compact" saved={state.favorites.includes(item.product.id)} canSave={ready} saving={saving !== null} onSave={() => void save(item.product)} />)}</div>
+    <div className="home-rail-track" id={trackId} ref={track} onPointerEnter={preloadProductSheet} onFocus={preloadProductSheet}>{shown.map((item, index) => <CatalogCard key={item.product.id} item={item} locale={locale} select={select} variant="compact" priority={index === 0 ? 'high' : index < homeRailEagerCards ? 'eager' : undefined} photoSizes={homeRailPhotoSizes} saved={state.favorites.includes(item.product.id)} canSave={ready} saving={saving !== null} onSave={() => void save(item.product)} />)}</div>
   </section></TooltipProvider>;
 }

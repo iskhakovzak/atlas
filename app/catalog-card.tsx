@@ -62,13 +62,15 @@ export type CatalogCardProps = {
   guestSave?: boolean;
   /** The first cards of the catalog: the photo loads at once ('eager'), the first row asked first ('high'). */
   priority?: 'high' | 'eager';
+  /** `sizes` of a priority photo in a compact card (the home rail: homeRailPhotoSizes); a lazy one picks by its box. */
+  photoSizes?: string;
 };
 
 /**
  * One catalog product. The whole card opens the product sheet (an unconfirmed price too: the sheet says so and the
  * order flow fetches the price again); "В корзину" on a computer and the round "+" on a phone go to the variant choice.
  */
-export function CatalogCard({ item, locale, lang, select, saved, canSave, saving, onSave, signals = [], inCart = false, speed = catalogDeliverySpeed, variant = 'full', guestSave = false, priority }: CatalogCardProps) {
+export function CatalogCard({ item, locale, lang, select, saved, canSave, saving, onSave, signals = [], inCart = false, speed = catalogDeliverySpeed, variant = 'full', guestSave = false, priority, photoSizes }: CatalogCardProps) {
   const { product, referenceUsd, discount } = item;
   const { pricing } = useMarket();
   const copy = dealCopy(locale), cc = catalogCopy[locale];
@@ -128,7 +130,7 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
     // The whole card is one button (phrasing content only, so spans), with the heart beside it, not inside.
     return <article className="find-card find-card-compact" data-saved={saved || undefined} onPointerDown={preload}>
       <button type="button" className="find-compact" onClick={open} aria-label={cc.open(name)} aria-describedby={costs ? priceId : undefined}>
-        <span className="find-visual"><span className="find-photo"><ProductImage product={product} decorative locale={locale} /></span>{storeBadge}</span>
+        <span className="find-visual"><span className="find-photo"><ProductImage product={product} decorative locale={locale} priority={priority} sizes={photoSizes} /></span>{storeBadge}</span>
         <span className="find-content">
           {/* Plain text here: a focusable tooltip trigger inside the card's button would be nested interactive content. */}
           <span className="find-meta"><span className="find-store">{officialText ? <span className="find-official"><BadgeCheck size={14} aria-hidden="true" />{official}</span> : storeName}</span>{item.topDeal && <span className="card-chip card-chip-top"><Flame size={12} aria-hidden="true" />{copy.topDeal}</span>}</span>
