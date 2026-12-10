@@ -1606,9 +1606,21 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
       return undefined;
     } catch { return undefined; }
   };
+  /** The page's own address (`<link rel="canonical">` or og:url, on the link's host), taken as the link only when no
+   *  product on the page names the link itself: Apple's buy pages describe the product at the carrier option's
+   *  address (…/256gb-silver → …/256gb-silver-unlocked) and declare that address canonical (10.12.2026). */
+  let pageAlias: string | undefined;
+  const isPageAlias = (value: unknown) => {
+    if (!pageAlias || typeof value !== 'string') return false;
+    try {
+      const candidate = new URL(value, sourceUrl), alias = new URL(pageAlias);
+      const host = (url: URL) => url.hostname.replace(/^www\./, ''), path = (url: URL) => url.pathname.replace(/\/$/, '') || '/';
+      return candidate.protocol === 'https:' && host(candidate) === host(alias) && path(candidate) === path(alias) && candidate.search === alias.search;
+    } catch { return false; }
+  };
   const sameListing = (value: unknown) => {
     const relation = listingRelation(value);
-    return relation === 'same' || relation === 'broader' && soleProductPage;
+    return relation === 'same' || relation === 'broader' && soleProductPage || isPageAlias(value);
   };
   /** A link without a query and an address of the same page that chooses an option in its query (`?color=166`,
    *  `?size=39&system=EU`): that page with one of its options. Used only for the linked product's own offers and sizes. */
@@ -1642,6 +1654,7 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
   }
   const productNodes = nodes.filter(n => [n['@type']].flat().some(t => t === 'Product' || t === 'ProductGroup'));
   soleProductPage = productNodes.length === 1;
+  const declaredPage = html.match(/<link\b[^>]*\brel\s*=\s*["']?canonical\b[^>]*>/i)?.[0].match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] ?? meta['og:url'];
   // Calvin Klein's European stores spell the key "Offers" (8.12.2026): the same offers, read as such.
   for (const node of productNodes) if (node.offers === undefined && node.Offers !== undefined) node.offers = node.Offers;
   const offerUrls = (node: Record<string, unknown>) => [node.offers].flat().map(offer =>
@@ -1662,6 +1675,12 @@ export function extractProduct(html: string, sourceUrl: string): Extracted {
     && node.hasVariant.some((child: Record<string, unknown>) => child && [child.url, ...offerUrls(child)].some(value => listingRelation(value) === 'refines'));
   // An ItemList can give its recommendations fragment IDs on the current page. Only a product or offer URL
   // that identifies this page can override its explicit SearchResultsPage or CollectionPage declaration.
+  if (declaredPage && !productNodes.some(matchesNode)) {
+    try {
+      const page = new URL(declaredPage.replace(/&amp;/g, '&'), sourceUrl), host = (url: URL) => url.hostname.replace(/^www\./, '');
+      if (page.protocol === 'https:' && host(page) === sourceHost) pageAlias = page.href;
+    } catch { /* not an address */ }
+  }
   const declaresCollection = nodes.some(node => [node['@type']].flat().some(type =>
     typeof type === 'string' && /(?:^|\/)(?:CollectionPage|SearchResultsPage)$/.test(type)) && sameListing(node.url));
   if (declaresCollection && !/^product(?:\.|$)/i.test(meta['og:type'] ?? '') && !productNodes.some(node =>
