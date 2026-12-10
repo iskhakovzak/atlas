@@ -148,6 +148,8 @@ try {
   const count = "document.querySelectorAll('.catalog-results :is(.pcard, .find-card):not(.pcard-skeleton):not(.catalog-skeleton-card)').length";
   await eventually(`location.pathname === '/catalog' && ${count} > 0`, "catalog products");
   const total = await evaluate(count);
+  // The cards come with the HTML, the quick category chips only after hydration: wait for the chip, or the click is lost.
+  await eventually("[...document.querySelectorAll('.catalog-categories button')].some((item) => item.textContent?.trim().startsWith('Обувь'))", "catalog category chips");
   await evaluate(
     "[...document.querySelectorAll('.catalog-categories button')].find((item) => item.textContent?.trim().startsWith('Обувь'))?.click()",
   );
