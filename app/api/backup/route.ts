@@ -47,7 +47,12 @@ export async function GET(request: Request) {
     const missingAccountingTables = accountingTables.filter(table => !availableNames.has(table));
     const tables = [...operatingTables, ...accountingTables.filter(table => availableNames.has(table))];
     // The one batch keeps the selected data tables at a consistent point in time.
-    const result = await db.batch(tables.map(table => db.prepare(`SELECT * FROM ${table}`)));
+    // market_settings also stores the catalog in chunk rows, one set per catalog version (a day of retired versions is
+    // kept for readers): the export takes the current version's chunks only. All versions together were 418 MB on
+    // 10.12.2026, more than this 2 GB process can turn into one JSON answer.
+    const result = await db.batch(tables.map(table => db.prepare(table === 'market_settings'
+      ? `SELECT * FROM market_settings WHERE key NOT GLOB 'catalog.chunk.*' OR key IN (SELECT value FROM json_each((SELECT CASE WHEN json_valid(value) THEN value ELSE '{"chunks":[]}' END FROM market_settings WHERE key='catalog'),'$.chunks'))`
+      : `SELECT * FROM ${table}`)));
     const data = Object.fromEntries(tables.map((table, index) => [table, result[index].results]));
     const count = result.reduce((sum, row) => sum + row.results.length, 0);
     const createdAt = Date.now();
