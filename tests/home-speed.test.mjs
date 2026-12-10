@@ -32,3 +32,24 @@ test('the home page sends the rail with itself and the rail asks the server only
   const rail = source('app/home-catalog.tsx');
   assert.match(rail, /if\(initialPreview\)\{queueMicrotask\(\(\)=>\{applyPublicPricing\(initialPreview\.pricing\);setPreview\(initialPreview\)\}\);return;\}\r?\n\s*const controller=new AbortController\(\);/);
 });
+
+test('the page preloads the first rail photo as the very file its card picks, and that card loads it at once', async () => {
+  const { homeRailLeadPhoto, homeRailPhotoSizes, homeRailEagerCards } = await import('../lib/market/catalog-teaser.ts');
+  const { sizedImage, sizedSrcSet } = await import('../lib/market/image-size.ts');
+  assert.equal(homeRailLeadPhoto(null), null);
+  assert.equal(homeRailLeadPhoto(preview('/demo/shoe.jpg')), null, 'a local demo photo is not preloaded');
+  const photo = 'https://i.ebayimg.com/images/g/ipcAAeSwqR5q33EK/s-l1600.jpg';
+  const lead = homeRailLeadPhoto(preview(photo, 'https://m.media-amazon.com/images/I/a._AC_SL1500_.jpg'));
+  // ProductImage asks for `size` 600 with this srcset; the same sizes on both sides make the browser pick the same file.
+  assert.deepEqual(lead, { href: sizedImage(photo, 600), imageSrcSet: sizedSrcSet(photo, 600), imageSizes: homeRailPhotoSizes });
+  assert.match(lead.imageSrcSet, /s-l300\.webp 300w, .*s-l640\.webp 600w$/);
+  assert.equal(homeRailEagerCards, 2);
+  assert.equal(homeRailPhotoSizes, '(min-width: 1024px) 260px, (min-width: 761px) 24vw, calc(42vw - 13px)');
+
+  const page = source('app/page.tsx');
+  assert.match(page, /if \(lead\) preload\(lead\.href, \{ as: 'image', imageSrcSet: lead\.imageSrcSet, imageSizes: lead\.imageSizes, fetchPriority: 'high', referrerPolicy: 'no-referrer' \}\);/);
+  // The preload must carry the card's referrer policy, or the browser fetches the photo a second time.
+  assert.match(source('app/market-ui.tsx'), /referrerPolicy="no-referrer"/);
+  assert.match(source('app/catalog-teaser.tsx'), /priority=\{index === 0 \? 'high' : index < homeRailEagerCards \? 'eager' : undefined\} photoSizes=\{homeRailPhotoSizes\}/);
+  assert.match(source('app/catalog-card.tsx'), /<span className="find-photo"><ProductImage product=\{product\} decorative locale=\{locale\} priority=\{priority\} sizes=\{photoSizes\} \/><\/span>/);
+});
