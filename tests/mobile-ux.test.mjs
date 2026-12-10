@@ -109,3 +109,15 @@ test('waiting photos and the action dot animate on the compositor, so a page goe
   assert.doesNotMatch(motion, /atlas-photo-wait[^}]*background-position/);
   assert.match(source('app/experience.css'), /@keyframes atlas-status-pulse\{0%,100%\{transform:scale\(1\)\}50%\{transform:scale\(\.7\)\}\}/);
 });
+
+test('the stores search answers each letter at once: the 226 stores are filtered from a deferred query and memoized grids', () => {
+  const page = source('app/stores-directory.tsx');
+  assert.match(page, /const search = normalizeSearch\(useDeferredValue\(query\)\);/);
+  // Each store's searchable text is normalized once per language, not on every letter.
+  assert.match(page, /const searchTexts = useMemo\(\(\) => new Map\(storeBrands\.map\(\(brand\) => \[brand\.key, normalizeSearch\(/);
+  assert.match(page, /const list = useMemo\(\(\) => searched\.filter\(/);
+  assert.match(page, /const groups = useMemo\(\(\) => storeFocusOrder\.map\(/);
+  assert.match(page, /const StoreGrid = memo\(function StoreGrid\(/);
+  // The field itself keeps the immediate value.
+  assert.match(page, /<input ref=\{searchField\} type="search" aria-label=\{c\.search\} value=\{query\}/);
+});
