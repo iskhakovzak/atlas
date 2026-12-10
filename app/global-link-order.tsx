@@ -68,6 +68,8 @@ import { brandForHost, heroStores, storeBrands, storefrontLabel, storefrontUrl }
 import { departmentLabel, displayBrand, displayOptionValue, productTitle } from "@/lib/market/product-name";
 import { browserStorage as catalogStorage, catalogItemHref, productPath, rememberPendingFavorite } from "@/lib/market/catalog-links";
 import { ShareButton } from "./share-button";
+import { WordsHelp, wordsNotLink } from "./words-help";
+import { looksLikeLink } from "@/lib/market/shared-link";
 import { loginPath } from "@/lib/auth/return-to";
 import { dealCopy } from "@/lib/market/deal-copy";
 import { StoreBadge, StoreLogo } from "./store-logo";
@@ -1171,7 +1173,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   function openLink(value = url) {
     replacementAttempt.current += 1;
     const link = orderLinkIn(value);
-    if (!link) { setLinkError(invalidLinkText); setShowSourceForm(true); return; }
+    // Words instead of a link («кроссовки nike»): say what a link is, and offer the store and the catalog under it.
+    if (!link) { const typed = value.trim(); setLinkError(typed && !looksLikeLink(typed) ? wordsNotLink(lang) : invalidLinkText); setShowSourceForm(true); return; }
     resumeEditedLink.current = "";
     setLinkError("");
     setUrl(link);
@@ -1660,6 +1663,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         <button className="btn primary lo-link-submit" disabled={busy}>{busy ? <Loader2 className="spin" size={18} aria-hidden="true" /> : null}{busy ? c.get : lc.calculate}</button>
       </form>}
       {(showSourceForm || (!requestedUrl && resumeChecked)) && linkError && <p id="source-url-error" className="basket-consent-error" role="alert">{linkError}</p>}
+      {(showSourceForm || (!requestedUrl && resumeChecked)) && linkError === wordsNotLink(lang) && <WordsHelp text={url.trim()} locale={lang} />}
       {(showSourceForm || (!requestedUrl && resumeChecked)) && !source && !busy && <><div className="lo-hints"><p>{lc.hint}</p><div className="home-hero-links"><Link href="/batch-import">{lc.batch}</Link></div></div>
         {/* Unfinished items from this device: back to the choice in one tap; the total is worked out again there. */}
         {recentDrafts.length > 0 && <section className="lo-recent" aria-labelledby="lo-recent-title">
