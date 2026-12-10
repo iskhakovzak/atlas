@@ -88,3 +88,24 @@ test('the operator still reads the notes and the assignment through /api/operati
   assert.equal(order.staffNotes[0].author, staffEmail);
   assert.equal(order.assignment.team, 'Закупки');
 });
+
+test('a problem case reaches the customer as its status only: no proposed refund and no case history', async () => {
+  const {orderNeedsOperatorAttention, parseState} = await import('../lib/market/domain.ts');
+  const now = Date.now();
+  const state = stateWithStaffWork(now);
+  const event = {id: 'e1', at: now, category: 'merchant', status: 'refund-review', proposedRefund: 250000};
+  state.orders[0] = {...state.orders[0], issueCase: {category: 'merchant', status: 'refund-review', proposedRefund: 250000, updatedAt: now, history: [event]}};
+  const shown = customerOrder(state.orders[0]);
+  assert.deepEqual(shown.issueCase, {category: 'merchant', status: 'refund-review', updatedAt: now, history: []});
+  assert.equal(JSON.stringify(customerState(state)).includes('250000'), false, 'the proposed refund is not in the answer');
+  // The customer's tabs read the same as before, and the account still passes its own schema.
+  assert.equal(orderNeedsOperatorAttention(shown), orderNeedsOperatorAttention(state.orders[0]));
+  assert.doesNotThrow(() => parseState(JSON.stringify(customerState(state))));
+  // The stored order keeps the case as the operators wrote it.
+  assert.equal(state.orders[0].issueCase.proposedRefund, 250000);
+  assert.equal(state.orders[0].issueCase.history.length, 1);
+  // A case without internal details is passed through as it is.
+  const plain = {...state.orders[0], issueCase: {category: 'stalled', status: 'open', updatedAt: now, history: []}};
+  delete plain.staffNotes; delete plain.assignment;
+  assert.equal(customerOrder(plain), plain);
+});
