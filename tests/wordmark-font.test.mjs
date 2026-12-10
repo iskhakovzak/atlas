@@ -79,7 +79,7 @@ test('Manrope draws only letters the subset has', () => {
   for (const file of readdirSync(new URL('app/', root)).filter((f) => f.endsWith('.tsx'))) {
     for (const m of source('app/' + file).matchAll(/className="wordmark"[^>]*>([^<{]*)/g)) texts.push([file, m[1]]);
   }
-  texts.push(['app/ambient.css', source('app/ambient.css').match(/\.ambient-mark::before\s*\{\s*content:\s*"([^"]*)"/)[1]]);
+  // The backdrop watermarks are outlines since 10.12.2026 (app/ambient-backdrop.tsx), not Manrope text.
   assert.ok(texts.length >= 4, 'header, footer, sign-in return and invoice wordmarks found');
   for (const [file, text] of texts) for (const ch of text) assert.ok(allowed.has(ch), `${file}: "${ch}" in the wordmark is not in app/fonts/manrope-atlas.woff2 (add it to WORDMARK_TEXT in scripts/wordmark-font.mjs)`);
   // Manrope is used only through these elements (the layout CSS and the files split out of it).

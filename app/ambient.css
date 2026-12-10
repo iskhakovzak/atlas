@@ -19,15 +19,14 @@ html[data-theme="dark"] .ambient {
 @keyframes ambient-drift-a { to { transform: translate3d(6vmax, 4vmax, 0) scale(1.08); } }
 @keyframes ambient-drift-b { to { transform: translate3d(-5vmax, -6vmax, 0) scale(.94); } }
 
-/* Watermarks: the Atlas wordmark (Manrope, like the header), large, tilted and nearly transparent. */
+/* Watermarks: the Atlas wordmark, large, tilted and nearly transparent. Outlines of the mark (app/ambient-backdrop.tsx),
+   not text: no font to wait for, nothing for page-text readers, crawlers or copy-paste, and no "largest contentful paint".
+   1.1em tall puts the word at the height the Manrope text had (0.73em); font-size below still sets each mark's size. */
+.ambient-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 .ambient-mark {
-  position: absolute; display: inline-flex; align-items: flex-start; gap: .02em;
+  position: absolute; display: block; width: auto; height: 1.1em; overflow: visible;
   color: var(--amb-mark); opacity: var(--amb-mark-a); transform: rotate(-14deg); transform-origin: center;
-  font-family: "Manrope Variable", Manrope, sans-serif; font-weight: 800; letter-spacing: -.06em; line-height: 1; white-space: nowrap;
 }
-/* The word is generated content, not text: page-text readers, crawlers and copy-paste skip it (it read "atlasatlasatlas"). */
-.ambient-mark::before { content: "atlas"; }
-.ambient-mark svg { width: .42em; height: .42em; margin-top: .06em; }
 .ambient-mark-1 { top: 14%; right: -3vw; font-size: clamp(140px, 17vw, 300px); }
 .ambient-mark-2 { bottom: 6%; left: -4vw; font-size: clamp(160px, 21vw, 380px); }
 .ambient-mark-3 { top: 52%; left: 38%; font-size: clamp(90px, 9vw, 160px); transform: rotate(-14deg) translateX(-50%); opacity: calc(var(--amb-mark-a) * .8); }

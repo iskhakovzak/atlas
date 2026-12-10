@@ -36,3 +36,13 @@ test('a catalog product can be shared: the system share sheet, or its link copie
   assert.match(button, /document\.execCommand\('copy'\)/, 'web views that refuse the Clipboard API still copy');
   assert.match(source('app/styles/link-pages.css'), /\.pd-name-row \.lo-share::after \{ content: ""; position: absolute; inset: -2px; \}/, '44 px to tap, as the heart');
 });
+
+test('the backdrop watermarks are outlines, so a 3.5 % decoration is never the largest contentful paint', () => {
+  const backdrop = source('app/ambient-backdrop.tsx');
+  assert.match(backdrop, /import \{ ARROW_PATH, ARROW_WIDTH, WORD_PATH \} from '\.\.\/scripts\/brand-mark\.mjs';/);
+  assert.match(backdrop, /<symbol id="ambient-word"><path d=\{WORD_PATH\}/);
+  assert.match(backdrop, /<svg key=\{n\} className=\{`ambient-mark ambient-mark-\$\{n\}`\} viewBox=\{markBox\}><use href="#ambient-word" \/><\/svg>/);
+  const css = source('app/ambient.css');
+  assert.doesNotMatch(css, /\.ambient-mark::before/, 'no generated text');
+  assert.doesNotMatch(css, /\.ambient-mark \{[^}]*font-family/, 'no font to wait for');
+});
