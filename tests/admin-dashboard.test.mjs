@@ -204,3 +204,12 @@ test('dismissal is scoped to the exact alert, survives a refresh and does not hi
  assert.equal(splitAttention(build([{...tickets[0],updatedAt:ticketAt+day},tickets[1]]),hidden).attention.length,2);
  assert.equal(splitAttention(build(tickets),new Set()).attention.length,2);
 });
+
+test('an ended store listing is not a catalog check error on the overview', async () => {
+  const { catalogCheckFailed } = await import('../lib/market/admin-dashboard.ts');
+  const draft = { lastCheckError: 'Объявление eBay больше недоступно. Проверьте ссылку или выберите другое объявление.' };
+  assert.equal(catalogCheckFailed({ queueState: 'published', refresh: { status: 'sold-out' }, draft }), false, '149 ended eBay listings, 10.12.2026');
+  assert.equal(catalogCheckFailed({ queueState: 'published', refresh: { status: 'failed' }, draft: { lastCheckError: 'timeout' } }), true);
+  assert.equal(catalogCheckFailed({ queueState: 'archived', refresh: { status: 'failed' }, draft: { lastCheckError: 'timeout' } }), false, 'a hidden card is not watched');
+  assert.equal(catalogCheckFailed({ queueState: 'published', refresh: { status: 'available' }, draft: {} }), false);
+});

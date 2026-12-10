@@ -2,7 +2,7 @@
 // customer notes (migration 0011), staff sign-ins and the system status. Rights are checked by the route.
 import {database,HttpError,operatorAccounts,pricingAndPolicy,staffMembers,type AuditEvent,type StaffMember} from './server';
 import {readCatalog} from './catalog-server';
-import {adminSettingsSchema,attentionFor,attentionItems,splitAttention,dashboardKpis,defaultAdminSettings,orderFunnel,parseAdminSettings,auditPageSize,type AdminSettings,type AttentionItem,type DashboardAccount,type DashboardKpis,type FunnelStage} from './admin-dashboard';
+import {adminSettingsSchema,attentionFor,catalogCheckFailed,attentionItems,splitAttention,dashboardKpis,defaultAdminSettings,orderFunnel,parseAdminSettings,auditPageSize,type AdminSettings,type AttentionItem,type DashboardAccount,type DashboardKpis,type FunnelStage} from './admin-dashboard';
 import type {Permission} from './access';
 import {queueTabTotals} from './operator-queue';
 import {apiTimingSummary,type ApiTimingSummary} from './api-timing';
@@ -41,7 +41,7 @@ export async function setAttentionDismissed(item:AttentionItem,dismissed:boolean
 export async function catalogCheckErrors(){
  try{
   const {document}=await readCatalog();
-  return document.entries.filter(entry=>entry.draft.lastCheckError).map(entry=>({id:entry.id,name:entry.draft.name,error:entry.draft.lastCheckError!,at:entry.draft.checkedAt}));
+  return document.entries.filter(catalogCheckFailed).map(entry=>({id:entry.id,name:entry.draft.name,error:entry.draft.lastCheckError!,at:entry.draft.checkedAt}));
  }catch(error){console.error('Catalog read for the dashboard failed',error);return []}
 }
 /** Everything on the overview tab, computed on the server; attention items are cut to the viewer's rights. */

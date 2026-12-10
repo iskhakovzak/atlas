@@ -161,6 +161,14 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
     add(member.email, { kind: "staff-invited", title: member.displayName, detail: `${member.email} приглашён ${daysText(daysAgo(member.updatedAt, now))} назад, статус не «Активен»`, href: "/admin?tab=staff", at: member.updatedAt });
   return items.sort((a, b) => a.at - b.at);
 }
+/**
+ * A check failure worth the operator's attention. A listing the store ended (eBay: «Объявление eBay больше недоступно»,
+ * status sold-out) is not one: the storefront already hides it, and 149 ended eBay listings made the overview's
+ * "needs attention" 159 on 10.12.2026. A card the editor hid is not watched either.
+ */
+export function catalogCheckFailed(entry:{queueState?:string;refresh?:{status?:string};draft:{lastCheckError?:string}}){
+ return Boolean(entry.draft.lastCheckError)&&entry.refresh?.status!=='sold-out'&&entry.queueState!=='archived';
+}
 /** Only the kinds the viewer's rights open. */
 export function attentionFor(items: AttentionItem[], can: (permission: Permission) => boolean) {
   return items.filter((item) => can(attentionKindPermissions[item.kind]));
