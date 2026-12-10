@@ -134,7 +134,8 @@ test('a stale chunk keeps the lazy part pending while the page reloads', async (
 });
 
 test('lazy parts and the layout use the stale build guard; preloads never reload', () => {
-  for (const file of ['app/product-sheet-lazy.tsx', 'app/notifications-panel.tsx', 'app/home-catalog.tsx', 'app/marketplace.tsx']) {
+  // The home rail is no longer lazy: it comes in the server's HTML (tests/home-speed.test.mjs).
+  for (const file of ['app/product-sheet-lazy.tsx', 'app/notifications-panel.tsx', 'app/marketplace.tsx']) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.match(source, /lazy\(\(\)=>loadChunk\(/, file);
     assert.doesNotMatch(source, /void load\(\)/, file);

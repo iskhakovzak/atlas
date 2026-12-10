@@ -39,7 +39,8 @@ const MEMBER_ROUTE = [CATALOG, STORES, LINK, MEMBER, CARDS];
 const CUSTOMER_ROUTE = [LINK, MEMBER, CARDS];
 /** Page → the split files it imports, in order, at the top of its CSS imports. */
 const PAGES = {
-  'app/page.tsx': ['home-only.css'],
+  // The home rail's cards are server-rendered (11.12.2026): their styles are linked with the page.
+  'app/page.tsx': ['home-only.css', CARDS],
   'app/admin/page.tsx': [OPERATOR, ...MEMBER_ROUTE],
   'app/analytics/page.tsx': [OPERATOR, STORES, MEMBER, CARDS],
   'app/batch-import/page.tsx': [OPERATOR, CATALOG, MEMBER, CARDS],

@@ -9,6 +9,9 @@ import { homeCatalogPreview, homeRailLeadPhoto, homeRailPhotoOrigins, type HomeC
 // The home page's own styles (app/styles/home-only.css): the build links them with the page's CSS, so other pages do
 // not load them (tests/css-split.test.mjs).
 import './styles/home-only.css';
+// The rail's cards come in the server's HTML (11.12.2026), so their styles are linked with the page; the rail's chunk
+// finds the same file already linked and does not fetch it again (vite.config.ts, catalog-cards group).
+import './styles/catalog-cards.css';
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<Metadata> {
   const { lang } = await searchParams;
