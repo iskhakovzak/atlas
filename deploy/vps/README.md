@@ -126,6 +126,18 @@ rm -rf "$tmp"
 
 Validated: 1160 tests, lint, default Worker build, VPS Linux build and chunk check; public HTTPS, www redirect, homepage/catalog/stores/cart/login, 82 page assets, API 401 without a session, missing asset 404 without year-long caching, signed background batch 200 with zero work. Real eBay import returned 82 variants; browser verified photos, stock, sizes and a color price change from $25 to $40. A real Nike import returned 80 variants. Hashed static assets return public, max-age=31536000, immutable. Full interactive Google sign-in to the operator account remains a manual verification; the provider redirect, PKCE and correct callback origin were verified. Test browser tabs and the temporary local/staging servers were closed.
 
+## Копия вне сервера (10.12.2026)
+
+Ночной архив содержит `config/environment.json` (секреты прода), поэтому сам архив наружу не выдаётся. ПК владельца в Ташкенте забирает тот же архив без `config/`.
+
+- Пользователь `atlas-offsite` с заблокированным паролем. В `/var/lib/atlas-offsite-home/.ssh/authorized_keys` — одна строка `restrict,command="/usr/local/sbin/atlas-offsite-entry" <ключ ПК atlas_offsite_backup>`.
+- `atlas-offsite-entry` пропускает только `latest` и `stream atlas-YYYYMMDD-HHMMSS.tar.gz`. В `/etc/sudoers.d/atlas-offsite` разрешено только `/usr/local/sbin/atlas-offsite-backup`.
+- `atlas-offsite-backup` (оба файла лежат здесь же, ставятся `install -m 0755 -o root`) отдаёт архив без `config/`. Он ведёт журнал `/var/lib/atlas-offsite/pulls.log` и `last-pull` и пишет отметку `backup:offsite` в `market_settings`. `backup.py` пишет такую же отметку `backup:server`. Обе видны в админке, вкладка «Система».
+- На ПК задача планировщика «Atlas Offsite Backup» каждый день в 08:30 запускает `C:\Users\WS\AtlasBackups\pull-atlas-backup.ps1`. Скрипт проверяет архив `tar -t`, хранит 14 копий и ведёт журнал `pull.log`.
+- Сторож шлёт тревогу раз в сутки, если ночному архиву больше 30 часов или ПК не забирал копию больше 50 часов.
+
+Восстановление: распаковать архив и остановить `atlas-web`. Затем положить `data/atlas.sqlite` в `/opt/atlas/data/` (владелец `ubuntu`) и запустить контейнер. Секреты берутся из `environment.json` на сервере или из отдельного хранилища владельца.
+
 ## Сторож сервера (3.11.2026)
 
 `atlas-watchdog.timer` каждые 2 минуты запускает `/opt/atlas/watchdog.py` (`deploy/vps/watchdog.py`). Он появился после аварии 3.11.2026: Redis другого проекта на общем сервере разросся до 10,6 ГБ памяти и 151 ГБ незавершённых снимков, диск заполнился, сайт перестал отвечать.

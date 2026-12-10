@@ -2,7 +2,7 @@
 // customer notes (migration 0011), staff sign-ins and the system status. Rights are checked by the route.
 import {database,HttpError,operatorAccounts,pricingAndPolicy,staffMembers,type AuditEvent,type StaffMember} from './server';
 import {readCatalog} from './catalog-server';
-import {adminSettingsSchema,attentionFor,attentionItems,splitAttention,dashboardKpis,defaultAdminSettings,orderFunnel,parseAdminSettings,auditPageSize,type AdminSettings,type AttentionItem,type DashboardAccount,type DashboardKpis,type FunnelStage} from './admin-dashboard';
+import {adminSettingsSchema,attentionFor,catalogCheckFailed,attentionItems,splitAttention,dashboardKpis,defaultAdminSettings,orderFunnel,parseAdminSettings,auditPageSize,type AdminSettings,type AttentionItem,type DashboardAccount,type DashboardKpis,type FunnelStage} from './admin-dashboard';
 import type {Permission} from './access';
 import {queueTabTotals} from './operator-queue';
 import {apiTimingSummary,type ApiTimingSummary} from './api-timing';
@@ -41,7 +41,7 @@ export async function setAttentionDismissed(item:AttentionItem,dismissed:boolean
 export async function catalogCheckErrors(){
  try{
   const {document}=await readCatalog();
-  return document.entries.filter(entry=>entry.draft.lastCheckError).map(entry=>({id:entry.id,name:entry.draft.name,error:entry.draft.lastCheckError!,at:entry.draft.checkedAt}));
+  return document.entries.filter(catalogCheckFailed).map(entry=>({id:entry.id,name:entry.draft.name,error:entry.draft.lastCheckError!,at:entry.draft.checkedAt}));
  }catch(error){console.error('Catalog read for the dashboard failed',error);return []}
 }
 /** Everything on the overview tab, computed on the server; attention items are cut to the viewer's rights. */
@@ -141,33 +141,41 @@ export type SystemStatus={
  fx:{rate:number;source:string;cbuDate?:string;updatedAt?:number};
  pricing:{version:string;revision?:number;updatedAt:number};
  projection:{lastSyncAt:number|null;customers:number;orders:number};
- backup:{lastAt:number|null;records:number|null;checksum?:string};
+ /** lastAt/records/checksum: the last export from this page. server: the nightly VPS archive; offsite: the copy the
+  *  owner's PC pulled (written by deploy/vps/backup.py and atlas-offsite-backup into market_settings). */
+ backup:{lastAt:number|null;records:number|null;checksum?:string;server?:BackupMark|null;offsite?:BackupMark|null};
  orderIntake:OrderIntake|null;
  customerNotesTable:boolean;
  checkedAt:number;
  /** /api/* handler timings of this server process (lib/market/api-timing.ts); absent from an older server. */
  api?:ApiTimingSummary;
 };
+type BackupMark={at:number;bytes:number};
+function backupMark(value:string|null|undefined):BackupMark|null{
+ try{const mark=JSON.parse(value??'null') as Partial<BackupMark>|null;return mark&&Number.isFinite(mark.at)&&Number.isFinite(mark.bytes)?{at:Number(mark.at),bytes:Number(mark.bytes)}:null}catch{return null}
+}
 export async function systemStatus():Promise<SystemStatus>{
  const db=database(),started=Date.now();
  let dbOk=true;
  try{await db.prepare('SELECT 1').first()}catch{dbOk=false}
  const latencyMs=Date.now()-started;
  const {pricing}=await pricingAndPolicy();
- const [sync,customers,orders,backup,notes,orderIntake]=await Promise.all([
+ const [sync,customers,orders,backup,notes,orderIntake,marks]=await Promise.all([
   db.prepare('SELECT MAX(updated_at) at FROM market_customers').first<{at:number|null}>().catch(()=>null),
   db.prepare('SELECT COUNT(*) count FROM market_customers').first<{count:number}>().catch(()=>null),
   db.prepare('SELECT COUNT(*) count FROM market_order_records').first<{count:number}>().catch(()=>null),
   db.prepare('SELECT record_count,checksum,created_at FROM market_backup_exports ORDER BY created_at DESC LIMIT 1').first<{record_count:number;checksum:string;created_at:number}>().catch(()=>null),
   db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='market_customer_notes'").first<{name:string}>().catch(()=>null),
   readOrderIntake(db).catch(error=>{console.error('Order intake status read failed',error);return null}),
+  db.prepare("SELECT key,value FROM market_settings WHERE key IN ('backup:server','backup:offsite')").all<{key:string;value:string}>().catch(()=>null),
  ]);
+ const mark=(key:string)=>backupMark(marks?.results.find(row=>row.key===key)?.value);
  return {
   db:{ok:dbOk,latencyMs},
   fx:{rate:pricing.fx,source:pricing.fxSource,cbuDate:pricing.fxCbuDate,updatedAt:pricing.fxUpdatedAt},
   pricing:{version:pricing.version,revision:pricing.revision,updatedAt:pricing.updatedAt},
   projection:{lastSyncAt:sync?.at??null,customers:customers?.count??0,orders:orders?.count??0},
-  backup:{lastAt:backup?.created_at??null,records:backup?.record_count??null,checksum:backup?.checksum?.slice(0,12)},
+  backup:{lastAt:backup?.created_at??null,records:backup?.record_count??null,checksum:backup?.checksum?.slice(0,12),server:mark('backup:server'),offsite:mark('backup:offsite')},
   orderIntake,
   customerNotesTable:!!notes,
   checkedAt:Date.now(),
