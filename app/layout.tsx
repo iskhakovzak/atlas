@@ -60,6 +60,8 @@ import { StaleBuildReload } from "./stale-build-reload";
 import { NativeShell } from "./native-shell";
 import { PressFeedback } from "./press-feedback";
 import { AmbientBackdrop } from "./ambient-backdrop";
+import { SeasonProvider } from "./season-context";
+import { seasonAt } from "@/lib/market/season";
 import { JsonLd } from "./json-ld";
 import { siteGraph } from "@/lib/seo/structured-data";
 import { alternateOgLocales } from "@/lib/seo/metadata";
@@ -94,6 +96,9 @@ export default async function RootLayout({
   // A session cookie (not verified here) lets the header and private pages render their signed-in shape at once
   // instead of the guest header and a "checking your session" card; /api/account still decides who is signed in.
   const sessionHint = (await cookies()).has(SESSION_COOKIE);
+  // The New Year season (10 December – 14 January, lib/market/season.ts): read here once, so the server and the browser
+  // draw the same page; it ends by itself.
+  const season = seasonAt();
   // The fonts of the first screen load with the page instead of after the stylesheet, so text does not swap faces
   // a moment later: Inter (Latin, plus Cyrillic for Russian and Uzbek in Cyrillic) and Manrope for the wordmark.
   const font = { as: "font", type: "font/woff2", crossOrigin: "anonymous" } as const;
@@ -103,12 +108,14 @@ export default async function RootLayout({
   if (locale === "oz") preload(interCyrillicExt, font);
   preload(manropeWordmark, font); // 5.9 KB: only the letters of "atlas" (scripts/wordmark-font.mjs), not the 24.8 KB Latin file
   return (
-    <html lang={htmlLang(locale)} suppressHydrationWarning>
+    <html lang={htmlLang(locale)} data-season={season?.kind} suppressHydrationWarning>
       <head>{/* Open Graph reads property=, which neither openGraph.alternateLocale nor `other` produce in vinext (lib/seo/metadata.ts). */}{alternateOgLocales(locale).map((code) => <meta key={code} property="og:locale:alternate" content={code} />)}<link rel="stylesheet" href={layoutDesktopHref} media="(min-width: 481px)" precedence="vite-rsc/importer-resources" /><script id="atlas-impact-bootstrap" type="text/javascript" dangerouslySetInnerHTML={{__html:impactHeadScript}} /><script id="atlas-early-navigation" dangerouslySetInnerHTML={{__html:earlyImportNavigationScript+earlyCatalogNavigationScript+pageTransitionGuardScript}} /></head>
       <body className="antialiased">
         <AmbientBackdrop />
         <AtlasThemeProvider>
+          <SeasonProvider value={season}>
           <MarketProvider initialLocale={locale} initialPricing={pricing} initialSiteContent={siteContent} sessionHint={sessionHint} telegramBot={env.TELEGRAM_BOT_TOKEN ? env.TELEGRAM_BOT_USERNAME : null}><PageLang requested={requested}>{children}</PageLang><ShellExtras /><StaleBuildReload /><NativeShell /><PressFeedback /></MarketProvider>
+          </SeasonProvider>
         </AtlasThemeProvider>
         <JsonLd data={siteGraph(locale, siteContent.contacts, siteContent.legal)} />
       </body>

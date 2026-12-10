@@ -49,3 +49,40 @@ html:has(main[data-view="operations"], main[data-view="admin"], .operator-admin)
    page (catalog, stores, link order, cart, account, customs, support, sign-in…) goes without it. */
 html:not([data-view="catalog"]) .ambient { display: none; }
 html[data-view="catalog"] .ambient { position: absolute; inset: 0 0 auto; height: 100svh; }
+
+/* ---------- New Year season (lib/market/season.ts, 10 December – 14 January) ---------- */
+/* A string of small lights hanging under the header of the customer pages; staff screens stay plain. Two alternating
+   sets of bulbs fade in and out slowly (opacity only, compositor); still under reduced motion. Off outside the season. */
+html[data-season="new-year"]:not([data-view="admin"], [data-view="operations"], [data-view="analytics"]) .site-header { position: relative; }
+html[data-season="new-year"]:not([data-view="admin"], [data-view="operations"], [data-view="analytics"]) .site-header::before,
+html[data-season="new-year"]:not([data-view="admin"], [data-view="operations"], [data-view="analytics"]) .site-header::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 14px; z-index: 2; pointer-events: none;
+  background-repeat: repeat-x; background-size: 144px 14px;
+  --bulb-gold: #d9a441; --bulb-red: #c9574b; --bulb-green: #3b8f68; --bulb-blue: #5b8fc4;
+  --glow-gold: rgba(217, 164, 65, .32); --glow-red: rgba(201, 87, 75, .3); --glow-green: rgba(59, 143, 104, .3); --glow-blue: rgba(91, 143, 196, .32);
+  animation: season-twinkle 3.6s ease-in-out infinite;
+}
+html[data-theme="dark"][data-season="new-year"] .site-header::before,
+html[data-theme="dark"][data-season="new-year"] .site-header::after {
+  --bulb-gold: #f2c766; --bulb-red: #ff8574; --bulb-green: #64d6a0; --bulb-blue: #86b8ff;
+  --glow-gold: rgba(242, 199, 102, .5); --glow-red: rgba(255, 133, 116, .45); --glow-green: rgba(100, 214, 160, .45); --glow-blue: rgba(134, 184, 255, .5);
+}
+html[data-season="new-year"] .site-header::before {
+  background-image:
+    radial-gradient(circle at 18px 8px, var(--bulb-gold) 0 3px, transparent 3.6px),
+    radial-gradient(circle at 18px 8px, var(--glow-gold), transparent 7px),
+    radial-gradient(circle at 90px 8px, var(--bulb-red) 0 3px, transparent 3.6px),
+    radial-gradient(circle at 90px 8px, var(--glow-red), transparent 7px);
+}
+html[data-season="new-year"] .site-header::after {
+  animation-delay: -1.8s;
+  background-image:
+    radial-gradient(circle at 54px 8px, var(--bulb-green) 0 3px, transparent 3.6px),
+    radial-gradient(circle at 54px 8px, var(--glow-green), transparent 7px),
+    radial-gradient(circle at 126px 8px, var(--bulb-blue) 0 3px, transparent 3.6px),
+    radial-gradient(circle at 126px 8px, var(--glow-blue), transparent 7px);
+}
+@keyframes season-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-season="new-year"] .site-header::before, html[data-season="new-year"] .site-header::after { animation: none; }
+}

@@ -6,6 +6,7 @@ import type {Product} from '@/lib/market/domain';
 import {useMarket} from '@/lib/market/store';
 import {DeliveryTariffs,HomeExample,HomeFaq,HomeHero,HowItWorks,TrustSection} from './home-sections';
 import {LazyProductSheet} from './product-sheet-lazy';
+import {SeasonGifts,SeasonSnow} from './season-greeting';
 import {loadChunk} from '@/lib/market/stale-build';
 
 /** The home page shows a rail from this many catalog products; the full list lives on /catalog. */
@@ -31,7 +32,7 @@ const anchors=new Set(['how','tariffs','trust','faq','bill','example']);
 // it on wide screens, and a rail of real catalog products with their sums in soum. Then how it works (3 steps), rates in
 // short, money and guarantees (3 cards) and five questions. The atmosphere stays behind the first screen only.
 export function HomeCatalog(){
- const {catalogProducts,catalogReady,catalogError,loadCatalog,applyPublicPricing}=useMarket();
+ const {catalogProducts,catalogReady,catalogError,loadCatalog,applyPublicPricing,state}=useMarket();
  const [preview,setPreview]=useState<HomeCatalogPreview|null>(null);
  const fullReady=catalogReady&&!catalogError;
  useEffect(()=>{
@@ -74,11 +75,13 @@ export function HomeCatalog(){
  },[railReady,showTeaser,teaserLoaded]);
  return <>
   <div className="home-top">
+   <SeasonSnow/>
    <HomeHero/>
    {/* No products (an empty catalog) — no rail and no gap. */}
    {!railReady?<RailSkeleton/>:showTeaser&&<Suspense fallback={<RailSkeleton/>}><CatalogTeaser select={setSelected} preview={previewForRail}/></Suspense>}
    <HomeExample/>
   </div>
+  <SeasonGifts locale={state.communication.language}/>
   <HowItWorks/><DeliveryTariffs/><TrustSection/><HomeFaq/>
   <LazyProductSheet product={selected} onClose={()=>setSelected(null)}/>
  </>;
