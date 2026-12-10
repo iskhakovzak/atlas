@@ -13,6 +13,7 @@ import {useSwipeClose} from './use-swipe-close';
 import type {Locale} from '@/lib/market/i18n';
 import {useClipboardLink} from './use-clipboard-link';
 import {WordsHelp,wordsNotLink} from './words-help';
+import {leaveSheetEntry,useBackToClose} from '@/components/use-back-to-close';
 import './link-sheet.css';
 
 const copy=/*@__PURE__*/withCyrillic({
@@ -42,6 +43,7 @@ export function LinkSheet({open,onOpenChange,locale,member}:{open:boolean;onOpen
   // Closing leaves the next opening clean (the typed link stays, in case it is wanted again).
   const change=(next:boolean)=>{if(!next){setError('');setWords('');setBusy(false)}onOpenChange(next)};
   const swipe=useSwipeClose(()=>change(false));
+  useBackToClose(open,()=>change(false));
   const leave=()=>{leaving.current=true;change(false)};
   function go(value:string,showInvalid=true){
     const raw=value.trim();
@@ -55,9 +57,11 @@ export function LinkSheet({open,onOpenChange,locale,member}:{open:boolean;onOpen
     setError('');setWords('');setBusy(true);
     const href='/order-by-link?url='+encodeURIComponent(target);
     // Already on the order page: a full load, as SiteLink does for the same page with another query.
-    if(window.location.pathname==='/order-by-link'){window.location.assign(href);return}
+    // From the sheet's history entry the next page takes its place (components/use-back-to-close.ts): back then leads under the sheet.
+    const replace=leaveSheetEntry();
+    if(window.location.pathname==='/order-by-link'){if(replace)window.location.replace(href);else window.location.assign(href);return}
     startNavigationFeedback();
-    router.push(href);
+    if(replace)router.replace(href);else router.push(href);
     leave();
   }
   function submit(event:FormEvent){event.preventDefault();go(url)}

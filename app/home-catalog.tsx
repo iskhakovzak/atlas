@@ -7,6 +7,7 @@ import {useMarket} from '@/lib/market/store';
 import {DeliveryTariffs,HomeExample,HomeFaq,HomeHero,HowItWorks,TrustSection} from './home-sections';
 import {LazyProductSheet} from './product-sheet-lazy';
 import {SeasonGifts,SeasonSnow} from './season-greeting';
+import {useBackToClose} from '@/components/use-back-to-close';
 import {loadChunk} from '@/lib/market/stale-build';
 
 /** The home page shows a rail from this many catalog products; the full list lives on /catalog. */
@@ -55,6 +56,8 @@ export function HomeCatalog(){
   return ()=>controller.abort();
  },[fullReady,loadCatalog,applyPublicPricing]);
  const [selected,setSelected]=useState<Product|null>(null);
+ // Back closes a product opened from the rail instead of leaving the site (components/use-back-to-close.ts).
+ useBackToClose(selected!==null,()=>setSelected(null));
  const previewForRail=fullReady?null:preview;
  const railReady=catalogReady||previewForRail!==null;
  const showTeaser=railReady&&(previewForRail?.total??catalogProducts.length)>=teaserMinimum;

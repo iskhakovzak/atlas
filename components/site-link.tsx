@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { startNavigationFeedback } from "@/lib/market/navigation-feedback";
 import type { Locale } from "@/lib/market/i18n";
 import { withLang } from "@/lib/seo/locales";
+import { leaveSheetEntry } from "./use-back-to-close";
 
 /**
  * The language of a page opened as a `?lang=` version (then the language on screen, which the menu may change), or
@@ -101,11 +102,14 @@ export default function SiteLink({ href: given, onClick, onPointerDown, onPointe
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const kind = target();
     if (kind === "top") { event.preventDefault(); window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? "auto" : "smooth" }); return; }
+    // A link inside an open sheet replaces the sheet's history entry (components/use-back-to-close.ts): back from the next page
+    // then leads to the page under the sheet, not to a step that only reopens nothing.
+    if (kind === null && inSite && new URL(href, window.location.href).pathname === window.location.pathname && leaveSheetEntry()) { event.preventDefault(); window.location.replace(href); return; }
     if (kind !== "page") return;
     event.preventDefault();
     const link = event.currentTarget;
     startNavigationFeedback(link.matches(PRESSABLE) ? link : null);
-    router.push(href);
+    if (leaveSheetEntry()) router.replace(href); else router.push(href);
   };
   return <a href={href} {...props} onPointerDown={warm} onPointerEnter={event => {
     onPointerEnter?.(event);
