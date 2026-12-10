@@ -51,8 +51,10 @@ const reasons=(value?:string[])=>value?.length?value:undefined;
  * The card without what a check may change on its own: the check record, the dates, the publication time and the
  * draft's check error. No review reasons and an empty list of them are the same.
  */
-/** Stock counts the storefront shows exactly ("Осталось 7 шт."); a larger count is "many" for the fingerprint. */
-const exactStockUpTo=10;
+/** Stock counts the storefront shows exactly ("Осталось 3 шт."); a larger count is "many" for the fingerprint.
+ *  10.12.2026: 10 → 8 units on an eBay card still rewrote the catalog; a count above 5 follows with the next write and
+ *  the cart checks the store live anyway. */
+const exactStockUpTo=5;
 const stockBucket=(quantity?:number)=>quantity===undefined?undefined:Math.min(quantity,exactStockUpTo+1);
 /**
  * What a store check changes on its own from one run to the next without a difference a customer would act on: photo

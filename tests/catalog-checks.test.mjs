@@ -40,6 +40,8 @@ test('check-to-check noise does not change the fingerprint; prices, stock and ne
   assert.equal(catalogContentFingerprint(withNoise(base, 'https://i.ebayimg.com/b.jpg', 180, 37)), catalogContentFingerprint(before));
   assert.equal(catalogContentFingerprint(withNoise(base, 'https://i.ebayimg.com/b.jpg', '1 024', 12)), catalogContentFingerprint(withNoise(base, 'https://x/c.jpg', '2 048', 90)));
   assert.notEqual(catalogContentFingerprint(withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 3)), catalogContentFingerprint(before), 'a small stock count is shown exactly');
+  assert.equal(catalogContentFingerprint(withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 8)), catalogContentFingerprint(withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 10)), '10 → 8 units is not a rewrite (10.12.2026)');
+  assert.notEqual(catalogContentFingerprint(withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 5)), catalogContentFingerprint(withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 6)));
   const soldOut = {...before,draft:{...before.draft,variants:before.draft.variants.map(variant => ({...variant,available:false}))}};
   assert.notEqual(catalogContentFingerprint(soldOut), catalogContentFingerprint(before));
   const pricier = {...before,published:{...before.published,variants:before.published.variants.map(variant => ({...variant,price:36}))}};
