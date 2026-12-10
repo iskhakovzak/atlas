@@ -26,6 +26,28 @@ test('the content fingerprint ignores only check bookkeeping', () => {
   assert.notEqual(catalogContentFingerprint({...entry,draft:{...entry.draft,reviewReasons:['Проверьте']}}), catalogContentFingerprint(entry));
 });
 
+test('check-to-check noise does not change the fingerprint; prices, stock and new warnings do', () => {
+  // 9–10 December 2026: eBay adidas cards alternated between the brand's photos and eBay's, and the seller line
+  // counted one more review: each scheduled check rewrote the 0.8 MB catalog (536 copies a day).
+  const base = card();
+  const withNoise = (entry, photo, reviews, quantity) => {
+    const side = draft => ({...draft,image:photo,images:[photo],colorwayImages:[{color:'Black',images:[photo]}],
+      warnings:[`Продавец eBay: adidas_official, положительных отзывов 99,9 %, всего отзывов ${reviews}`],
+      variants:draft.variants.map(variant => ({...variant,image:photo,images:[photo],quantity}))});
+    return {...entry,draft:side(entry.draft),published:side(entry.published)};
+  };
+  const before = withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 40);
+  assert.equal(catalogContentFingerprint(withNoise(base, 'https://i.ebayimg.com/b.jpg', 180, 37)), catalogContentFingerprint(before));
+  assert.equal(catalogContentFingerprint(withNoise(base, 'https://i.ebayimg.com/b.jpg', '1 024', 12)), catalogContentFingerprint(withNoise(base, 'https://x/c.jpg', '2 048', 90)));
+  assert.notEqual(catalogContentFingerprint(withNoise(base, 'https://assets.adidas.com/a.jpg', 179, 3)), catalogContentFingerprint(before), 'a small stock count is shown exactly');
+  const soldOut = {...before,draft:{...before.draft,variants:before.draft.variants.map(variant => ({...variant,available:false}))}};
+  assert.notEqual(catalogContentFingerprint(soldOut), catalogContentFingerprint(before));
+  const pricier = {...before,published:{...before.published,variants:before.published.variants.map(variant => ({...variant,price:36}))}};
+  assert.notEqual(catalogContentFingerprint(pricier), catalogContentFingerprint(before));
+  const warned = {...before,draft:{...before.draft,warnings:[...before.draft.warnings,'Нет доставки в Узбекистан']}};
+  assert.notEqual(catalogContentFingerprint(warned), catalogContentFingerprint(before));
+});
+
 test('newer check records lay over the stored catalog without changing it', () => {
   const stored = {revision:3,collections:[],entries:[card(1000)]};
   const after = {...card(5000),refresh:{status:'available',lastAttemptAt:5000,lastSuccessAt:5000,nextCheckAt:9000}};

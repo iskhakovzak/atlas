@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   products, blank, addToCart, cartSignature, checkoutCart as checkoutCore, confirmDemoPayment, advanceOrder, inspectWarehouseOrder,
-  receiveOrder, cancelOrder, cancelRefundAmount, balanceOf, parcelOrders, codedError, assertDeliveryAddress, price, changeQuantity,
+  receiveOrder, cancelOrder, cancelOrderByStaff, cancelRefundAmount, balanceOf, parcelOrders, codedError, assertDeliveryAddress, price, changeQuantity,
   setCartServices, saveDeliveryProfile, confirmIdentity, submitDeclarationPreview, tariff, stateSchema, confirmStoreShipping,
 } from '../lib/market/domain.ts';
 import { applyAction } from '../lib/market/actions.ts';
@@ -315,4 +315,40 @@ test('passport details are typed as text (13.10.2026): series and number and PIN
   // A correction for the same recipient replaces the earlier entry.
   const again = confirmIdentity(s, { ...typed, documentId: 'ID-1', passportNumber: 'AB7654321' }, NOW + 1);
   assert.deepEqual(again.identityProfiles.map((profile) => profile.passportMasked), ['•••• 4321']);
+});
+
+// 10.12.2026: customers write to cancel (no cancel button since 6.10.2026); the operator cancels for them.
+test('an operator cancels an order at the customer’s request with the same money rules and tells the customer', async () => {
+  const { renderHistory, renderNotification } = await import('../lib/market/history-copy.ts');
+  const { canPerformAction, operatorActionTypes } = await import('../lib/market/access.ts');
+  let unpaid = checkout(addToCart(blank(), products[0], 'US 9', 1000), 'staff-unpaid', false, 1001);
+  const id = unpaid.orders[0].id;
+  assert.throws(() => applyAction(unpaid, { type: 'operator-cancel', id }, false), /только оператору/, 'never from the customer API');
+  const next = applyAction(unpaid, { type: 'operator-cancel', id, reason: '  передумал,   нашёл дешевле ' }, true);
+  const order = next.orders.find((item) => item.id === id);
+  assert.equal(order.cancelled, true);
+  assert.deepEqual(order.history.slice(-2).map((entry) => entry.code), ['cancel-unpaid', 'cancel-by-staff']);
+  assert.deepEqual(order.history.at(-1).params, { reason: 'передумал, нашёл дешевле' });
+  assert.equal(renderHistory(order.history.at(-1), 'ru'), 'Заказ отменён оператором по просьбе покупателя: передумал, нашёл дешевле.');
+  assert.match(renderHistory(order.history.at(-1), 'en'), /at the customer’s request: передумал/);
+  const notice = next.notifications[0];
+  assert.equal(notice.code, 'order-cancelled-by-staff');
+  assert.equal(notice.orderId, id);
+  assert.match(renderNotification(notice, 'ru').message, /отменён по вашей просьбе\.$/);
+  assert.equal(balanceOf(next), 0);
+  assert.equal(cancelOrderByStaff(next, id, undefined, 1300), next, 'a second cancel changes nothing');
+  const placed = checkout(addToCart(blank(), products[0], 'US 9', 1000), 'staff-paid', false, 1001);
+  let paid = confirmDemoPayment(placed, placed.orders[0].id, 1002);
+  const paidId = paid.orders[0].id, total = paid.orders[0].quote.total;
+  paid = cancelOrderByStaff(paid, paidId, '', 1100);
+  assert.equal(balanceOf(paid), total, 'what the customer paid is on the Atlas balance');
+  assert.equal(paid.notifications[0].params.refund, total);
+  assert.match(renderNotification(paid.notifications[0], 'uz').message, /Atlas ichki balansida/);
+  assert.equal(paid.orders[0].history.at(-1).params, undefined, 'no empty reason');
+  const ordered = checkout(addToCart(blank(), products[0], 'US 9', 1000), 'staff-bought', false, 1001);
+  const bought = advanceOrder(confirmDemoPayment(ordered, ordered.orders[0].id, 1002), ordered.orders[0].id, 0, 1003);
+  assert.throws(() => cancelOrderByStaff(bought, bought.orders[0].id, undefined, 1100), /уже выкуплен/);
+  assert.ok(operatorActionTypes.includes('operator-cancel'));
+  assert.equal(canPerformAction({ operator: false, role: 'procurement', permissions: ['operations.act'] }, 'operator-cancel'), true);
+  assert.equal(canPerformAction({ operator: false, role: 'support', permissions: ['support.reply'] }, 'operator-cancel'), false);
 });

@@ -86,6 +86,12 @@ export function operatorNextStep(order:Order,opts:{weighLeadId?:string;receiptPa
 }
 /** Whole days since the last event of the order (its history), or since it was placed. */
 export const orderIdleDays=(order:Pick<Order,'history'|'createdAt'>,now:number)=>Math.max(0,Math.floor((now-(order.history.at(-1)?.at??order.createdAt))/86400000));
+/** Days an operator step may wait before the queue marks it overdue: a problem or a decision the next day, a buyout
+ *  after two, a store's own shipping to the warehouse after a week (stores take 3–7 days), anything else after three. */
+export function operatorStepOverdue(key:OperatorStepKey,idleDays:number){
+ const limit=key==='problem'||key==='decision'?1:key==='buyout'?2:key==='storeShipping'?7:3;
+ return idleDays>=limit;
+}
 
 export type QueueSearchFields={
  id:string;batchId?:string;productName?:string;brand?:string;variant?:string;

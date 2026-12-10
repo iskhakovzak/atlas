@@ -1,4 +1,5 @@
 import {env,waitUntil} from 'cloudflare:workers';
+import {jsonShapeAllowed} from './json-shape';
 import {currentUser} from '@/lib/auth/server';
 import {parseState,pricingSchema,tariff,upgradePricing,type Pricing,type State} from './domain';
 import {defaultPolicy,policySchema,type Policy} from './policy';
@@ -244,5 +245,5 @@ export async function errorSummary(){const field=(path:string)=>`CASE WHEN json_
 
 export async function requestJson(request:Request,maxBytes=1100000):Promise<unknown>{
  const reader=request.body?.getReader();if(!reader)throw new HttpError(400, 'err_7');
- let text='',size=0;const decoder=new TextDecoder();while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel();throw new HttpError(413, 'err_8')}text+=decoder.decode(value,{stream:true})}text+=decoder.decode();try{return JSON.parse(text)}catch{throw new HttpError(400, 'err_9')}
+ let text='',size=0;const decoder=new TextDecoder();while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel();throw new HttpError(413, 'err_8')}text+=decoder.decode(value,{stream:true})}text+=decoder.decode();let value:unknown;try{value=JSON.parse(text)}catch{throw new HttpError(400, 'err_9')}if(!jsonShapeAllowed(value))throw new HttpError(413, 'err_8');return value
 }

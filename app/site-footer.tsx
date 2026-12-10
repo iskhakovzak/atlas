@@ -73,7 +73,7 @@ export function SiteFooter(){
    <span className="home-footer-copy" suppressHydrationWarning>© {new Date().getFullYear()} Atlas</span>
    {/* Cookies can be changed or withdrawn at any time: opens the consent card with its switches (app/storage-notice.tsx). */}
    <button type="button" className="home-footer-consent" onClick={()=>window.dispatchEvent(new Event(consentOpenEvent))}>{c.footer.dataSettings}</button>
-   <span className="home-footer-langs" role="group" aria-label={c.nav.language}>{languages.map(item=><a key={item.code} href={languageSwitchHref(languageAddress,item.code)} lang={item.lang} hrefLang={item.lang==='uz-Latn'?'uz':item.lang} aria-label={item.name} aria-current={item.code===locale||undefined} onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();setLocale(item.code)}}>{item.short}</a>)}</span>
+   <span className="home-footer-langs" role="group" aria-label={c.nav.language}>{languages.map(item=><a key={item.code} href={languageSwitchHref(languageAddress,item.code)} lang={item.lang} hrefLang={item.lang==='uz-Latn'?'uz':item.lang} aria-label={`${item.short} — ${item.name}`} aria-current={item.code===locale||undefined} onClick={event=>{if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();setLocale(item.code)}}>{item.short}</a>)}</span>
    <span className="home-footer-theme"><span className="sr-only">{c.footer.theme}</span><ThemeToggle locale={locale}/></span>
   </div>
  </footer>;

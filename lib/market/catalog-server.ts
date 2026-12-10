@@ -55,12 +55,7 @@ async function writeCatalog(next:CatalogDocument,previous:string|null,user:{user
     for(let start=0;start<prepared.chunks.length;start+=80)await db.batch(prepared.chunks.slice(start,start+80).map(chunk=>db.prepare('DELETE FROM market_settings WHERE key=?').bind(chunk.key)));
     return {changed:false,value:prepared.value};
   }
-  // Bound orphan/retired generation cleanup. Exclude whatever the current head references, even if another writer won.
-  // A reader holding the previous head has 24h to finish before its chunks become eligible.
-  try{await db.prepare(`DELETE FROM market_settings WHERE key IN (
-    SELECT old.key FROM market_settings old WHERE old.key GLOB 'catalog.chunk.[0-9a-f]*.[0-9]*' AND old.updated_at<?
-    AND NOT EXISTS (SELECT 1 FROM json_each((SELECT CASE WHEN json_valid(value) THEN value ELSE '{"chunks":[]}' END FROM market_settings WHERE key='catalog'),'$.chunks') active WHERE active.value=old.key) LIMIT 50
-  )`).bind(now-24*60*60*1000).run()}catch(error){console.error('Catalog retired chunk cleanup failed',error)}
+  await pruneRetiredCatalogChunks(now,200);
   return {changed:true,value:prepared.value};
 }
 
@@ -184,6 +179,22 @@ export async function backfillCatalogFacets(now=Date.now()){
  * document still kept are copied to their table first (an answer copied twice stays once), and answers the edit
  * resolved are closed after the write succeeds. If the table cannot be written, the answers stay in the document.
  */
+/**
+ * Retired catalog generations (each write publishes a new set of chunk rows and retires the previous one): rows older
+ * than a day that the current head does not reference. A reader holding the previous head has that day to finish.
+ * Every write removes some; the hourly refresh removes the backlog (14 673 rows, 418 MB on 10 December 2026, when each
+ * scheduled check still rewrote the catalog and a write removed at most 50).
+ */
+export async function pruneRetiredCatalogChunks(now=Date.now(),limit=200):Promise<number>{
+  try{
+    const result=await database().prepare(`DELETE FROM market_settings WHERE key IN (
+      SELECT old.key FROM market_settings old WHERE old.key GLOB 'catalog.chunk.[0-9a-f]*.[0-9]*' AND old.updated_at<?
+      AND NOT EXISTS (SELECT 1 FROM json_each((SELECT CASE WHEN json_valid(value) THEN value ELSE '{"chunks":[]}' END FROM market_settings WHERE key='catalog'),'$.chunks') active WHERE active.value=old.key) LIMIT ?
+    )`).bind(now-24*60*60*1000,limit).run();
+    return result.meta.changes??0;
+  }catch(error){console.error('Catalog retired chunk cleanup failed',error);return 0}
+}
+
 export async function persistCatalog(next:CatalogDocument,previous:string|null,user:{userId:string;email:string},action:string,details?:Record<string,unknown>){
   const reports=next.availabilityReports??[];
   let kept:readonly CatalogAvailabilityReport[]=[];

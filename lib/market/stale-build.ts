@@ -43,6 +43,14 @@ export const earlyCatalogNavigationScript = `window.addEventListener('click',fun
 },true);
 window.addEventListener('pageshow',function(event){if(event.persisted)delete window.__atlasCatalogNavigation;});`;
 
+// Cross-document view transitions (app/motion.css, @view-transition): the browser aborts one when the new page was
+// revealed before it could run (a redirect right after sign-in, a quick back/forward, a hidden tab) and rejects its
+// promises with "InvalidStateError: … Page already revealed" or "AbortError: Transition was skipped". Nothing awaits
+// them, so each abort became an uncaught error in the console. The page itself is fine: the rejection is expected.
+export const pageTransitionGuardScript = `(function(){function quiet(event){var t=event.viewTransition;if(!t)return;
+  var none=function(){};[t.ready,t.finished,t.updateCallbackDone].forEach(function(p){if(p&&p.catch)p.catch(none);});}
+window.addEventListener('pagereveal',quiet);window.addEventListener('pageswap',quiet);})();`;
+
 /** Keep an explicitly submitted import if WebKit cancels a lazy chunk while leaving the page. */
 export function rememberImportNavigation(href:URL):void{
   if(typeof window==='undefined'||href.origin!==window.location.origin||href.pathname!=='/order-by-link'||!href.searchParams.get('url'))return;

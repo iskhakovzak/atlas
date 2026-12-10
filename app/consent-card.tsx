@@ -14,7 +14,7 @@ export const consentCopy = /*@__PURE__*/withCyrillic({
   ru: {
     label: "Настройки cookies", title: "Мы используем cookies",
     body: "Необходимые — чтобы работали вход и корзина. Аналитику и партнёрские ссылки включим только с вашего согласия.",
-    more: "Подробнее", all: "Принять всё", necessary: "Только необходимые", customise: "Настроить", collapse: "Свернуть", save: "Сохранить выбор",
+    more: "Подробнее о cookies", all: "Принять всё", necessary: "Только необходимые", customise: "Настроить", collapse: "Свернуть", save: "Сохранить выбор",
     docs: ["Выбирая, вы принимаете ", "Условия использования", " и ", "Политику конфиденциальности", "."],
     always: "Всегда",
     categories: {
@@ -26,7 +26,7 @@ export const consentCopy = /*@__PURE__*/withCyrillic({
   uz: {
     label: "Cookie sozlamalari", title: "Biz cookie-fayllardan foydalanamiz",
     body: "Zarurlari — kirish va savat ishlashi uchun. Analitika va hamkor havolalarini faqat roziligingiz bilan yoqamiz.",
-    more: "Batafsil", all: "Hammasini qabul qilish", necessary: "Faqat zarurlari", customise: "Sozlash", collapse: "Yig‘ish", save: "Tanlovni saqlash",
+    more: "Cookie haqida batafsil", all: "Hammasini qabul qilish", necessary: "Faqat zarurlari", customise: "Sozlash", collapse: "Yig‘ish", save: "Tanlovni saqlash",
     docs: ["Tanlov orqali siz ", "Foydalanish shartlari", " va ", "Maxfiylik siyosati", "ni qabul qilasiz."],
     always: "Doim",
     categories: {
@@ -38,7 +38,7 @@ export const consentCopy = /*@__PURE__*/withCyrillic({
   en: {
     label: "Cookie settings", title: "We use cookies",
     body: "Necessary ones keep sign-in and the cart working. Analytics and partner links stay off unless you allow them.",
-    more: "Learn more", all: "Accept all", necessary: "Necessary only", customise: "Customise", collapse: "Collapse", save: "Save choice",
+    more: "About cookies", all: "Accept all", necessary: "Necessary only", customise: "Customise", collapse: "Collapse", save: "Save choice",
     docs: ["By choosing, you accept the ", "Terms of use", " and the ", "Privacy policy", "."],
     always: "Always on",
     categories: {

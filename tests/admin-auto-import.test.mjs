@@ -56,10 +56,12 @@ test('admin auto import publishes exact available prices and preserves options t
  assert.equal((await server.readStoredCatalogDocument(legacyGzip)).entries.length,600);
  // Cleanup is bounded and never touches other setting namespaces, including the storefront job.
  sqlite.prepare('INSERT INTO market_settings VALUES (?,?,?,?)').run('catalog-sale:operator','keep',0,'test');
- for(let i=0;i<60;i++)sqlite.prepare('INSERT INTO market_settings VALUES (?,?,?,?)').run(`catalog.chunk.${'f'.repeat(32)}.${i}`,'{}',0,'test');
+ for(let i=0;i<260;i++)sqlite.prepare('INSERT INTO market_settings VALUES (?,?,?,?)').run(`catalog.chunk.${'f'.repeat(32)}.${i}`,'{}',0,'test');
  await server.persistCatalog(large,legacyGzip,{userId:'operator',email:'operator@example.test'},'catalog.capacity');
  assert.equal(sqlite.prepare("SELECT value FROM market_settings WHERE key='catalog-sale:operator'").get().value,'keep');
- assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM market_settings WHERE updated_at=0 AND key LIKE 'catalog.chunk.%'").get().count,10);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM market_settings WHERE updated_at=0 AND key LIKE 'catalog.chunk.%'").get().count,60,'a write removes at most 200 retired rows');
+ assert.equal(await server.pruneRetiredCatalogChunks(Date.now(),5000),60,'the hourly pass removes the backlog');
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM market_settings WHERE updated_at=0 AND key LIKE 'catalog.chunk.%'").get().count,0);
  assert.equal((await server.readStoredCatalogDocument(sqlite.prepare("SELECT value FROM market_settings WHERE key='catalog'").get().value)).entries.length,600);
  assert.ok(reads.all>0,'manifest chunks are read with bounded multi-row SELECTs');assert.equal(reads.chunkFirst,0,'no D1 subrequest for every individual chunk');assert.ok(reads.maxChunkBinds<=80);
  sqlite.close();delete globalThis.__adminAutoTestDb;

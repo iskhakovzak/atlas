@@ -53,7 +53,7 @@ import { CopyText } from "./copy-text";
 import { useMarket } from "@/lib/market/store";
 import { hasPermission } from "@/lib/market/access";
 import { formatStorePrice } from "@/lib/market/store-price";
-import { mergeQueueAccounts, operatorNextStep, operatorQueueTabs, orderIdleDays, queueMatches, queueSearchFields, slimQueueAccount, type OperatorQueueCounts, type OperatorQueueResponse, type OperatorStepKey } from "@/lib/market/operator-queue";
+import { mergeQueueAccounts, operatorNextStep, operatorQueueTabs, operatorStepOverdue, orderIdleDays, queueMatches, queueSearchFields, slimQueueAccount, type OperatorQueueCounts, type OperatorQueueResponse, type OperatorStepKey } from "@/lib/market/operator-queue";
 import {
   balanceEntries,
   balanceOf,
@@ -1396,12 +1396,12 @@ const testOrderCopy = /*@__PURE__*/withCyrillic({
     remove: "Удалить тестовый заказ",
     title: "Удалить тестовый заказ?",
     description: (count: number) => `Все позиции заявки (${count}) исчезнут из списка заказов. Подтвердите, что это ваш тестовый заказ без реальной оплаты или выкупа.`,
-    archive: "Удалённые тестовые",
-    hint: "Отсюда можно вернуть все позиции заявки в очередь.",
-    empty: "Удалённых тестовых заказов пока нет.",
+    archive: "Удалённые заказы",
+    hint: "Отсюда можно вернуть все позиции заявки в очередь и в кабинет покупателя.",
+    empty: "Удалённых заказов пока нет.",
     restore: "Восстановить",
-    removed: "Тестовый заказ удалён из очереди.",
-    restored: "Тестовый заказ возвращён в очередь.",
+    removed: "Заказ удалён из очереди.",
+    restored: "Заказ возвращён в очередь.",
     refresh: "Список тестовых заказов обновлён. Проверьте данные и повторите действие.",
     error: "Не удалось подтвердить изменение. Проверьте список тестовых заказов перед повтором.",
   },
@@ -1409,12 +1409,12 @@ const testOrderCopy = /*@__PURE__*/withCyrillic({
     remove: "Sinov buyurtmasini o‘chirish",
     title: "Sinov buyurtmasini o‘chirasizmi?",
     description: (count: number) => `Bu arizadagi ${count} ta pozitsiya buyurtmalar ro‘yxatidan olib tashlanadi. Bu haqiqiy to‘lov yoki xaridsiz o‘zingizning sinov buyurtmangiz ekanini tasdiqlang.`,
-    archive: "O‘chirilgan sinov buyurtmalari",
-    hint: "Bu yerdan arizadagi barcha pozitsiyalarni navbatga qaytarish mumkin.",
-    empty: "Hozircha o‘chirilgan sinov buyurtmalari yo‘q.",
+    archive: "O‘chirilgan buyurtmalar",
+    hint: "Bu yerdan arizadagi barcha pozitsiyalarni navbatga va xaridor kabinetiga qaytarish mumkin.",
+    empty: "Hozircha o‘chirilgan buyurtmalar yo‘q.",
     restore: "Tiklash",
-    removed: "Sinov buyurtmasi navbatdan olib tashlandi.",
-    restored: "Sinov buyurtmasi navbatga qaytarildi.",
+    removed: "Buyurtma navbatdan olib tashlandi.",
+    restored: "Buyurtma navbatga qaytarildi.",
     refresh: "Sinov buyurtmalari ro‘yxati yangilandi. Ma’lumotlarni tekshirib, amalni takrorlang.",
     error: "O‘zgarishni tasdiqlab bo‘lmadi. Qayta urinishdan oldin sinov buyurtmalari ro‘yxatini tekshiring.",
   },
@@ -1422,24 +1422,71 @@ const testOrderCopy = /*@__PURE__*/withCyrillic({
     remove: "Delete test order",
     title: "Delete this test order?",
     description: (count: number) => `This request’s ${count} ${count === 1 ? "line" : "lines"} will be removed from the order list. Confirm this is your own test order with no real payment or purchase.`,
-    archive: "Deleted test orders",
-    hint: "You can restore all lines in a request to the queue from here.",
-    empty: "No deleted test orders yet.",
+    archive: "Deleted orders",
+    hint: "You can restore all lines in a request to the queue and the customer’s account from here.",
+    empty: "No deleted orders yet.",
     restore: "Restore",
-    removed: "Test order removed from the queue.",
-    restored: "Test order restored to the queue.",
+    removed: "Order removed from the queue.",
+    restored: "Order restored to the queue.",
     refresh: "The test order list was refreshed. Check the details and try again.",
     error: "Could not confirm the change. Check the test order list before trying again.",
   },
 });
 
+/** The operator's two tools for an order the customer asked to drop (10.12.2026): cancel it (any money goes back as for a
+ *  customer cancellation, the customer is told) or, for a request nobody paid, remove it like a test (restorable). */
+const staffOrderCopy = /*@__PURE__*/withCyrillic({
+  ru: {
+    cancel: "Отменить заказ",
+    cancelTitle: "Отменить заказ по просьбе покупателя?",
+    cancelBody: "Заказ уйдёт из очереди, покупатель получит уведомление. Если он платил, сумма вернётся на внутренний баланс Atlas; оплата, отмеченная вручную, уйдёт на проверку возврата.",
+    reason: "Причина для покупателя (необязательно)",
+    reasonPlaceholder: "Например: передумал, нашёл дешевле",
+    cancelled: "Заказ отменён, покупатель уведомлён.",
+    remove: "Удалить из очереди",
+    removeTitle: "Удалить заказ без оплаты?",
+    removeBody: (count: number) => `Заявка (позиций: ${count}) исчезнет из очереди и из кабинета покупателя, уведомления не будет. Вернуть её можно в «Удалённые заказы». Если покупатель платил, используйте «Отменить заказ».`,
+    back: "Назад",
+    recipient: "Получатель",
+  },
+  uz: {
+    cancel: "Buyurtmani bekor qilish",
+    cancelTitle: "Buyurtma xaridorning iltimosiga ko‘ra bekor qilinsinmi?",
+    cancelBody: "Buyurtma navbatdan chiqadi, xaridor xabar oladi. Agar u to‘lagan bo‘lsa, summa Atlas ichki balansiga qaytadi; qo‘lda belgilangan to‘lov qaytarish tekshiruviga o‘tadi.",
+    reason: "Xaridor uchun sabab (ixtiyoriy)",
+    reasonPlaceholder: "Masalan: fikridan qaytdi, arzonroq topdi",
+    cancelled: "Buyurtma bekor qilindi, xaridorga xabar berildi.",
+    remove: "Navbatdan o‘chirish",
+    removeTitle: "To‘lovsiz buyurtma o‘chirilsinmi?",
+    removeBody: (count: number) => `Ariza (pozitsiyalar: ${count}) navbatdan va xaridor kabinetidan yo‘qoladi, xabar yuborilmaydi. Uni «O‘chirilgan buyurtmalar»dan qaytarish mumkin. Xaridor to‘lagan bo‘lsa, «Buyurtmani bekor qilish»dan foydalaning.`,
+    back: "Orqaga",
+    recipient: "Qabul qiluvchi",
+  },
+  en: {
+    cancel: "Cancel order",
+    cancelTitle: "Cancel this order at the customer’s request?",
+    cancelBody: "The order leaves the queue and the customer is notified. Anything they paid goes back to the Atlas internal balance; a payment recorded by hand goes to refund review.",
+    reason: "Reason for the customer (optional)",
+    reasonPlaceholder: "For example: changed their mind, found it cheaper",
+    cancelled: "Order cancelled, the customer was notified.",
+    remove: "Remove from queue",
+    removeTitle: "Remove this unpaid order?",
+    removeBody: (count: number) => `The request (${count} ${count === 1 ? "line" : "lines"}) disappears from the queue and the customer’s account, with no notice. You can restore it from “Deleted orders”. If the customer paid, use “Cancel order”.`,
+    back: "Back",
+    recipient: "Recipient",
+  },
+});
+/** An unpaid order before purchase, quick check for showing "Remove": the server checks the whole request again. */
+const removableUnpaid = (order: Order) => order.status === 0 && !order.cancelled && !order.parcel && !(order.balanceUsed > 0)
+  && order.payment?.status !== "paid" && order.payment?.method !== "balance";
+
 type TestOrderArchive = {
   revision: number;
   eligible: Record<string, number>;
-  archived: { id: string; archivedAt: number; orders: { id: string; name: string }[] }[];
+  archived: { id: string; accountId?: string; own?: boolean; archivedAt: number; orders: { id: string; name: string; recipient?: string }[] }[];
 };
-type TestOrderChange = { kind: "archive"; orderId: string; revision: number; confirm: true }
-  | { kind: "restore"; id: string; revision: number };
+type TestOrderChange = { kind: "archive"; orderId: string; revision: number; confirm: true; accountId?: string }
+  | { kind: "restore"; id: string; revision: number; accountId?: string };
 
 function linkedOrderId() {
   try { return decodeURIComponent(window.location.hash.slice(1)); } catch { return ""; }
@@ -1451,7 +1498,16 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const archiveOwner = operations && canReadOperations && user?.operator ? user.email : null;
   const [expanded,setExpanded]=useState<string[]>([]);
   const [archiveSnapshot, setArchiveSnapshot] = useState<{ owner: string; data: TestOrderArchive } | null>(null);
-  const [testOrderToRemove, setTestOrderToRemove] = useState<{ id: string; count: number; revision: number } | null>(null);
+  const [testOrderToRemove, setTestOrderToRemove] = useState<{ id: string; count: number; revision: number; accountId?: string } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<{ id: string; name: string } | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  // The dialogs keep their last subject while they fade out, so the closing frame does not switch to the other text.
+  const [shownRemoval, setShownRemoval] = useState<{ id: string; count: number; revision: number; accountId?: string } | null>(null);
+  const removal = testOrderToRemove ?? shownRemoval;
+  const askRemoval = (value: { id: string; count: number; revision: number; accountId?: string }) => { setShownRemoval(value); setTestOrderToRemove(value); };
+  const [shownCancel, setShownCancel] = useState<{ id: string; name: string } | null>(null);
+  const cancelSubject = cancelTarget ?? shownCancel;
+  const askCancel = (value: { id: string; name: string }) => { setShownCancel(value); setCancelTarget(value); };
   const archive = archiveSnapshot?.owner === archiveOwner ? archiveSnapshot?.data : undefined;
   const archivedOrderIds = useMemo(() => new Set(archive?.archived.flatMap(entry => entry.orders.map(order => order.id))), [archive]);
   const archiveRead = useRef(0);
@@ -1652,6 +1708,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const desk=pickLocale(orderDeskCopy,locale);
   const ops=operationsCopy[locale];
   const testCopy = testOrderCopy[locale];
+  const staffCopy = staffOrderCopy[locale];
   const ow = {...customerOrderCopy[locale],...customerOrderDisclosureCopy[locale],emptyDescription:customerOrderEmptyCopy[locale]};
   const displayStatuses = localizedParcelStages(locale);
   const wc=pickLocale({ru:{customerOver:"ВАШИ ПОКУПКИ В ПУТИ",customerTitle:"От магазина до вашей двери.",customerIntro:"Статусы, расчёты и история каждого заказа.",operatorOver:"РАБОЧЕЕ МЕСТО ОПЕРАТОРА",operatorTitle:"Всё готово к следующему шагу.",operatorIntro:"Выкупайте, принимайте на склад и согласовывайте исключения.",customerView:"Вид покупателя",operatorView:"Открыть обработку",active:"В работе",attention:"Нужно решение",done:"Завершённые",searchCustomer:"Номер или товар",searchOperator:"Номер, товар или покупатель"},uz:{customerOver:"BUYURTMALARINGIZ YO‘LDA",customerTitle:"Do‘kondan eshigingizgacha.",customerIntro:"Har bir buyurtmaning holati, hisobi va tarixi.",operatorOver:"OPERATOR ISH JOYI",operatorTitle:"Keyingi qadam uchun hammasi tayyor.",operatorIntro:"Xaridni, ombor qabulini va istisnolarni boshqaring.",customerView:"Mijoz ko‘rinishi",operatorView:"Qayta ishlashni ochish",active:"Jarayonda",attention:"Qaror kerak",done:"Yakunlangan",searchCustomer:"Raqam yoki tovar",searchOperator:"Raqam, tovar yoki mijoz"},en:{customerOver:"YOUR PURCHASES IN TRANSIT",customerTitle:"From the store to your door.",customerIntro:"Status, calculation and history for every order.",operatorOver:"OPERATOR WORKSPACE",operatorTitle:"Everything is ready for the next step.",operatorIntro:"Manage purchase, warehouse intake and exceptions.",customerView:"Customer view",operatorView:"Open processing",active:"In progress",attention:"Decision needed",done:"Completed",searchCustomer:"Order number or item",searchOperator:"Order number, item or customer"}}, state.communication.language);
@@ -2080,10 +2137,10 @@ export function OrdersView({ operations }: { operations: boolean }) {
             {archive.archived.map(entry => <li key={entry.id}>
               <div>
                 <time dateTime={isoTime(entry.archivedAt)}>{formatDateTime(entry.archivedAt, locale)}</time>
-                <ul>{entry.orders.map(order => <li key={order.id}><b>{order.id}</b> {order.name}</li>)}</ul>
+                <ul>{entry.orders.map(order => <li key={order.id}><b>{order.id}</b> {order.name}{!entry.own && order.recipient ? ` · ${staffCopy.recipient}: ${order.recipient}` : ""}</li>)}</ul>
               </div>
               <button type="button" className="btn secondary" disabled={busy}
-                onClick={() => void changeTestOrders({ kind: "restore", id: entry.id, revision: archive.revision })}>{testCopy.restore}</button>
+                onClick={() => void changeTestOrders({ kind: "restore", id: entry.id, revision: archive.revision, ...(entry.accountId && !entry.own ? { accountId: entry.accountId } : {}) })}>{testCopy.restore}</button>
             </li>)}
           </ul>
         </> : <p className="micro">{testCopy.empty}</p>}
@@ -2178,7 +2235,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
                  const text = step.key === "weighTogether" && step.leadId
                    ? sc.together(step.leadId) : step.key === "receiptPayment" ? receipt.label : sc.steps[step.key];
                  const age = idle >= 1 ? sc.days(idle) : "";
-                 return <span className={"ops-next is-" + step.kind} title={age ? sc.idle(idle) : undefined}>{step.kind === "yours" ? <ArrowRight size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}<span>{[text, age].filter(Boolean).join(" · ")}</span></span>;
+                 return <span className={"ops-next is-" + step.kind + (step.kind === "yours" && operatorStepOverdue(step.key, idle) ? " is-overdue" : "")} title={age ? sc.idle(idle) : undefined}>{step.kind === "yours" ? <ArrowRight size={14} aria-hidden="true" /> : <Clock3 size={14} aria-hidden="true" />}<span>{[text, age].filter(Boolean).join(" · ")}</span></span>;
                })()}{operations && tab === "refunds" && <small>{atlasCreditForOrder(orderAccount.get(o.id), o.id) > 0 ? `${locale === "ru" ? "Зачислено во внутренний баланс Atlas" : isUzbek(locale) ? uzText(locale, "Atlas ichki balansiga yozildi") : "Credited to Atlas internal balance"}: ${money(atlasCreditForOrder(orderAccount.get(o.id), o.id))}` : locale === "ru" ? "Зачислений во внутренний баланс Atlas по заказу нет" : isUzbek(locale) ? uzText(locale, "Buyurtma bo‘yicha Atlas ichki balansiga yozuv yo‘q") : "No Atlas internal-balance credit recorded for this order"}</small>}</span>
                <span className={'status-badge '+(step?.kind==='waiting'?'is-waiting':'')}>{o.cancelled ? ow.cancelled : o.payment?.status==='refunded' ? refundStatusLabel : isExtra(o)||pendingChange(o) ? ow.needDecision : awaitingAcceptance&&o.status===0&&prepaymentPending ? ops.newRequest : prepaymentPending ? ow.awaitingPayment : displayStatuses[parcelStageOf(o)]}</span>
               <strong>{money(orderPayable(o))}</strong><ArrowRight size={18}/>
@@ -2604,8 +2661,19 @@ export function OrdersView({ operations }: { operations: boolean }) {
             </Tabs>
             {archive && archive.eligible[o.id] > 0 && <button type="button" className="text-button ops-test-order-remove" disabled={busy} onClick={event => {
               archiveTrigger.current = event.currentTarget;
-              setTestOrderToRemove({ id: o.id, count: archive.eligible[o.id], revision: archive.revision });
+              askRemoval({ id: o.id, count: archive.eligible[o.id], revision: archive.revision });
             }}>{testCopy.remove}</button>}
+            {(canAdvance && o.status === 0 && !o.cancelled || archive && !(archive.eligible[o.id] > 0) && account && removableUnpaid(o)) && <div className="ops-order-drop">
+              {canAdvance && o.status === 0 && !o.cancelled && <button type="button" className="text-button ops-order-cancel" disabled={busy} onClick={() => {
+                setCancelReason("");
+                askCancel({ id: o.id, name: productTitle(o.product.name, o.product.brand) });
+              }}>{staffCopy.cancel}</button>}
+              {archive && !(archive.eligible[o.id] > 0) && account && removableUnpaid(o) && <button type="button" className="text-button ops-test-order-remove" disabled={busy} onClick={event => {
+                archiveTrigger.current = event.currentTarget;
+                const lines = o.batchId ? account.state.orders.filter(line => line.batchId === o.batchId).length : 1;
+                askRemoval({ id: o.id, count: Math.max(1, lines), revision: account.revision, accountId: account.id });
+              }}>{staffCopy.remove}</button>}
+            </div>}
             </div>}
           </details>
           );
@@ -2625,14 +2693,39 @@ export function OrdersView({ operations }: { operations: boolean }) {
           else archiveSummary.current?.focus();
           archiveTrigger.current = null;
         }}>
-          <AlertDialogTitle>{testCopy.title}</AlertDialogTitle>
-          <AlertDialogDescription>{testOrderToRemove && testCopy.description(testOrderToRemove.count)}</AlertDialogDescription>
+          <AlertDialogTitle>{removal?.accountId ? staffCopy.removeTitle : testCopy.title}</AlertDialogTitle>
+          <AlertDialogDescription>{removal && (removal.accountId ? staffCopy.removeBody(removal.count) : testCopy.description(removal.count))}</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{ops.back}</AlertDialogCancel>
             <AlertDialogAction disabled={busy} variant="destructive" onClick={event => {
               event.preventDefault();
-              if (testOrderToRemove) void changeTestOrders({ kind: "archive", orderId: testOrderToRemove.id, revision: testOrderToRemove.revision, confirm: true });
-            }}>{busy ? ow.saving : testCopy.remove}</AlertDialogAction>
+              if (testOrderToRemove) void changeTestOrders({ kind: "archive", orderId: testOrderToRemove.id, revision: testOrderToRemove.revision, confirm: true, ...(testOrderToRemove.accountId ? { accountId: testOrderToRemove.accountId } : {}) });
+            }}>{busy ? ow.saving : removal?.accountId ? staffCopy.remove : testCopy.remove}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
+      {operations && <AlertDialog open={Boolean(cancelTarget)} onOpenChange={open => { if (!open && !busy) setCancelTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogTitle>{staffCopy.cancelTitle}</AlertDialogTitle>
+          <AlertDialogDescription>{cancelSubject ? `${cancelSubject.name}. ${staffCopy.cancelBody}` : staffCopy.cancelBody}</AlertDialogDescription>
+          <div className="field">
+            <label htmlFor="ops-cancel-reason">{staffCopy.reason}</label>
+            <input id="ops-cancel-reason" maxLength={200} value={cancelReason} placeholder={staffCopy.reasonPlaceholder} onChange={event => setCancelReason(event.target.value)} />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>{staffCopy.back}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} variant="destructive" onClick={async event => {
+              event.preventDefault();
+              if (!cancelTarget) return;
+              const reason = cancelReason.trim();
+              setBusy(true);
+              try {
+                if (await runOrderAction({ type: "operator-cancel", id: cancelTarget.id, ...(reason ? { reason } : {}) })) {
+                  toast.success(staffCopy.cancelled);
+                  setCancelTarget(null);
+                }
+              } finally { setBusy(false); }
+            }}>{busy ? ow.saving : staffCopy.cancel}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>}

@@ -5,6 +5,7 @@ import {isAuthorizedCatalogRefresh} from '@/lib/market/catalog-refresh-auth';
 import {acquireCatalogRefreshLease,refreshDueCatalog} from '@/lib/market/catalog-refresh';
 import {refreshProviderBooks} from '@/lib/market/provider-usage';
 import {purgePassportScans} from '@/lib/market/passport-scans-server';
+import {pruneRetiredCatalogChunks} from '@/lib/market/catalog-server';
 import {catalogMerchantRequest as merchantRequest} from '@/lib/importer/worker-fetch';
 
 /**
@@ -22,7 +23,9 @@ export async function POST(request:Request){
     const providers=await refreshProviderBooks();
     // Passport scans are no longer kept (13.10.2026): each run clears a batch of the old ones until none remain.
     const scans=await purgePassportScans(100).catch(error=>{console.error('Passport scan purge failed',error);return null});
-    return json({ok:true,...result,providerEntries:providers.inserted,passportScansRemoved:scans?.removed??0});
+    // Retired catalog generations past their reader grace day: the backlog goes in one hourly pass, not 200 per write.
+    const retiredChunks=await pruneRetiredCatalogChunks(Date.now(),5000);
+    return json({ok:true,...result,providerEntries:providers.inserted,passportScansRemoved:scans?.removed??0,retiredChunksRemoved:retiredChunks});
   }catch(error){return failure(error,request)}finally{try{await release?.()}catch{}}
 }
 

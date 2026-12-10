@@ -51,11 +51,29 @@ const reasons=(value?:string[])=>value?.length?value:undefined;
  * The card without what a check may change on its own: the check record, the dates, the publication time and the
  * draft's check error. No review reasons and an empty list of them are the same.
  */
+/** Stock counts the storefront shows exactly ("Осталось 7 шт."); a larger count is "many" for the fingerprint. */
+const exactStockUpTo=10;
+const stockBucket=(quantity?:number)=>quantity===undefined?undefined:Math.min(quantity,exactStockUpTo+1);
+/**
+ * What a store check changes on its own from one run to the next without a difference a customer would act on: photo
+ * addresses (an eBay adidas listing alternates between the brand's photos and eBay's), the counters inside warnings
+ * ("всего отзывов 179" → "180") and a large stock count. Each of them rewrote the whole catalog (0.8 MB) on almost every
+ * scheduled check: 536 copies on 9–10 December 2026. A new price, an option sold out or back, a small stock count, a new
+ * warning or a new option still change the fingerprint. The photos follow with the next write (at most
+ * `catalogCheckFlushAge` later).
+ */
+function settledCard(card:CatalogEntry["draft"]){
+  return {
+    ...card,image:undefined,images:undefined,colorwayImages:undefined,
+    warnings:card.warnings?.map(warning=>warning.replace(/\d+(?:[.,\s]\d+)*/g,'#')),
+    variants:card.variants?.map(variant=>({...variant,image:undefined,images:undefined,quantity:stockBucket(variant.quantity),quantityMoreThan:stockBucket(variant.quantityMoreThan)})),
+  };
+}
 export function catalogContentFingerprint(entry:CatalogEntry){
   return hash(stable({
     ...entry,refresh:undefined,publishedAt:undefined,
-    draft:{...entry.draft,checkedAt:undefined,lastCheckError:undefined,reviewReasons:reasons(entry.draft.reviewReasons)},
-    published:entry.published&&{...entry.published,checkedAt:undefined,reviewReasons:reasons(entry.published.reviewReasons)},
+    draft:{...settledCard(entry.draft),checkedAt:undefined,lastCheckError:undefined,reviewReasons:reasons(entry.draft.reviewReasons)},
+    published:entry.published&&{...settledCard(entry.published),checkedAt:undefined,reviewReasons:reasons(entry.published.reviewReasons)},
   }));
 }
 
