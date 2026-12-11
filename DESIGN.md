@@ -28,10 +28,13 @@ colors:
   top-price-bg: "#f5e7c4"
   ok: "#1d6b47"
   ok-bg: "#dff3e7"
+  ok-line: "#bfdccb"
   warn: "#8a5a00"
   warn-bg: "#fff4dc"
+  warn-line: "#ecd3a2"
   danger: "#b42318"
   danger-bg: "#fdeceb"
+  danger-line: "#efbfb4"
 
 colors-dark:
   bg: "#0f1512"
@@ -51,8 +54,11 @@ colors-dark:
   top-price: "#e8c97a"
   top-price-bg: "#3a3221"
   ok: "#8fd8b1"
+  ok-line: "rgba(128, 208, 172, .3)"
   warn: "#e8bd70"
+  warn-line: "rgba(232, 189, 112, .3)"
   danger: "#f0988d"
+  danger-line: "rgba(240, 152, 141, .32)"
 
 typography:
   page-title:
@@ -207,10 +213,12 @@ components:
     height: "{heights.md}"
     focus: 0 0 0 3px rgba(31,77,59,.18)
   notice:
-    description: "Пояснение в потоке страницы. Сейчас в светлой теме — старая палитра, при переделке привести к ролям"
-    backgroundColor: "#f2f6eb (цель — {colors.selected})"
-    border: "1px solid #e3ebd8 (цель — {colors.selected-line})"
-    textColor: "#536a45 (цель — {colors.text-2})"
+    description: "Пояснение в потоке страницы; варианты warning и error"
+    backgroundColor: "{colors.selected}"
+    border: "1px solid {colors.selected-line}"
+    textColor: "{colors.text-2}"
+    warning: "{colors.warn-bg}, рамка {colors.warn-line}, текст {colors.warn}"
+    error: "{colors.danger-bg}, рамка {colors.danger-line}, текст {colors.danger}"
     rounded: "{rounded.sm}"
     typography: 14px (13px на телефоне)
     padding: 16px (14px на телефоне)
@@ -269,6 +277,7 @@ Atlas считает и покупает товары из Amazon, eBay, Nike, Z
 - **Хорошо** (`{colors.ok}` на `{colors.ok-bg}`): оплачено, выкуплено, «ещё $N без пошлины».
 - **Внимание** (`{colors.warn}` на `{colors.warn-bg}`): нужно действие покупателя, цена изменилась.
 - **Ошибка** (`{colors.danger}` на `{colors.danger-bg}`).
+- **Рамки состояний** (`{colors.ok-line}`, `{colors.warn-line}`, `{colors.danger-line}`): контуры уведомлений и плашек этих трёх состояний.
 
 ### Тёмная тема «Atlas Night»
 Чёрно-зелёный фон `{colors-dark.bg}` (`#0f1512`), поверхности на ступень светлее (`{colors-dark.surface}`, `{colors-dark.raised}`), светлый текст `{colors-dark.text}`, нефритовые ссылки и отметки `{colors-dark.link}` (`#80d0ac`). Главная кнопка — зелёная `{colors-dark.brand}` с белым текстом. Тени глубже и темнее. Тёмная тема — та же раскладка, те же компоненты: только роли меняют значения.
@@ -351,7 +360,7 @@ Atlas считает и покупает товары из Amazon, eBay, Nike, Z
 ### Поля и формы
 - Поле: белое, рамка `{colors.field}`, 48 px, радиус 12 px, фокус — кольцо `--focus-ring`. Подпись всегда видна (плейсхолдер — не подпись).
 - Чипы фильтров (`chip-filter`): пилюля от 40 px, белая с контуром `{colors.line}`, 14 px / 650; выбранный — заливка `{colors.selected}`, контур `{colors.selected-line}`, зелёный текст. Счётчик внутри — мелко и табличными цифрами.
-- Уведомление (`notice`): пояснение в потоке страницы; в светлой теме пока на старой зелёной палитре (см. токены компонента) — при правках переводить на роли.
+- Уведомление (`notice`): пояснение в потоке страницы — заливка `{colors.selected}`, рамка `{colors.selected-line}`, текст `{colors.text-2}`, радиус 8 px; «внимание» и «ошибка» — на парах `warn`/`danger` с рамками `warn-line`/`danger-line`. Переведено на роли 11.12.2026.
 - Клавиатура телефона: правильный `type`/`inputmode`, `enterkeyhint` «Далее» между полями оформления и «Готово» на последнем.
 - Ошибка — под полем, текстом, с тем, как её исправить.
 
