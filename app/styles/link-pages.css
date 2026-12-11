@@ -663,7 +663,7 @@ html:not([data-theme="dark"]) .lo-page .lo-block .select-control:not(:disabled) 
    entering the details oneself below it. */
 .lo-manual-store.with-quote { flex-direction: column; align-items: stretch; gap: 10px; }
 .lo-quote { display: grid; gap: 6px; }
-.lo-quote .lo-quote-btn { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; white-space: normal; text-align: left; }
+.lo-quote .lo-quote-btn { justify-self: start; display: inline-flex; align-items: center; gap: 8px; white-space: normal; text-align: left; }
 .lo-quote p { margin: 0; color: var(--text-2); font-size: 14px; }
 .lo-note.warn + .lo-quote { margin-top: 8px; }
 @media (max-width: 600px) {
