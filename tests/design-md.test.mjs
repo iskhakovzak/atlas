@@ -71,9 +71,9 @@ test('DESIGN.md radii, spacing and control heights are the token values', () => 
   assert.match(read('DESIGN.md'), /fontWeight: 750/);
 });
 
-// Colour literals outside app/tokens.css, comments aside, white and black allowed. 681 on 11.12.2026: older layers that
-// predate the tokens. The number may only go down — lower it here when a cleanup removes some.
-const offTokenBaseline = 681;
+// Colour literals outside app/tokens.css, comments aside, white and black allowed: older layers that predate the tokens.
+// 681 on 11.12.2026; 668 after the notices moved onto roles. The number may only go down — lower it when a cleanup removes some.
+const offTokenBaseline = 668;
 
 test('new CSS takes its colours from the tokens (DESIGN.md), so the off-token literals never grow', () => {
   const known = new Set([...tokens.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map((m) => norm(m[0])));
