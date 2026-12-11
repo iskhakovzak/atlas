@@ -7,7 +7,7 @@ import {deliveredStage, parcelStageOf, parcelStages} from './domain';
 import {localizedParcelStages} from './i18n';
 import {orderCustomerTotal} from './order-groups';
 import {database, deferBackground, HttpError} from './server';
-import {commerceCopy, faqReply, type CommerceUpdate, type TelegramPerson} from './telegram-commerce';
+import {commerceCopy, faqReply, quoteTtlMs, type CommerceUpdate, type TelegramPerson} from './telegram-commerce';
 import {languageNames, menuCopy, replyKeyboard, snoozeMinutes, staffAction, type MenuLanguage} from './telegram-menu';
 import {categoryLabels, fillTemplate, rankTemplates, searchTemplates, templateCategories, templateWords, type SupportTemplate, type TemplateCategory} from './telegram-templates';
 import {countTemplateUse, templateLibrary, templateUsage, templateValues} from './telegram-templates-server';
@@ -30,6 +30,7 @@ import {intlLocale} from './uz-cyrl';
 type MenuUpdate=Extract<CommerceUpdate,{kind:'menu'}>;
 type IncomingMessage=Extract<CommerceUpdate,{kind:'message'}>;
 type IncomingLink=Extract<CommerceUpdate,{kind:'link'}>;
+type IncomingQuote=Extract<CommerceUpdate,{kind:'quote'}>;
 type Button={text:string;callback_data:string}|{text:string;url:string};
 type Screen={text:string;rows:Button[][];structured?:boolean};
 type DispatchTelegramJobs=(...ids:string[])=>void;
@@ -226,6 +227,24 @@ export async function handleProductLink(user:IncomingLink,staff:boolean,dispatch
   }
   await sendTelegram(user.subject,{action:'typing'},'sendChatAction');
   await show(user,linkEstimateScreen(user.lang,user.url));
+}
+
+/**
+ * "Count it with an operator" from the site (app/api/import/quote/route.ts, owner 11.12.2026): the link the site could
+ * not price reaches the operator as this customer's message, with no FAQ or AI auto-answer (neither can price it), and
+ * the customer hears when to expect the answer. A stale or unknown id asks for the link instead.
+ */
+export async function handleQuoteRequest(user:IncomingQuote,dispatch:DispatchTelegramJobs) {
+  const db=database();
+  const row=await db.prepare("SELECT url,reason FROM market_import_outcomes WHERE id=? AND kind='quote' AND created_at>?")
+    .bind(user.quote,Date.now()-quoteTtlMs).first<{url:string;reason:string|null}>();
+  if (!row) return show(user,linkPromptScreen(user.lang));
+  const copy=commerceCopy[user.lang], t=menuCopy[user.lang];
+  // The same button pressed again: the operator already has the link.
+  if (row.reason==='sent') return show(user,{text:copy.quoteReceived,rows:[[button(t.tickets,'tickets')],home(user.lang)]});
+  // The address stays outside the copy: the Uzbek Cyrillic copy is transliterated, a link must not be.
+  await handleSupportMessage({...user,kind:'message',messageId:user.messageId,text:copy.quoteRequest+'\n'+row.url},false,dispatch,{ack:copy.quoteReceived,auto:false,open:true});
+  await db.prepare("UPDATE market_import_outcomes SET reason='sent' WHERE id=? AND kind='quote'").bind(user.quote).run();
 }
 
 /** What needs the operator: tickets waiting for a reply, requests not yet confirmed, messages Telegram refused today. */
@@ -684,7 +703,11 @@ export async function sendTelegramMenu(user:MenuUpdate,staff:boolean,preference:
   await show(user,screen??{text:t.unavailable,rows:[staff&&staffAction(action)?[button(t.staffHome,'staff')]:home(user.lang)]},quoted?undefined:user.screenMessageId);
 }
 
-export async function handleSupportMessage(user:IncomingMessage,staff:boolean,dispatch:DispatchTelegramJobs) {
+/**
+ * `ack`: the reply instead of the usual "received"; `auto: false`: no FAQ or AI auto-answer; `open`: a second active
+ * conversation is no reason to ask which one (a quote request then opens its own).
+ */
+export async function handleSupportMessage(user:IncomingMessage,staff:boolean,dispatch:DispatchTelegramJobs,options:{ack?:string;auto?:boolean;open?:boolean}={}) {
   const t=menuCopy[user.lang];
   if (staff) {
     if (!user.replyTo || user.attachment) return show(user,{text:t.ownerHint,rows:[[button(t.staffHome,'staff')]]});
@@ -724,8 +747,8 @@ export async function handleSupportMessage(user:IncomingMessage,staff:boolean,di
     if (!ticket) return show(user,{text:t.expiredPrompt,rows:[[button(t.tickets,'tickets'),button(t.ask,'new')]]});
   } else {
     const active=await listTickets(user.subject,'active',0,2);
-    if (active.length>1) return show(user,{text:t.pickTicket,rows:[[button(t.tickets,'tickets'),button(t.ask,'new')]]});
-    ticket=active[0]??await draftTicket(user,'general');
+    if (active.length>1 && !options.open) return show(user,{text:t.pickTicket,rows:[[button(t.tickets,'tickets'),button(t.ask,'new')]]});
+    ticket=(active.length===1?active[0]:undefined)??await draftTicket(user,'general');
   }
   const result=await recordCustomerMessage(user,ticket.id);
   if (!result.created) {
@@ -733,11 +756,11 @@ export async function handleSupportMessage(user:IncomingMessage,staff:boolean,di
     return;
   }
   if (result.alertId) dispatch(result.alertId);
-  const answer=faqReply(user.text,user.lang);
+  const answer=options.auto===false?undefined:faqReply(user.text,user.lang);
   // AI (when connected): a draft for the operator or an automated answer, prepared after the webhook has answered.
-  if (!answer&&!user.attachment&&aiAvailable()) deferBackground(aiOnCustomerMessage(ticket.id,user.text,result.id,dispatch),'AI reply failed');
+  if (options.auto!==false&&!answer&&!user.attachment&&aiAvailable()) deferBackground(aiOnCustomerMessage(ticket.id,user.text,result.id,dispatch),'AI reply failed');
   if (answer || result.alertId || ticket.status==='draft') {
-    const text=answer??commerceCopy[user.lang].received;
+    const text=answer??options.ack??commerceCopy[user.lang].received;
     const sent=await sendTelegram(user.subject,{...telegramCard(t.sentToSupport,ticketReference(ticket,user.lang)+' · '+ticketLabel(ticket,user.lang),text),
       protect_content:true,reply_markup:{inline_keyboard:[[ticketLink(ticket,user.lang,'ticket')],[button(t.home,'home')]]}});
     if (sent.ok) await recordBotReply(ticket,'ack:'+result.id,text);

@@ -12,12 +12,24 @@ export type CommerceUpdate = TelegramPerson & (
   | {kind:'message'; messageId:number; text:string; replyTo?:number; attachment?:true}
   /** A pasted product link: answered with the estimate button unless a support conversation is already open. */
   | {kind:'link'; messageId:number; text:string; url:string}
+  /** "Count it with an operator" on the site (app/api/import/quote/route.ts): the id of the link it could not price. */
+  | {kind:'quote'; messageId:number; quote:string}
   | {kind:'menu'; action:MenuAction|null; callbackId?:string; screenMessageId?:number; plainStart?:true}
 );
 
 export const responseTargetMs = 3 * 60_000;
 export const orderInviteTtlMs = 30 * 60_000;
 export const telegramOutboxPath = '/api/internal/telegram-outbox';
+
+/** A manual-quote request id (a UUID, kept in market_import_outcomes as kind 'quote'); `q_<id>` fits Telegram's 64-character start. */
+export const quoteIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** How long the bot still finds the link behind a quote id. */
+export const quoteTtlMs = 7 * 24 * 60 * 60_000;
+/** The bot link of a manual-quote request: opening it hands the link to the operator (lib/market/telegram-menu-server.ts). */
+export function telegramQuoteUrl(bot: string | undefined | null, id: string) {
+  const name = validBotName(bot);
+  return name && quoteIdPattern.test(id) ? 'https://t.me/' + name + '?start=q_' + id : null;
+}
 
 export function validBotName(value: string | undefined | null) {
   return typeof value === 'string' && /^[a-z][a-z0-9_]{4,31}$/i.test(value) ? value : null;
@@ -75,6 +87,9 @@ export function parseCommerceUpdate(raw:unknown):CommerceUpdate|null {
   if (help || /^\/help(?:@\w+)?$/i.test(text)) return {...user,lang:help ? botLang(help) : user.lang,kind:'help',messageId:message.message_id};
   const order=start?.startsWith('o_') ? start.slice(2) : undefined;
   if (validStartToken(order)) return {...user,kind:'order-start',token:order};
+  // A link the site could not price, sent from its "Count it with an operator" button: the operator gets it at once.
+  const quote=start?.startsWith('q_') ? start.slice(2) : undefined;
+  if (quote && quoteIdPattern.test(quote)) return {...user,kind:'quote',messageId:message.message_id,quote};
   // The operator's template search: "/t passport" sent as a reply to a ticket card (telegram-menu-server.ts).
   const quoted=object(message.reply_to_message).message_id;
   if (/^\/t(?:@\w+)?\s+\S/i.test(text) && messageId(quoted)) return {...user,kind:'message',messageId:message.message_id,text:text.slice(0,200),replyTo:quoted};
@@ -107,6 +122,8 @@ export const commerceCopy = withCyrillic({
     price:'Автоответ Atlas. В корзине — текущий расчёт с доставкой до Ташкента. Оператор сверит наличие, цену и условия перед оплатой. Любую дополнительную сумму согласуем с вами заранее.',
     pay:'Автоответ Atlas. После оформления подтвердите заявку в этом чате. Оператор сообщит итоговую сумму и доступный способ оплаты для вашего товара.',
     shipping:'Автоответ Atlas. Ориентир по сроку доставки есть рядом с ценой товара. Срок зависит от магазина, страны отправления и выбранной доставки.',
+    quoteRequest:'🧮 Посчитайте, пожалуйста, вручную: на сайте автоматический расчёт по этой ссылке не получился.',
+    quoteReceived:'Ссылку получили. Оператор посчитает стоимость с доставкой до Ташкента и напишет сюда — днём обычно за 15 минут. Номер карты, коды из SMS и паспортные данные сюда не отправляйте.',
   },
   uz:{
     help:'Assalomu alaykum! Savolingizni yozing. Operator odatda 3 daqiqa ichida javob beradi. Karta, SMS-kod va pasport ma’lumotlarini bu yerga yubormang.',
@@ -122,6 +139,8 @@ export const commerceCopy = withCyrillic({
     price:'Atlas avtomatik javobi. Savatda Toshkentgacha yetkazish bilan joriy hisob-kitob bor. Operator to‘lovdan oldin mavjudlik, narx va shartlarni tekshiradi. Qo‘shimcha summa siz bilan oldindan kelishiladi.',
     pay:'Atlas avtomatik javobi. Rasmiylashtirgach arizani shu chatda tasdiqlang. Operator jami summa va to‘lov usulini yozadi.',
     shipping:'Atlas avtomatik javobi. Yetkazishning taxminiy muddati tovar narxi yonida. Muddat do‘kon, jo‘natish mamlakati va yetkazish usuliga bog‘liq.',
+    quoteRequest:'🧮 Iltimos, qo‘lda hisoblang: saytda bu havola bo‘yicha avtomatik hisob chiqmadi.',
+    quoteReceived:'Havolani oldik. Operator Toshkentgacha yetkazish bilan narxni hisoblab, shu yerga yozadi — kunduzi odatda 15 daqiqada. Karta, SMS-kod va pasport ma’lumotlarini bu yerga yubormang.',
   },
   en:{
     help:'Hello! Send your question here. An Atlas operator usually responds within 3 minutes. Please keep card details, SMS codes and passport data out of this chat.',
@@ -137,6 +156,8 @@ export const commerceCopy = withCyrillic({
     price:'Atlas automated reply. Your basket shows the current estimate including delivery to Tashkent. An operator verifies price, stock and terms before payment. Any additional amount is agreed with you first.',
     pay:'Atlas automated reply. Confirm your order request in this chat after checkout. An operator will share the verified total and available payment method.',
     shipping:'Atlas automated reply. See the estimated delivery time next to the product price. Timing depends on the store, dispatch country and delivery method.',
+    quoteRequest:'🧮 Please price this by hand: the website could not calculate this link automatically.',
+    quoteReceived:'We have your link. An operator will price it with delivery to Tashkent and reply here — usually within 15 minutes during the day. Please keep card details, SMS codes and passport data out of this chat.',
   },
 });
 
