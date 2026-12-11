@@ -2,6 +2,8 @@
 
 Before any work, read PROJECT_CONTEXT.md, ARCHITECTURE.md and TODO.md, then inspect the relevant code and tests.
 
+Before any UI work, read DESIGN.md: the design system (colours, type, spacing, components, the owner's do and don't). Its values are those of app/tokens.css; new CSS uses those roles, and tests/design-md.test.mjs fails if colour literals outside the tokens grow.
+
 ## Rules
 
 - Preserve the current flow: client UI → authenticated API → domain action → D1 state.
