@@ -659,6 +659,16 @@ html:not([data-theme="dark"]) .lo-page .lo-block .select-control:not(:disabled) 
   .lo-manual-store .btn { white-space: normal; }
   .lo-page .lo-manual-store > p { flex: 0 0 auto; }
 }
+/* With "Count it with an operator" (app/quote-telegram.tsx, 11.12.2026) the notice is a column: the way out first,
+   entering the details oneself below it. */
+.lo-manual-store.with-quote { flex-direction: column; align-items: stretch; gap: 10px; }
+.lo-quote { display: grid; gap: 6px; }
+.lo-quote .lo-quote-btn { justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; white-space: normal; text-align: left; }
+.lo-quote p { margin: 0; color: var(--text-2); font-size: 14px; }
+.lo-note.warn + .lo-quote { margin-top: 8px; }
+@media (max-width: 600px) {
+  .lo-quote .lo-quote-btn { justify-self: stretch; justify-content: center; text-align: center; }
+}
 @media (max-width: 760px) {
   /* No bottom menu on the page (the session still checked, a page without it): every pinned bar keeps to the screen edge,
      its content above the home indicator, never the menu's height above nothing. */

@@ -31,7 +31,9 @@ export type MonitorDeps = {
 /** ok — the store answered; failed — a supported store did not; link — the link is not a product page;
  * unsupported — a store Atlas does not read; unverified — a store outside the list read once for the hand-filled form
  * (lib/importer/any-store.ts), counted only: the 10:00 summary names them, no message per link (8.12.2026). */
-export type ImportOutcomeKind = 'ok' | 'failed' | 'link' | 'unsupported' | 'unverified';
+/** `quote`: a link the site could not price, handed to the operator in Telegram; `quote-offered`: the button shown, not
+ * (yet) pressed (app/api/import/quote/route.ts; the summary query tells the two apart by the row's reason). */
+export type ImportOutcomeKind = 'ok' | 'failed' | 'link' | 'unsupported' | 'unverified' | 'quote' | 'quote-offered';
 
 export type ImportEvent = {
   host: string;
@@ -304,7 +306,7 @@ export async function sendDailyDigest(deps: MonitorDeps) {
   const claimed = await db.prepare('INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE market_settings.value<>excluded.value RETURNING key')
     .bind(digestKey, date, now, 'import-monitor').first<{key: string}>();
   if (!claimed) return 'sent';
-  const rows = (await db.prepare('SELECT host,kind,COUNT(*) AS count FROM market_import_outcomes WHERE created_at>=? AND created_at<? GROUP BY host,kind')
+  const rows = (await db.prepare("SELECT host,CASE WHEN kind='quote' AND reason IS NOT 'sent' THEN 'quote-offered' ELSE kind END AS kind,COUNT(*) AS count FROM market_import_outcomes WHERE created_at>=? AND created_at<? GROUP BY 1,2")
     .bind(today - day, today).all<{host: string; kind: ImportOutcomeKind; count: number}>()).results ?? [];
   const marks = (await db.prepare("SELECT key,value FROM market_settings WHERE key LIKE 'import-monitor:down:%'").all<{key: string; value: string}>()).results ?? [];
   // A store nobody tried for a week is not known to be down: Zara was reported down for 40 days after two timeouts
@@ -314,7 +316,7 @@ export async function sendDailyDigest(deps: MonitorDeps) {
   for (const row of marks) {
     const host = row.key.slice(downKey('').length), since = Number(row.value);
     const last = host === gatewayHost || now - since < staleMarkMs ? undefined
-      : await db.prepare('SELECT MAX(created_at) AS at FROM market_import_outcomes WHERE host=?').bind(host).first<{at: number | null}>();
+      : await db.prepare("SELECT MAX(created_at) AS at FROM market_import_outcomes WHERE host=? AND kind<>'quote'").bind(host).first<{at: number | null}>();
     if (last && (last.at ?? 0) < now - staleMarkMs) {
       await db.prepare('DELETE FROM market_settings WHERE key=?').bind(row.key).run();
       lifted.push(host);
@@ -335,6 +337,8 @@ export function digestMessage(date: string, rows: {host: string; kind: ImportOut
   if (total('unsupported')) lines.push(`Хотели магазины, которых нет: ${top('unsupported')}`);
   if (total('unverified')) lines.push(`Прочитаны без проверки Atlas (цену подтверждает оператор): ${total('unverified')} — ${top('unverified')}`);
   if (total('failed')) lines.push(`Сбои: ${top('failed')}`);
+  const offered = total('quote') + total('quote-offered');
+  if (offered) lines.push(`Расчёт вручную в Telegram: предложили ${offered}, отправили ${total('quote')}${total('quote') ? ' — ' + top('quote') : ''}`);
   if (down.length) lines.push(`Сейчас не работает: ${down.map(item => `${item.host === gatewayHost ? 'шлюз' : escapeHtml(storeName(item.host))} (${minutesText(now - item.since)})`).join(', ')}`);
   else lines.push('Сейчас всё работает.');
   if (lifted.length) lines.push(`Сняты старые отметки «не работает» (неделю никто не пробовал, статус неизвестен): ${lifted.map(host => escapeHtml(storeName(host))).join(', ')}`);

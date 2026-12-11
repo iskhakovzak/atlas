@@ -9,6 +9,7 @@ import { popHeart } from "@/lib/market/heart-pop";
 import { useMarket } from "@/lib/market/store";
 import { launchCopy } from "@/lib/market/launch-copy";
 import { telegramHelpUrl } from "@/lib/market/telegram-commerce";
+import { QuoteViaTelegram, useTelegramQuote } from "./quote-telegram";
 import { signInPath } from "@/lib/market/access";
 import { catalogOrderVariants, type MerchantFind } from "@/lib/market/catalog";
 import { singleCatalogColorLabel } from "@/lib/market/catalog-facets";
@@ -505,6 +506,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const [autoLoadStarted,setAutoLoadStarted]=useState(()=>seedReady?autoLoadKey:"");
   // From the first frame until the store answers the page keeps its shape: the product stays, the rest waits in placeholders.
   const checking=busy||(Boolean(requestedUrl)&&autoLoadStarted!==autoLoadKey);
+  // A calculation that did not work offers the operator in Telegram first (app/quote-telegram.tsx, owner 11.12.2026).
+  const quoteHref=useTelegramQuote(source,!checking&&(sourceCheckStatus==='manual'||sourceCheckStatus==='failed'),telegramBot,lang);
   // A store link already copied lights up "Вставить" and is fetched in the background (app/use-clipboard-link.ts).
   const clip = useClipboardLink(requestedUrl, !catalogMode);
   // Drafts are kept per page address (link, catalog card or deal) on this device: lib/market/link-order-draft.ts.
@@ -1723,16 +1726,22 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         <button type="button" className="btn secondary" onClick={()=>void load(source)}>{soldOutAtStore ? tx('Проверить снова','Qayta tekshirish','Check again') : tx('Повторить автозагрузку','Avtomatik yuklashni takrorlash','Retry automatic import')}</button>
       </div>}
 
-      {source && !checking && sourceCheckStatus==='manual' && importProblem?.retry && <div className="notice lo-manual-store" role="status">
-        <p>{tx('Не получилось загрузить товар автоматически. Откройте его на сайте магазина и впишите название, цену, вариант и доставку сами — оператор Atlas сверит их перед выкупом.','Tovarni avtomatik yuklab bo‘lmadi. Uni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni o‘zingiz kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','We couldn’t load the item automatically. Open it on the store’s site and enter the name, price, option and shipping yourself — an Atlas operator checks them before buying.')}{importProblem?.known ? ' ' + ownerKnows : ''}</p>
+      {source && !checking && sourceCheckStatus==='manual' && importProblem?.retry && <div className={"notice lo-manual-store"+(quoteHref?" with-quote":"")} role="status">
+        <p>{tx('Не получилось загрузить товар автоматически.','Tovarni avtomatik yuklab bo‘lmadi.','We couldn’t load the item automatically.')}{importProblem?.known ? ' ' + ownerKnows : ''}</p>
+        {quoteHref && <QuoteViaTelegram href={quoteHref} tx={tx}/>}
+        <p>{quoteHref ? tx('Или сами: откройте товар на сайте магазина и впишите название, цену, вариант и доставку — оператор Atlas сверит их перед выкупом.','Yoki o‘zingiz: tovarni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','Or do it yourself: open the item on the store’s site and enter the name, price, option and shipping — an Atlas operator checks them before buying.')
+          : tx('Откройте его на сайте магазина и впишите название, цену, вариант и доставку сами — оператор Atlas сверит их перед выкупом.','Uni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni o‘zingiz kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','Open it on the store’s site and enter the name, price, option and shipping yourself — an Atlas operator checks them before buying.')}</p>
         <span className="lo-added-actions">
           <a className="btn secondary" href={source} target="_blank" rel="noopener noreferrer">{tx('Открыть товар в магазине','Tovarni do‘konda ochish','Open the item in the store')}<ExternalLink size={14} aria-hidden="true" /></a>
           <button type="button" className="btn secondary" onClick={()=>void load(source)}>{tx('Повторить автозагрузку','Avtomatik yuklashni takrorlash','Retry automatic import')}</button>
         </span>
         <DeviceBookmarklet tx={tx}/>
       </div>}
-      {source && !checking && sourceCheckStatus==='manual' && !importProblem?.retry && <div className="notice lo-manual-store" role="status">
-        <p>{tx('Atlas не получает данные этого товара автоматически. Откройте товар на сайте магазина и впишите название, цену, вариант и доставку сами — оператор Atlas сверит их перед выкупом.','Atlas bu tovar ma’lumotlarini avtomatik olmaydi. Tovarni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni o‘zingiz kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','Atlas does not get this item\'s details automatically. Open the item on the store\'s site and enter the name, price, option and shipping yourself — an Atlas operator checks them before buying.')}</p>
+      {source && !checking && sourceCheckStatus==='manual' && !importProblem?.retry && <div className={"notice lo-manual-store"+(quoteHref?" with-quote":"")} role="status">
+        <p>{tx('Atlas не получает данные этого товара автоматически.','Atlas bu tovar ma’lumotlarini avtomatik olmaydi.','Atlas does not get this item\'s details automatically.')}</p>
+        {quoteHref && <QuoteViaTelegram href={quoteHref} tx={tx}/>}
+        <p>{quoteHref ? tx('Или сами: откройте товар на сайте магазина и впишите название, цену, вариант и доставку — оператор Atlas сверит их перед выкупом.','Yoki o‘zingiz: tovarni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','Or do it yourself: open the item on the store’s site and enter the name, price, option and shipping — an Atlas operator checks them before buying.')
+          : tx('Откройте товар на сайте магазина и впишите название, цену, вариант и доставку сами — оператор Atlas сверит их перед выкупом.','Tovarni do‘kon saytida oching va nomi, narxi, varianti va yetkazishni o‘zingiz kiriting — Atlas operatori xariddan oldin ularni solishtiradi.','Open the item on the store\'s site and enter the name, price, option and shipping yourself — an Atlas operator checks them before buying.')}</p>
         <a className="btn secondary" href={source} target="_blank" rel="noopener noreferrer">{tx('Открыть товар в магазине','Tovarni do‘konda ochish','Open the item in the store')}<ExternalLink size={14} aria-hidden="true" /></a>
       </div>}
 
@@ -1909,6 +1918,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
                 ? <p className="pd-usd">{lc.storePrice}: <span className="lo-skel lo-skel-price" aria-hidden="true" /></p>
                 : sourceCheckStatus === "manual" && !(Number(amount) > 0) ? null : <p className="pd-usd lo-reveal">{lc.storePrice}: <b>{storePriceText}</b>{discount && <WasPrice was={discount.was} percent={discount.percent} format={sourceFormat} />}</p>}
               {!checking && sourceCheckStatus === "failed" && <p className="lo-note warn" role="status"><AlertCircle size={16} aria-hidden="true" />{soldOutAtStore ? soldOutText : importProblem ? importProblem.text ?? tx('Не получилось загрузить автоматически — заполните вручную, мы проверим цену.','Avtomatik yuklab bo‘lmadi — qo‘lda to‘ldiring, narxni tekshiramiz.','We couldn’t load it automatically — fill it in by hand and we’ll check the price.') : tx('Автоматическая проверка не завершена. Сохранённые данные предварительные.','Avtomatik tekshirish tugamadi. Saqlangan ma’lumotlar taxminiy.','Automatic verification is incomplete. Saved details are preliminary.')}{!soldOutAtStore && importProblem?.known ? ' ' + ownerKnows : ''}</p>}
+              {!checking && sourceCheckStatus === "failed" && !soldOutAtStore && quoteHref && <QuoteViaTelegram href={quoteHref} tx={tx}/>}
             </div>
 
             {awaitingCheck && <div className="pd-dated" role="note">

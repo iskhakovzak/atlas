@@ -7,7 +7,7 @@ import {parseState} from './domain.ts';
 import {ownerTelegram} from './import-monitor-server';
 import {database, deferBackground, HttpError, rateLimit} from './server';
 import {commerceCopy, orderInviteTtlMs, parseCommerceUpdate, responseTargetMs, validBotName, type CommerceUpdate, type TelegramPerson} from './telegram-commerce.ts';
-import {handleProductLink, handleSupportMessage, orderAcceptedPayload, orderMenuButtons, sendStaffDigest, sendTelegramMenu, showTelegramHelp, staffOrderButtons, staffTicketAlert, supportReplyPayload, ticketReference} from './telegram-menu-server';
+import {handleProductLink, handleQuoteRequest, handleSupportMessage, orderAcceptedPayload, orderMenuButtons, sendStaffDigest, sendTelegramMenu, showTelegramHelp, staffOrderButtons, staffTicketAlert, supportReplyPayload, ticketReference} from './telegram-menu-server';
 import {menuCopy, replyKeyboard} from './telegram-menu';
 import {telegramCard} from './telegram-format';
 import {intlLocale} from './uz-cyrl';
@@ -206,6 +206,7 @@ export async function handleTelegramCommerce(request:Request,raw:unknown,afterNo
     case 'contact': await acceptContact(user,dispatch); break;
     case 'message': await handleSupportMessage(user,user.subject===await telegramOperatorSubject(),dispatch); break;
     case 'link': await handleProductLink(user,user.subject===await telegramOperatorSubject(),dispatch); break;
+    case 'quote': await handleQuoteRequest(user,dispatch); break;
     case 'menu': await sendTelegramMenu(user,user.subject===await telegramOperatorSubject(),preference,dispatch); break;
     case 'help': await showTelegramHelp(user); return true;
   }
