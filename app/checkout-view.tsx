@@ -478,7 +478,7 @@ export function CheckoutView({initiallyPaused}:{initiallyPaused:boolean}) {
 
         {/* 4 · Таможня: only when this recipient owes a duty; otherwise one line in the sum says there is none. */}
         {signedIn && dutyDue > 0 && <Block index={step(4)} id="co-customs-title" title={t.checkout.customs.title}>
-          <CustomsPanel estimate={customs} choices={customsChoices} locale={locale} pricing={pricing} profiles={[]} onChoices={(next) => void saveCustoms(next)} helpAmount={customsHelpAmount} remembered={customsRemembered} busy={customsBusy} remember={customsRemember} onRemember={setCustomsRemember} />
+          <CustomsPanel estimate={customs} choices={customsChoices} locale={locale} pricing={pricing} profiles={[]} onChoices={(next) => void saveCustoms(next)} net={goods} helpAmount={customsHelpAmount} remembered={customsRemembered} busy={customsBusy} remember={customsRemember} onRemember={setCustomsRemember} />
           <div className={"co-check co-consent" + (consentError ? " invalid" : "")}>
             <Checkbox id="co-consent" aria-label={cc.checkout.consent.before + cc.checkout.consent.link + cc.checkout.consent.after} checked={consent} aria-invalid={consentError} aria-describedby={consentError ? "co-consent-error" : undefined} onCheckedChange={(value) => { setConsent(value === true); if (value === true) setConsentError(false); }} />
             <label htmlFor="co-consent">{cc.checkout.consent.before}<Link href="/customs" target="_blank">{cc.checkout.consent.link}</Link>{cc.checkout.consent.after}</label>

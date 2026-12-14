@@ -20,7 +20,7 @@ import { formatTelegramNotices, isActionNotice, telegramMessagesFor } from '../l
 import { pushMessages } from '../lib/market/push-notices.ts';
 import { renderNotification } from '../lib/market/history-copy.ts';
 import { operatorNextStep } from '../lib/market/operator-queue.ts';
-import { buyerParcels, parcelOf, profileActions, parcelAction } from '../lib/market/parcels.ts';
+import { buyerParcels, parcelOf, parcelReadyForPickup, parcelTracking, profileActions, parcelAction } from '../lib/market/parcels.ts';
 import { firstProfileAction, missingPassports } from '../lib/market/profile-strip.ts';
 
 const noon = Date.UTC(2026, 10, 1, 7, 0); // 12:00 in Tashkent: nothing is silenced for the night
@@ -48,6 +48,27 @@ function onTheWay() {
   for (const id of ids) { s = setParcel(s, id, 'DHL', 'TRK-' + id, 'TAS-1', 1600); s = advanceOrder(s, id, 3, 1700); }
   return { s, ids };
 }
+
+test('pickup readiness follows the remaining lines and excludes cancelled or already delivered parcels', () => {
+  const {s} = onTheWay();
+  const [first, second] = s.orders;
+  const ready = {...first, status: 4, transitStage: 'tashkent', pickupReadyAt: 2000};
+  assert.equal(parcelReadyForPickup([ready]), true);
+  assert.equal(parcelReadyForPickup([ready, {...second, status: 5}]), true);
+  assert.equal(parcelReadyForPickup([ready, {...second, cancelled: true}]), true);
+  assert.equal(parcelReadyForPickup([ready, second]), false);
+  assert.equal(parcelReadyForPickup([{...ready, status: 5}]), false);
+  assert.equal(parcelReadyForPickup([{...ready, cancelled: true}]), false);
+});
+
+test('every active tracking number is available once, even after a store parcel is split', () => {
+  const {s} = onTheWay();
+  const [first, second] = s.orders;
+  assert.notEqual(first.parcel.trackingNumber, second.parcel.trackingNumber);
+  assert.deepEqual(parcelTracking([first, second, {...first, id: 'same-track'}, {
+    ...first, cancelled: true, parcel: {...first.parcel, trackingNumber: 'CANCELLED-TRACK'},
+  }]).map((track) => track.trackingNumber), [first.parcel.trackingNumber, second.parcel.trackingNumber]);
+});
 
 test('the scale: eight stages, the first five and the last are the old six, in every language', () => {
   assert.equal(parcelStages.length, 8);

@@ -1,7 +1,7 @@
 "use client";
 
 import { productTitle } from "@/lib/market/product-name";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "@/components/site-link";
 import { ArrowLeft, ArrowRight, Check, FileCheck2, LifeBuoy, MapPin, Package, ScanLine, Truck } from "lucide-react";
 import { useMarket } from "@/lib/market/store";
@@ -11,7 +11,7 @@ import { localizedParcelStages, type Locale } from "@/lib/market/i18n";
 import { formatDateTime, formatLongDate, itemCount } from "@/lib/market/customer-copy";
 import { orderCustomerTotal, orderGroupCopy } from "@/lib/market/order-groups";
 import { receiptPaymentAmount, receiptPaymentCopy } from "@/lib/market/receipt-payment-copy";
-import { documentsPath, parcelAction, parcelOf, profileActions } from "@/lib/market/parcels";
+import { documentsPath, parcelAction, parcelOf, parcelReadyForPickup, parcelTracking, profileActions } from "@/lib/market/parcels";
 import { parcelEventText, profileCopy } from "@/lib/market/profile-copy";
 import { readableVariant } from "@/lib/market/nike-size-chart";
 import type { Action } from "@/lib/market/actions";
@@ -45,11 +45,11 @@ export function ParcelView({ id }: { id: string }) {
   const stage = parcel.stage;
   const names = localizedParcelStages(locale);
   const delivered = stage !== undefined && stage >= deliveredStage;
-  const pickupReady = !delivered && parcel.live.length > 0 && parcel.live.every((order) => order.pickupReadyAt !== undefined || order.status >= 5);
+  const pickupReady = parcelReadyForPickup(parcel.live);
   const total = parcel.live.reduce((sum, order) => sum + orderCustomerTotal(order), 0);
   const receiptDue=receiptPaymentAmount(parcel.group.orders,state.entries);
   const items = parcel.live.reduce((sum, order) => sum + order.quantity, 0);
-  const tracked = parcel.live.find((order) => order.parcel)?.parcel;
+  const tracks = parcelTracking(parcel.live);
   // Events of the parcel, once each: the orders of one box carry the same events, written a few milliseconds apart when
   // the operator moved them one by one — the earliest stays (review, 1 November 2026). Newest first.
   const seen = new Set<string>();
@@ -85,7 +85,7 @@ export function ParcelView({ id }: { id: string }) {
             <p className="pf-eyebrow">{t.stage.of(stage + 1, names.length)}</p>
             <h2 id="pf-stage-title" className="pf-stage-title">{pickupReady ? pickupReadyCopy[locale] : parcel.awaitingPayment && stage === 0 ? t.stage.awaitingPayment : names[stage]}</h2>
             {!delivered && !pickupReady && stage + 1 < names.length && <p className="pf-stage-next">{t.stage.next(names[stage + 1])}</p>}
-            <ParcelStageBar stage={stage} awaitingPayment={parcel.awaitingPayment} locale={locale} size="full" />
+            <ParcelStageBar stage={stage} awaitingPayment={parcel.awaitingPayment} pickupReady={pickupReady} locale={locale} size="full" />
             {receiptDue>0&&<p className="pf-calm"><strong>{receiptPaymentCopy[locale].amount} · <Money value={receiptDue} locale={locale}/></strong></p>}
             {action ? <ul className="pf-actions pf-actions-inline"><ProfileActionCard action={action} locale={locale} orders={state.orders} /></ul>
               : <p className="pf-calm"><Check size={16} aria-hidden="true" />{delivered ? t.parcel.delivered : t.parcel.nothingToDo}</p>}
@@ -108,9 +108,11 @@ export function ParcelView({ id }: { id: string }) {
 
         <section className="cabinet-card pf-side-card" aria-labelledby="pf-tracking-title">
           <h2 id="pf-tracking-title"><Truck size={18} aria-hidden="true" />{t.parcel.tracking}</h2>
-          {tracked ? <dl className="pf-facts">
-            <div><dt>{t.parcel.carrier}</dt><dd>{tracked.carrier}</dd></div>
-            <div><dt>{t.parcel.trackingNumber}</dt><dd><span className="pf-mono">{tracked.trackingNumber}</span><CopyText text={tracked.trackingNumber} locale={locale} what="tracking" /></dd></div>
+          {tracks.length > 0 ? <dl className="pf-facts">
+            {tracks.map((track) => <Fragment key={JSON.stringify([track.carrier, track.trackingNumber])}>
+              <div><dt>{t.parcel.carrier}</dt><dd>{track.carrier}</dd></div>
+              <div><dt>{t.parcel.trackingNumber}</dt><dd><span className="pf-mono">{track.trackingNumber}</span><CopyText text={track.trackingNumber} locale={locale} what="tracking" /></dd></div>
+            </Fragment>)}
           </dl> : <p className="cabinet-muted">{t.parcel.noTracking}</p>}
           {events.length > 0 && <ol className="pf-events" aria-label={t.parcel.events}>{events.slice(0, 8).map((event) => <li key={`${event.at}-${event.status}-${event.location ?? ""}`}><time>{formatDateTime(event.at, locale)}</time><span>{parcelEventText(event.status, locale)}{event.location ? ` · ${parcelEventText(event.location, locale)}` : ""}</span></li>)}</ol>}
         </section>

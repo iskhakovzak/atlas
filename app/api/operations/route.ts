@@ -50,7 +50,7 @@ import {customerTelegramDialogs,orderRequest} from '@/lib/market/telegram-commer
 import {crmCatalogItemUrl,crmCatalogProductLookup,crmEngagementProducts,crmMerchantItemUrl,customerCartActivity,customerTelegramContact} from '@/lib/market/customer-crm-server';
 import {customerEngagement} from '@/lib/market/customer-engagement-server';
 import { operatorQueue, operatorQueueCounts } from "@/lib/market/operator-queue-server";
-import { operatorQueueTabs, type OperatorQueueTab } from "@/lib/market/operator-queue";
+import { operatorQueueTabs, operatorQueueTasks, type OperatorQueueTab } from "@/lib/market/operator-queue";
 
 const updateSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -251,7 +251,9 @@ async function queueSection(request:Request,access:Awaited<ReturnType<typeof acc
   const tab=tabParam==='all'?'all':(operatorQueueTabs as readonly string[]).includes(tabParam??'')?tabParam as OperatorQueueTab:'active';
   const order=params.get('order')?.slice(0,120)||undefined;
   const stage=params.get('stage');
-  return json(await operatorQueue(database(),{tab,stage:stage&&/^[0-7]$/.test(stage)?Number(stage):undefined,q:params.get('q')?.slice(0,200)??'',cursor:params.get('cursor'),limit:Number(params.get('limit')??'')||undefined,order,allowTelegram:hasPermission(access,'support.reply')}));
+  const task=operatorQueueTasks.find(item=>item===params.get('task'));
+  const sort=params.get('sort')==='oldest'?'oldest':'newest';
+  return json(await operatorQueue(database(),{tab,stage:stage&&/^[0-7]$/.test(stage)?Number(stage):undefined,task,sort,q:params.get('q')?.slice(0,200)??'',cursor:params.get('cursor'),limit:Number(params.get('limit')??'')||undefined,order,allowTelegram:hasPermission(access,'support.reply')}));
 }
 
 /** Any active staff member (or the administrator); the caller checks the finer permission on `access`. */

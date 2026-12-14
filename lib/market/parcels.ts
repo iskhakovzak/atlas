@@ -47,6 +47,26 @@ export function buyerParcels(orders: readonly Order[]): BuyerParcel[] {
   }));
 }
 
+/** A pickup mark applies to the remaining lines of a parcel. A fully delivered parcel stays delivered. */
+export function parcelReadyForPickup(orders: readonly Order[]): boolean {
+  const live = orders.filter((order) => !order.cancelled);
+  const remaining = live.filter((order) => order.status < 5);
+  return remaining.length > 0 && remaining.every((order) =>
+    order.status === 4 && order.transitStage === 'tashkent' && order.pickupReadyAt !== undefined);
+}
+
+/** A store parcel can carry several tracking numbers when some lines were sent separately. */
+export function parcelTracking(orders: readonly Order[]): NonNullable<Order['parcel']>[] {
+  const tracks = new Map<string, NonNullable<Order['parcel']>>();
+  for (const order of orders) {
+    if (!order.cancelled && order.parcel) {
+      const { carrier, trackingNumber } = order.parcel;
+      tracks.set(JSON.stringify([carrier, trackingNumber]), order.parcel);
+    }
+  }
+  return [...tracks.values()];
+}
+
 /** The parcel an order belongs to (any of its order numbers opens the page). */
 export function parcelOf(orders: readonly Order[], orderId: string): BuyerParcel | undefined {
   return buyerParcels(orders).find((parcel) => parcel.orders.some((order) => order.id === orderId));

@@ -1,13 +1,14 @@
 import {stateSchema} from './domain.ts';
 import {
  operatorQueueMaxPageSize,operatorQueuePageSize,parseQueueCursor,queueCursor,queuePhoneDigits,slimQueueAccount,
- type OperatorQueueCounts,type OperatorQueueRequest,type OperatorQueueResponse,type OperatorQueueTab,
+ type OperatorQueueCounts,type OperatorQueueRequest,type OperatorQueueResponse,type OperatorQueueTab,type OperatorQueueTask,
 } from './operator-queue.ts';
 
 export type QueueStatement={bind(...values:unknown[]):QueueStatement;all<T=Record<string,unknown>>():Promise<{results:T[]}>};
 export type QueueDb={prepare(sql:string):QueueStatement};
 export type OperatorQueueQuery={
  tab:OperatorQueueTab|'all';q?:string;cursor?:string|null;limit?:number;order?:string;stage?:number;
+ task?:OperatorQueueTask;sort?:'newest'|'oldest';
  /** Derived from the signed-in viewer's supporting permissions, never from the URL. */
  allowTelegram?:boolean;
 };
@@ -16,6 +17,15 @@ const value=(path:string)=>`json_extract(o.value,'$.${path}')`;
 const account=(path:string)=>`json_extract(a.state,'$.${path}')`;
 const id=value('id'),batch=value('batchId'),status=value('status');
 const notCancelled=`COALESCE(${value('cancelled')},0)=0`;
+const inProgress=`${notCancelled} AND ${status}<5`;
+const taskChecks:Record<OperatorQueueTask,string>={
+ new:`${inProgress} AND EXISTS (SELECT 1 FROM market_order_requests r
+   WHERE r.account_id=a.user_id AND r.batch_id=${batch} AND r.operator_confirmed_at IS NULL)`,
+ prepayment:`${inProgress} AND ${status}=0 AND ${value('payment.status')}='pending'
+   AND NOT (COALESCE(${value('manualCheckout')},0)=1 AND COALESCE(${value('payment.onReceipt')},0)=1)`,
+ tracking:`${inProgress} AND ${status}=3 AND ${value('parcel.trackingNumber')} IS NULL`,
+ pickup:`${inProgress} AND ${status}=4 AND ${value('transitStage')}='tashkent' AND ${value('pickupReadyAt')} IS NOT NULL`,
+};
 const issueOpen=`(${value('issueCase.status')} IS NOT NULL AND ${value('issueCase.status')}<>'resolved')`;
 const hasStatus=(path:string,expected:string)=>`EXISTS (SELECT 1 FROM json_each(o.value,'$.${path}') x WHERE json_extract(x.value,'$.status')='${expected}')`;
 const claimPending=hasStatus('claims','submitted');
@@ -110,7 +120,7 @@ function queueSearch(query:OperatorQueueQuery):QueueSearch{
 }
 
 /** Canonical state is read inside SQLite. Keep the SQL flags equivalent to queueTabsOf and parcelStageOf. */
-function queueFacts(search:QueueSearch=noSearch){
+function queueFacts(search:QueueSearch=noSearch,task='1'){
  return `WITH ${search.cte??''}
   credits AS MATERIALIZED (
    SELECT a.user_id AS account_id,json_extract(e.value,'$.orderId') AS order_id,
@@ -122,7 +132,7 @@ function queueFacts(search:QueueSearch=noSearch){
   order_facts AS MATERIALIZED (
    SELECT a.user_id AS account_id,${id} AS id,${batch} AS batch_id,
      COALESCE(${value('createdAt')},0) AS created_at,
-     (${notCancelled} AND ${status}<5) AS active,
+     (${inProgress}) AS active,
      (${issueOpen} OR (${notCancelled} AND (
        ${unapprovedExtra('settlement.extra','extraApproved')} OR
        ${unapprovedExtra('storeShippingSettlement.extra','storeShippingExtraApproved')} OR
@@ -137,7 +147,7 @@ function queueFacts(search:QueueSearch=noSearch){
        WHEN ${status}=4 AND ${value('transitStage')}='tashkent' THEN 6
        WHEN ${status}=4 AND ${value('transitStage')}='customs' THEN 5
        ELSE ${status} END AS stage,
-     (${search.predicate}) AS matches_search
+     (${search.predicate}) AS matches_search, (${task}) AS matches_task
    FROM market_accounts a JOIN json_each(a.state,'$.orders') o
    LEFT JOIN credits c ON c.account_id=a.user_id AND c.order_id=${id}
    WHERE json_type(o.value,'$.id')='text'
@@ -202,19 +212,22 @@ const tabChecks={all:'1',active:'active',attention:'attention',done:'done',refun
 export async function operatorQueue(db:QueueDb,query:OperatorQueueQuery):Promise<OperatorQueueResponse>{
  const limit=Math.min(operatorQueueMaxPageSize,Math.max(1,Math.floor(query.limit??operatorQueuePageSize)||operatorQueuePageSize));
  const search=queueSearch(query),after=parseQueueCursor(query.cursor);
+ const task=!query.order&&query.task?taskChecks[query.task]:undefined;
+ const oldest=query.sort==='oldest';
+ const direction=oldest?'ASC':'DESC';
  const params=[...search.params];
- let matching=query.order?'id=?':`(${tabChecks[query.tab]??'active'}) AND matches_search`;
+ let matching=query.order?'id=?':`(${tabChecks[query.tab]??'active'}) AND matches_search AND matches_task`;
  if(query.order)params.push(query.order);
  if(!query.order&&query.stage!==undefined){matching+=' AND stage=?';params.push(query.stage)}
- const cursor=after?'WHERE (created_at,account_id,id)<(?,?,?)':'';
+ const cursor=after?`WHERE (created_at,account_id,id)${oldest?'>':'<'}(?,?,?)`:'';
  if(after)params.push(after.createdAt,after.accountId,after.id);
  params.push(limit+1);
- const {results:[summary]}=await db.prepare(`${queueFacts(search)},
+ const {results:[summary]}=await db.prepare(`${queueFacts(search,task)},
   matching AS MATERIALIZED (
    SELECT account_id,id,batch_id,created_at FROM order_facts WHERE ${matching}
   ),
   page AS (
-   SELECT * FROM matching ${cursor} ORDER BY created_at DESC,account_id DESC,id DESC LIMIT ?
+   SELECT * FROM matching ${cursor} ORDER BY created_at ${direction},account_id ${direction},id ${direction} LIMIT ?
   )
   SELECT ${countsSql},(SELECT COUNT(*) FROM matching) AS total,
    (SELECT json_group_array(json_object('id',id,'accountId',account_id,'createdAt',created_at,'batchId',batch_id)) FROM page) AS page_json

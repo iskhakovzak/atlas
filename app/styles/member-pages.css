@@ -1821,9 +1821,9 @@ html:not([data-theme="dark"]) .recipient-choice-manual strong { color: var(--day
 
 /* Order filters share the width as equal columns instead of running off a narrow screen. */
 @media (max-width: 600px) {
-  main[data-view="orders"] .order-tabs:not(.has-refund-tab) { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100% !important; height: auto !important; }
+  main[data-view="orders"] .order-tabs:not(.has-refund-tab) { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100% !important; height: auto !important; }
   main[data-view="orders"] .order-tabs:not(.has-refund-tab) [data-slot="tabs-trigger"] { min-width: 0; min-height: 44px; padding: 6px 4px; flex-direction: column; gap: 2px; white-space: normal; font-size: 12px; line-height: 1.2; text-align: center; }
-  /* A label that wraps (RU «Нужно действие» at 360 px) keeps the three tabs one height and their counts on one line. */
+  /* Wrapping labels keep their counts on a separate line. */
   main[data-view="orders"] .order-tabs:not(.has-refund-tab) [data-slot="tabs-trigger"] { display: grid; grid-template-rows: 1fr auto; place-items: center; height: auto; align-self: stretch; }
 }
 

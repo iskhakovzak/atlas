@@ -313,7 +313,7 @@ export type BalanceCopy = {
 export const ordersCopy: Record<Locale, OrdersCopy> = /*@__PURE__*/withCyrillic({
   ru: {
     title: 'Мои заказы', active: count => `${count} в работе`,
-    search: 'Номер заказа или товар', actionNeeded: 'Нужно ваше действие', stage: (current, total) => `Этап ${current} из ${total}`, progress: 'Ход заказа',
+    search: 'Номер заказа, товар или трек-номер', actionNeeded: 'Нужно ваше действие', stage: (current, total) => `Этап ${current} из ${total}`, progress: 'Ход заказа',
     placed: date => `Оформлен ${date}`, quantity: count => `${count} шт.`, openStore: 'Открыть в магазине', item: 'Товар', total: 'Сумма заказа',
     atCheckout: amount => `при оформлении ${amount}`, delivery: 'Получатель', tracking: 'Отслеживание', payment: 'Оплата',
     orderNumber: 'Номер заказа', newOrder: 'Заказать по ссылке', cart: 'Корзина',
@@ -322,7 +322,7 @@ export const ordersCopy: Record<Locale, OrdersCopy> = /*@__PURE__*/withCyrillic(
   },
   uz: {
     title: 'Buyurtmalarim', active: count => `${count} ta jarayonda`,
-    search: 'Buyurtma raqami yoki tovar', actionNeeded: 'Sizdan harakat kerak', stage: (current, total) => `Bosqich: ${current} / ${total}`, progress: 'Buyurtma jarayoni',
+    search: 'Buyurtma, tovar yoki trek raqami', actionNeeded: 'Sizdan harakat kerak', stage: (current, total) => `Bosqich: ${current} / ${total}`, progress: 'Buyurtma jarayoni',
     placed: date => `Rasmiylashtirilgan: ${date}`, quantity: count => `${count} dona`, openStore: 'Do‘konda ochish', item: 'Tovar', total: 'Buyurtma summasi',
     atCheckout: amount => `rasmiylashtirishda ${amount}`, delivery: 'Qabul qiluvchi', tracking: 'Kuzatish', payment: 'To‘lov',
     orderNumber: 'Buyurtma raqami', newOrder: 'Havola orqali buyurtma', cart: 'Savat',
@@ -331,7 +331,7 @@ export const ordersCopy: Record<Locale, OrdersCopy> = /*@__PURE__*/withCyrillic(
   },
   en: {
     title: 'My orders', active: count => `${count} in progress`,
-    search: 'Order number or item', actionNeeded: 'Action needed', stage: (current, total) => `Step ${current} of ${total}`, progress: 'Order progress',
+    search: 'Order number, item or tracking number', actionNeeded: 'Action needed', stage: (current, total) => `Step ${current} of ${total}`, progress: 'Order progress',
     placed: date => `Placed ${date}`, quantity: count => `${count} pcs`, openStore: 'Open in store', item: 'Item', total: 'Order total',
     atCheckout: amount => `${amount} at checkout`, delivery: 'Recipient', tracking: 'Tracking', payment: 'Payment',
     orderNumber: 'Order number', newOrder: 'Order by link', cart: 'Cart',

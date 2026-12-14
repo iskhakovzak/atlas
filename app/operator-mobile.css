@@ -307,6 +307,7 @@
 
 /* Operator order details and filters. */
 .site-main[data-view="operations"] .ops-search-row { flex-wrap: wrap; }
+.ops-queue-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; max-width: 100%; }
 .ops-stage-filter { display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-2);font-size:13px; }
 .ops-stage-filter select { min-width:0;max-width:100%;min-height:44px;padding:0 10px;background:var(--surface);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--r-control);font:inherit; }
 .ops-queue-result { display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px;color:var(--text-2); }
@@ -348,8 +349,9 @@
 .ops-legacy-quote,.ops-customer-link { margin-bottom:12px; }
 @media(max-width:700px) {
  .site-main[data-view="operations"] .ops-search-row .search-field { flex:1 1 calc(100% - 64px); }
- .site-main[data-view="operations"] .ops-stage-filter { order:2;width:100%; }
- .site-main[data-view="operations"] .ops-stage-filter select { flex:1 1 auto; }
+ .site-main[data-view="operations"] .ops-queue-filters { order: 2; flex-basis: 100%; }
+ .site-main[data-view="operations"] .ops-stage-filter { display: grid; grid-template-columns: minmax(62px, .35fr) minmax(0, 1fr); width: 100%; }
+ .site-main[data-view="operations"] .ops-stage-filter select { width: 100%; max-width: 100%; }
  .ops-order-desk .ops-order-desk-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .ops-history .order-detail-grid { grid-template-columns:minmax(0,1fr); }
 }

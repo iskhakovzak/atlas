@@ -277,6 +277,63 @@ test('operator payment review carries pending lines of the same request across d
  assert.equal(page.accounts[0].state.orders.reduce((sum,order)=>sum+order.payment.amount,0),total);
 });
 
+test('task queues separate intake, prepayment, tracking, and pickup from incompatible orders', async () => {
+  const db = memoryD1();
+  const accountId = 'email:queue-task-fixture@example.test';
+  const saved = saveDeliveryProfile(blank(), profile('Тестовый получатель', '+998 97 000 10 01'), 'Дом');
+  const base = checkout(addToCart(saved, storeItem('queue-tasks'), 'US 9', 1000), 'queue-tasks', 1001).orders[0];
+  const paid = {...base.payment, status: 'paid'};
+  const track = {id: 'parcel-queue-fixture', carrier: 'Test carrier', trackingNumber: 'TRACK-QUEUE-TEST', events: []};
+  const order = (id, fields) => ({...base, id, batchId: 'queue-' + id, manualCheckout: true, ...fields});
+  const intake = order('AT-NEW', {});
+  const accepted = order('AT-ACCEPTED', {});
+  const receipt = order('AT-RECEIPT', {payment: {...base.payment, onReceipt: true}});
+  const waitingForTracking = order('AT-TRACK-NEEDED', {status: 3, payment: paid});
+  const registered = order('AT-HAS-TRACK', {status: 3, payment: paid, parcel: track});
+  const arrived = order('AT-ARRIVED', {status: 4, transitStage: 'tashkent', payment: paid});
+  const ready = order('AT-PICKUP', {...arrived, id: 'AT-PICKUP', batchId: 'queue-pickup', pickupReadyAt: 1200});
+  const delivered = order('AT-DELIVERED', {...ready, id: 'AT-DELIVERED', batchId: 'queue-delivered', status: 5});
+  const cancelled = order('AT-CANCELLED', {cancelled: true});
+  const orders = [intake, accepted, receipt, waitingForTracking, registered, arrived, ready, delivered, cancelled];
+  db.sqlite.prepare('INSERT INTO market_accounts (user_id,name,state,revision,created_at,updated_at) VALUES (?,?,?,?,?,?)')
+    .run(accountId, 'Тестовая очередь', JSON.stringify({...saved, orders}), 1, 1, 2);
+  const insertRequest = db.sqlite.prepare('INSERT INTO market_order_requests (id,account_id,batch_id,order_id,created_at,operator_confirmed_at) VALUES (?,?,?,?,?,?)');
+  for (const [requestOrder, timestamp] of [[intake, null], [accepted, 1300], [cancelled, null]]) {
+    insertRequest.run('request-' + requestOrder.id, accountId, requestOrder.batchId, requestOrder.id, requestOrder.createdAt, timestamp);
+  }
+  const cases = [
+    ['new', [intake.id]],
+    ['prepayment', [intake.id, accepted.id]],
+    ['tracking', [waitingForTracking.id]],
+    ['pickup', [ready.id]],
+  ];
+  for (const [task, expected] of cases) {
+    const page = await operatorQueue(db, {tab: 'all', task});
+    assert.deepEqual(new Set(page.orderIds), new Set(expected), task);
+    assert.equal(page.total, expected.length, task);
+  }
+  assert.deepEqual((await operatorQueue(db, {tab: 'active', stage: 6, task: 'pickup', q: 'ПОЛУЧАТЕЛЬ'})).orderIds, [ready.id]);
+  assert.equal((await operatorQueue(db, {tab: 'active', task: 'tracking', q: 'AT-PICKUP'})).total, 0);
+  assert.deepEqual((await operatorQueue(db, {tab: 'active', task: 'tracking', order: ready.id})).orderIds, [ready.id]);
+  db.sqlite.close();
+});
+
+test('oldest-first queue pagination reverses the full key, including orders placed together', async () => {
+  const {db, accounts} = seed();
+  const expected = allOrders(accounts).map(({account, order}) => ({...order, accountId: account.id})).sort(queueOrder).reverse();
+  const ids = [];
+  let cursor = null;
+  for (let index = 0; index < expected.length; index += 3) {
+    const page = await operatorQueue(db, {tab: 'all', sort: 'oldest', limit: 3, cursor});
+    assert.equal(page.total, expected.length);
+    ids.push(...page.orderIds);
+    cursor = page.nextCursor;
+  }
+  assert.equal(cursor, null);
+  assert.deepEqual(ids, expected.map((order) => order.id));
+  db.sqlite.close();
+});
+
 test('the queue matches saved recipient and address, linked email, formatted phone, and request number',async()=>{
  const {db,accounts}=seed();
  const [anna,bob,carl]=accounts;

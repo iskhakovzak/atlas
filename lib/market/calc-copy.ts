@@ -83,7 +83,7 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
       choice: {
         title: 'Как оплатить таможню', atlas: 'Atlas оплатит таможню', badge: 'Удобнее',
         perk: 'Пошлину по расчёту вносим сразу с заказом. Если таможня начислит больше — доплата только с вашего согласия',
-        fee: (amount, duty, p) => `+ ${amount} · пошлина ≈ ${duty} и сбор ${p}`,
+        fee: (amount, duty, p) => `+ ${amount} · пошлина ≈ ${duty}, сбор ${p} и НДС на сбор`,
         self: 'Оплачу сам(а)', selfOver: 'Ждёте счёт от таможни и оплачиваете сами. Пока он не оплачен, посылка стоит на таможне.',
         selfFee: 'без сбора',
         remember: 'Запомнить для следующих заказов', rememberedAtlas: 'Таможню оплачивает Atlas', rememberedSelf: 'Таможню оплачиваете вы', change: 'Изменить',
@@ -140,7 +140,7 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
       choice: {
         title: 'Bojxonani qanday to‘lash', atlas: 'Bojxonani Atlas to‘laydi', badge: 'Qulayroq',
         perk: 'Hisoblangan bojni buyurtma bilan darhol to‘laymiz. Bojxona ko‘proq hisoblasa — qo‘shimcha to‘lov faqat roziligingiz bilan',
-        fee: (amount, duty, p) => `+ ${amount} · boj ≈ ${duty} va ${p} yig‘im`,
+        fee: (amount, duty, p) => `+ ${amount} · boj ≈ ${duty}, ${p} yig‘im va yig‘im uchun QQS`,
         self: 'O‘zim to‘layman', selfOver: 'Bojxona hisobini kutib, o‘zingiz to‘laysiz. To‘lanmaguncha jo‘natma bojxonada turadi.',
         selfFee: 'yig‘imsiz',
         remember: 'Keyingi buyurtmalar uchun eslab qolish', rememberedAtlas: 'Bojxonani Atlas to‘laydi', rememberedSelf: 'Bojxonani o‘zingiz to‘laysiz', change: 'O‘zgartirish',
@@ -197,7 +197,7 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
       choice: {
         title: 'How to pay customs', atlas: 'Atlas pays customs', badge: 'Easier',
         perk: 'We pay the calculated duty with the order. If customs charges more, any extra only with your consent',
-        fee: (amount, duty, p) => `+ ${amount} · duty ≈ ${duty} and a ${p} fee`,
+        fee: (amount, duty, p) => `+ ${amount} · duty ≈ ${duty}, a ${p} fee and VAT on the fee`,
         self: 'I will pay myself', selfOver: 'You wait for the customs bill and pay it yourself; until then the parcel stays at customs.',
         selfFee: 'no fee',
         remember: 'Remember for next orders', rememberedAtlas: 'Atlas pays customs', rememberedSelf: 'You pay customs', change: 'Change',
