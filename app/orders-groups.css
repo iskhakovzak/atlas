@@ -41,6 +41,8 @@
 .og-store-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 2px 0 8px; }
 .order-group-store-title { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--home-muted); font-size: 12px; font-weight: var(--fw-bold); letter-spacing: 0; }
 .order-group-store-title svg { flex-shrink: 0; opacity: .8; }
+.og-store-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; max-width: 100%; }
+.og-store-status .order-x-link { min-height: 44px; }
 .og-store-head > small { color: var(--home-muted); font-size: 13px; font-weight: var(--fw-semibold); font-feature-settings: "tnum" 1; }
 
 /* Model block: photo, name, the short store link; its variant rows below. */
@@ -244,8 +246,8 @@ html[data-theme="dark"] .og-head-id { color: var(--night-muted); }
 .og-customs-main b { color: var(--home-ink); font-size: 14px; line-height: 1.3; }
 .og-customs-main small { color: var(--home-muted); font-size: 13px; line-height: 1.4; }
 .og-customs-side { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.og-customs-sum { display: flex; align-items: baseline; gap: 6px; color: var(--home-ink); font-size: 16px; font-weight: var(--fw-bold); line-height: 1.2; font-feature-settings: "tnum" 1; white-space: nowrap; }
-.og-customs-sum small { color: var(--home-muted); font-size: 12px; font-weight: var(--fw-semibold); }
+.og-customs-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; color: var(--home-ink); font-size: 16px; font-weight: var(--fw-bold); line-height: 1.2; font-feature-settings: "tnum" 1; white-space: nowrap; }
+.og-customs-sum small { color: var(--home-muted); font-size: 12px; font-weight: var(--fw-semibold); white-space: normal; }
 .og-customs .order-x-status { gap: 4px; }
 .og-customs-allowance { grid-column: 2; margin: 4px 0 0; padding-top: 8px; border-top: 1px dashed var(--home-line); color: var(--home-muted); font-size: 12px; line-height: 1.4; }
 @media (min-width: 640px) {

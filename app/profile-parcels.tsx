@@ -6,7 +6,8 @@ import { deliveredStage, type Order } from "@/lib/market/domain";
 import { localizedParcelStages, type Locale } from "@/lib/market/i18n";
 import { countryLabel, formatShortDate, itemCount } from "@/lib/market/customer-copy";
 import { storeGroupName } from "@/lib/market/order-groups";
-import { parcelPath, type BuyerParcel, type ProfileAction } from "@/lib/market/parcels";
+import { parcelPath, parcelReadyForPickup, type BuyerParcel, type ProfileAction } from "@/lib/market/parcels";
+import { pickupReadyCopy } from "@/lib/market/history-copy";
 import { profileCopy } from "@/lib/market/profile-copy";
 import { formatSum } from "@/lib/market/format";
 import { ProductImage } from "./market-ui";
@@ -19,11 +20,11 @@ import { ActionCard } from "./action-card";
  * Stages behind are filled, the current one is drawn as the step in progress; before the payment stage 1 reads
  * "Ждёт оплаты" instead of "Ожидает выкупа".
  */
-export function ParcelStageBar({ stage, awaitingPayment = false, locale, size = "mini" }: { stage: number; awaitingPayment?: boolean; locale: Locale; size?: "mini" | "full" }) {
+export function ParcelStageBar({ stage, awaitingPayment = false, pickupReady = false, locale, size = "mini" }: { stage: number; awaitingPayment?: boolean; pickupReady?: boolean; locale: Locale; size?: "mini" | "full" }) {
   const names = localizedParcelStages(locale), t = profileCopy[locale].stage;
   const done = stage >= deliveredStage;
   const state = (index: number) => index < stage || done ? "done" : index === stage ? "now" : "next";
-  const label = (index: number) => awaitingPayment && index === 0 ? t.awaitingPayment : names[index];
+  const label = (index: number) => awaitingPayment && index === 0 ? t.awaitingPayment : pickupReady && index === stage ? pickupReadyCopy[locale] : names[index];
   if (size === "mini") return <div className="pf-stage-mini">
     <div className="pf-stage-track" role="progressbar" aria-label={`${t.bar}: ${label(stage)}`} aria-valuemin={1} aria-valuemax={names.length} aria-valuenow={stage + 1}>
       {names.map((name, index) => <span key={name} data-state={state(index)} />)}
@@ -76,7 +77,7 @@ export function ParcelCard({ parcel, action: found, locale, listed = false }: { 
         <small>{[itemCount(items, locale), formatShortDate(parcel.createdAt, locale)].join(" · ")}</small>
       </div>
     </div>
-    {parcel.stage !== undefined && <ParcelStageBar stage={parcel.stage} awaitingPayment={parcel.awaitingPayment} locale={locale} />}
+    {parcel.stage !== undefined && <ParcelStageBar stage={parcel.stage} awaitingPayment={parcel.awaitingPayment} pickupReady={parcelReadyForPickup(parcel.live)} locale={locale} />}
     {action
       ? <Link className="btn primary pf-parcel-button" href={action.href}>{action.kind === "payment" && action.amount !== undefined ? t.action.pay(formatSum(action.amount, locale)) : t.action[action.kind].button}<ArrowRight size={16} aria-hidden="true" /></Link>
       : <Link className="btn secondary pf-parcel-button" href={href}>{t.hub.openParcel}<ArrowRight size={16} aria-hidden="true" /></Link>}

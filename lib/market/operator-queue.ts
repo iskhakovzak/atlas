@@ -3,6 +3,8 @@ import {awaitsStoreShipping,blank,canConfirmCustomsDuty,deliveryAddressLine,isPa
 
 export const operatorQueueTabs=['active','attention','done','refunds'] as const;
 export type OperatorQueueTab=typeof operatorQueueTabs[number];
+export const operatorQueueTasks=['new','prepayment','tracking','pickup'] as const;
+export type OperatorQueueTask=typeof operatorQueueTasks[number];
 export const operatorQueuePageSize=50,operatorQueueMaxPageSize=100;
 export type OperatorQueueCounts={active:number;attention:number;done:number;refunds:number;weighing:number};
 
