@@ -390,7 +390,14 @@ test('verified Telegram handles respect role, relinking and checkout-specific pr
  assert.equal(response.status,200);
  const allowed=await response.json();
  assert.deepEqual(new Set(allowed.orderIds),new Set(bob.state.orders.map(order=>order.id)));
- assert.ok(!JSON.stringify(allowed).includes('verified_bob'));
+ for(const id of allowed.orderIds)assert.equal(allowed.accounts[0].telegramByOrder[id],'verified_bob');
+ for(const q of ['verified_BOB','t.me/Verified_bob','https://t.me/verified_bob/']){
+  assert.deepEqual((await (await send(q,support)).json()).orderIds,allowed.orderIds);
+ }
+ const restricted=await (await send('',warehouse,'&allowTelegram=1')).json();
+ assert.ok(restricted.accounts.length>0);
+ assert.ok(restricted.accounts.every(a=>!('telegramByOrder' in a)));
+ assert.ok(!JSON.stringify(restricted).includes('verified_bob'));
  assert.deepEqual((await (await send('@verified_bob',warehouse,'&allowTelegram=1')).json()).orderIds,[]);
  h.db.sqlite.prepare('INSERT INTO market_auth_links (subject,user_id,method,contact,created_at) VALUES (?,?,?,?,?)')
   .run('tg:42',anna.id,'telegram','42',10);
@@ -405,9 +412,17 @@ test('verified Telegram handles respect role, relinking and checkout-specific pr
  assert.deepEqual(proof.orderIds,[proofOrder.id]);
  assert.deepEqual(proof.accounts[0].requests[proofOrder.batchId],{id:'verified-proof-fixture',confirmedAt:20,operatorConfirmedAt:null});
  assert.ok(!JSON.stringify(proof).includes('tg:555'));
+ assert.deepEqual(proof.accounts[0].telegramByOrder,{[proofOrder.id]:'verified_checkout'});
+ const all=async()=> (await (await send('',support)).json()).accounts;
+ assert.deepEqual((await all()).find(a=>a.id===carl.id).telegramByOrder,{[proofOrder.id]:'verified_checkout'});
+ assert.deepEqual((await all()).find(a=>a.id===bob.id).telegramByOrder,{});
  assert.deepEqual((await (await send('@unverified_input',support)).json()).orderIds,[]);
  h.db.sqlite.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify({...carl.state,launchContact:{...launchContact,savedAt:30}}),carl.id);
  assert.deepEqual((await (await send('@verified_checkout',support)).json()).orderIds,[]);
+ assert.deepEqual((await all()).find(a=>a.id===carl.id).telegramByOrder,{});
+ setContact.run('tg:100009','New owner','VERIFIED_BOB',100);
+ assert.deepEqual((await (await send('@verified_bob',support)).json()).orderIds,[]);
+ assert.deepEqual((await all()).find(a=>a.id===anna.id).telegramByOrder,{});
 });
 
 test('the queue keeps stable pages, SQL counts and a bounded projection over more than a thousand orders',async t=>{
