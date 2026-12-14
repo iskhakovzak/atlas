@@ -557,6 +557,11 @@ export function orderBill(net: number, customsAdvance = 0) {
   const { vat, gross } = splitVat({ amountUzs: net, rateBps: orderVatRateBps, amountIncludesVat: false });
   return { vat, total: gross + customsAdvance };
 }
+/** Compare the two rounded bills. VAT on the fee alone can differ by one soum. */
+export function customsHelpDifference(net: number, fee: number, duty: number, selected: boolean) {
+  const self = selected ? net - fee : net;
+  return orderBill(self + fee, duty).total - orderBill(self).total;
+}
 export function price(
   usd: number,
   weight: number,

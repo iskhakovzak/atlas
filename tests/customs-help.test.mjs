@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { products, tariff, blank, addToCart, changeQuantity, setCartCustoms, cartSignature, checkoutCart, orderBill, totalOf, balanceOf, canConfirmCustomsDuty, confirmDemoPayment, confirmCustomsDuty, approveCustomsExtra, advanceOrder, orderPayable, withCustomsHelpFor, customsHelpChosen, serviceFeesOf } from '../lib/market/domain.ts';
+import { products, tariff, blank, addToCart, changeQuantity, setCartCustoms, cartSignature, checkoutCart, customsHelpDifference, orderBill, totalOf, balanceOf, canConfirmCustomsDuty, confirmDemoPayment, confirmCustomsDuty, approveCustomsExtra, advanceOrder, orderPayable, withCustomsHelpFor, customsHelpChosen, serviceFeesOf } from '../lib/market/domain.ts';
 import { cartCustomsEstimate } from '../lib/market/allowance.ts';
 import { orderFinance } from '../lib/market/finance.ts';
 import { customsVersion } from '../lib/market/world.ts';
+
+test('customs option shows the gross difference with VAT only on the fee in either direction', () => {
+  assert.equal(customsHelpDifference(852652, 24992, 100368, false), 128359);
+  assert.equal(customsHelpDifference(877644, 24992, 100368, true), 128359);
+  assert.equal(customsHelpDifference(10004, 1, 3000, false), 3002);
+  assert.equal(customsHelpDifference(10005, 1, 3000, true), 3002);
+  assert.equal(customsHelpDifference(10005, 0, 3000, true), 3000);
+});
 
 const help = { outsideUsed: false, help: true }, none = { outsideUsed: false, help: false };
 /** An account that asked to pay customs itself (remembered): its carts start without the fee. */

@@ -4,7 +4,7 @@ import {Check,HandCoins,Scale,ShieldCheck,Star,Zap} from 'lucide-react';
 import {formatKg,formatPercent,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {allowanceAfterCartUsd,courierAllowanceUsd} from '@/lib/market/customs';
-import {customsDutySoum,deliveryPerKgUsdFor,orderBill,sellerShippingUsd,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
+import {customsDutySoum,deliveryPerKgUsdFor,customsHelpDifference,orderBill,sellerShippingUsd,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
 import {daysRangeFor,deliverySpeedCopy,type DeliverySpeedOption} from '@/lib/market/delivery-speed';
 import {packagingKg} from '@/lib/market/world';
 import type {Locale} from '@/lib/market/i18n';
@@ -148,7 +148,7 @@ export const customsDutyAmount=(estimate:Pick<CustomsEstimate,'estimateUsd'>,pri
  * first and chosen unless the customer picked otherwise. A choice remembered from an earlier cart shows as one line
  * with "Change" until the customer opens it.
  */
-export function CustomsPanel({estimate,choices,locale,pricing,profiles,recipientId,onRecipient,onChoices,helpAmount,remembered=false,compact=false,busy=false,remember:rememberProp,onRemember}:{estimate:CustomsEstimate;choices:CartCustoms;locale:Locale;pricing:Pricing;profiles:SavedDeliveryProfile[];recipientId?:string;onRecipient?:(id:string)=>void;onChoices:(next:CartCustoms)=>void;helpAmount?:number;/** The choice comes from "remember for next orders", not from this cart. */remembered?:boolean;compact?:boolean;busy?:boolean;/** Shared by the cart's panel and the review's copy, so a cleared "remember" stays cleared in both. */remember?:boolean;onRemember?:(next:boolean)=>void}){
+export function CustomsPanel({estimate,choices,locale,pricing,profiles,recipientId,onRecipient,onChoices,net,helpAmount,remembered=false,compact=false,busy=false,remember:rememberProp,onRemember}:{estimate:CustomsEstimate;choices:CartCustoms;locale:Locale;pricing:Pricing;profiles:SavedDeliveryProfile[];recipientId?:string;onRecipient?:(id:string)=>void;onChoices:(next:CartCustoms)=>void;net:number;helpAmount?:number;/** The choice comes from "remember for next orders", not from this cart. */remembered?:boolean;compact?:boolean;busy?:boolean;/** Shared by the cart's panel and the review's copy, so a cleared "remember" stays cleared in both. */remember?:boolean;onRemember?:(next:boolean)=>void}){
  const c=calcCopy[locale].customs;
  const id=useId();
  const [open,setOpen]=useState(false);
@@ -156,8 +156,8 @@ export function CustomsPanel({estimate,choices,locale,pricing,profiles,recipient
  const remember=rememberProp??ownRemember,setRemember=onRemember??setOwnRemember;
  const usd=(value:number)=>usdText(value,locale);
  const duty=customsDutyAmount(estimate,pricing),over=duty>0;
- // "Atlas pays customs" adds the duty and its fee: the card names the whole addition, not the fee alone.
- const helpFee=helpAmount===undefined?'':c.choice.fee(formatSum(duty+helpAmount,locale),formatSum(duty,locale),percent(pricing.customsHelpFee,locale));
+ // "Atlas pays customs" adds the duty, fee and VAT on the fee: the card names the whole addition, not the fee alone.
+ const helpFee=helpAmount===undefined?'':c.choice.fee(formatSum(customsHelpDifference(net,helpAmount,duty,choices.help),locale),formatSum(duty,locale),percent(pricing.customsHelpFee,locale));
  // While a choice is saving the cards stay focusable (a disabled fieldset would drop keyboard focus); a second pick waits.
  const pick=(help:boolean)=>{if(!busy)onChoices({...choices,help,remember})};
  return <section className={'calc-customs'+(compact?' compact':'')} aria-labelledby={id+'-title'}>
