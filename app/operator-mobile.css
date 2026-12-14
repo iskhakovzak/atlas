@@ -427,3 +427,21 @@
   .site-main[data-view="operations"] .ops-delivery-address :is(a, button) { min-height: 44px; }
   .site-main[data-view="operations"] .ops-delivery-address .copy-text-btn { min-width: 44px; }
 }
+
+.site-main[data-view="operations"] .ops-telegram-link {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 5px 9px;
+  background: var(--selected);
+  color: var(--link);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.site-main[data-view="operations"] .ops-telegram-link span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.site-main[data-view="operations"] .ops-telegram-link:hover { text-decoration: underline; }

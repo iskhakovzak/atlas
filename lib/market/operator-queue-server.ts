@@ -1,3 +1,4 @@
+import {telegramPublicProfile} from '../auth/telegram-contact.ts';
 import {stateSchema} from './domain.ts';
 import {
  operatorQueueMaxPageSize,operatorQueuePageSize,parseQueueCursor,queueCursor,queuePhoneDigits,slimQueueAccount,
@@ -49,37 +50,33 @@ function searchPattern(query:string){
 
 const phoneSeparators=[' ', '+', '-', '(', ')', '.', '\t', '\n', '\r', '\u00a0', '\u202f'];
 const phoneSql=(field:string)=>phoneSeparators.reduce((sql,separator)=>`replace(${sql},'${separator}','')`,field);
-const handlePattern=/^(?:@|https?:\/\/(?:www\.)?t\.me\/)([a-z0-9_]{4,32})\/?$/i;
-const telegramInput=/^(?:@|https?:\/\/(?:www\.)?t\.me\/)/i;
+const handlePattern=/^(?:@|(?:https?:\/\/)?(?:www\.)?t\.me\/)([a-z0-9_]{4,32})\/?$/i;
+const telegramInput=/^(?:@|(?:https?:\/\/)?(?:www\.)?t\.me\/)/i;
 
-function telegramSearch(handle:string):QueueSearch{
- return {
-  // If a username was reused, prefer the most recently observed profile.
-  cte:`telegram_match AS MATERIALIZED (
-   SELECT subject FROM market_telegram_contacts WHERE username=? COLLATE NOCASE
-   ORDER BY updated_at DESC,subject DESC LIMIT 1
-  ),`,
-  params:[handle],
-  predicate:`EXISTS (SELECT 1 FROM telegram_match t WHERE
-    (t.subject=a.user_id AND substr(a.user_id,1,3)='tg:'
-      AND NOT EXISTS (SELECT 1 FROM market_auth_links l WHERE l.subject=t.subject))
-    OR (substr(a.user_id,1,3)<>'tg:' AND EXISTS (
-      SELECT 1 FROM market_auth_links l WHERE l.subject=t.subject AND l.user_id=a.user_id
-    ) AND NOT EXISTS (
-      SELECT 1 FROM market_auth_links l WHERE l.user_id=a.user_id AND substr(l.subject,1,3)='tg:' AND l.subject<>t.subject
-    ))
-    OR (substr(a.user_id,1,3)<>'tg:' AND NOT EXISTS (
-      SELECT 1 FROM market_auth_links l WHERE l.subject=t.subject
-    ) AND NOT EXISTS (
-      SELECT 1 FROM market_auth_links l WHERE l.user_id=a.user_id AND substr(l.subject,1,3)='tg:'
-    ) AND EXISTS (
-      SELECT 1 FROM market_order_requests r WHERE r.account_id=a.user_id AND r.batch_id=${batch}
-        AND r.telegram_subject=t.subject AND r.confirmed_at IS NOT NULL
-        AND r.contact_proof_at=COALESCE(${account('launchContact.savedAt')},0)
-    ))
-   )`,
- };
-}
+// A checkout confirmation proves only its own batch, and only until the buyer edits their contact.
+// A current account link takes priority. Ambiguous or reassigned subjects must never route a message.
+const linkedTelegram="l.user_id=a.user_id AND substr(l.subject,1,3)='tg:'";
+const telegramSubject=`(CASE
+ WHEN substr(a.user_id,1,3)='tg:' THEN
+   CASE WHEN NOT EXISTS (SELECT 1 FROM market_auth_links l WHERE l.subject=a.user_id) THEN a.user_id END
+ WHEN EXISTS (SELECT 1 FROM market_auth_links l WHERE ${linkedTelegram}) THEN
+   (SELECT min(l.subject) FROM market_auth_links l WHERE ${linkedTelegram} HAVING count(*)=1)
+ ELSE (SELECT min(r.telegram_subject) FROM market_order_requests r
+   WHERE r.account_id=a.user_id AND r.batch_id=${batch} AND r.confirmed_at IS NOT NULL
+     AND r.contact_proof_at=COALESCE(${account('launchContact.savedAt')},0)
+     AND substr(r.telegram_subject,1,3)='tg:'
+     AND NOT EXISTS (SELECT 1 FROM market_auth_links l WHERE l.subject=r.telegram_subject)
+   HAVING count(DISTINCT r.telegram_subject)=1)
+ END)`;
+
+// Telegram usernames can be reused. Search and display both follow the latest known owner.
+const handleOwner=(name:string)=>`(SELECT t.subject FROM market_telegram_contacts t
+ WHERE t.username=${name} COLLATE NOCASE ORDER BY t.updated_at DESC,t.subject DESC LIMIT 1)`;
+const telegramName=`(SELECT c.username FROM market_telegram_contacts c
+ WHERE c.subject=${telegramSubject} AND c.subject=${handleOwner('c.username')})`;
+const telegramSearch=(handle:string):QueueSearch=>({
+ predicate:`${telegramSubject}=${handleOwner('?')}`,params:[handle],
+});
 
 function queueSearch(query:OperatorQueueQuery):QueueSearch{
  const input=query.q?.trim();
@@ -99,6 +96,8 @@ function queueSearch(query:OperatorQueueQuery):QueueSearch{
   value('delivery.recipient'),value('delivery.phone'),...delivery,delivery.join("||', '||"),
  ];
  const checks=fields.map(matches);
+ const bare=query.allowTelegram&&telegramPublicProfile(input)?telegramSearch(input):null;
+ if(bare)checks.push(bare.predicate);
  checks.push(`EXISTS (SELECT 1 FROM market_order_requests r
   WHERE r.account_id=a.user_id AND r.batch_id=${batch} AND ${matches('r.id')})`);
  if(needle.includes('@'))checks.push(`EXISTS (SELECT 1 FROM market_auth_links l
@@ -115,7 +114,7 @@ function queueSearch(query:OperatorQueueQuery):QueueSearch{
  return {
   cte:'queue_needle(pattern,digits) AS (VALUES (?,?)),',
   predicate:checks.join(' OR '),
-  params:[pattern,digits??null],
+  params:[pattern,digits??null,...(bare?.params??[])],
  };
 }
 
@@ -160,11 +159,11 @@ const countFields=({active,attention,done,refunds,weighing}:OperatorQueueCounts)
 type PageItem={accountId:string;id:string;createdAt:number;batchId?:string};
 type AccountRow={
  user_id:string;name:string;revision:number;updated_at:number;
- communication:string|null;orders:string;entries:string;notifications:string;requests:string;
+ communication:string|null;orders:string;entries:string;notifications:string;requests:string;telegram:string|null;
 };
 
 /** Load full JSON only for the page and its checkout siblings, with their related entries and request state. */
-async function pageAccounts(db:QueueDb,page:PageItem[]){
+async function pageAccounts(db:QueueDb,page:PageItem[],allowTelegram=false){
  if(!page.length)return [];
  const selected=new Map<string,Set<string>>();
  for(const item of page){
@@ -177,13 +176,15 @@ async function pageAccounts(db:QueueDb,page:PageItem[]){
      json_extract(value,'$.batchId') AS batch_id FROM json_each(?)
   ),
   related_orders AS MATERIALIZED (
-   SELECT a.user_id AS account_id,${id} AS order_id,o.value AS order_value,o.key AS position
+   SELECT a.user_id AS account_id,${id} AS order_id,o.value AS order_value,o.key AS position,
+     ${allowTelegram?telegramName:'NULL'} AS username
    FROM market_accounts a,json_each(a.state,'$.orders') o
    WHERE a.user_id IN (SELECT account_id FROM selected)
      AND ((a.user_id,${id}) IN (SELECT account_id,order_id FROM selected)
        OR (a.user_id,${batch}) IN (SELECT account_id,batch_id FROM selected WHERE batch_id IS NOT NULL))
   )
   SELECT a.user_id,a.name,a.revision,a.updated_at,${account('communication')} AS communication,
+   (SELECT json_group_object(order_id,username) FROM related_orders WHERE account_id=a.user_id AND username IS NOT NULL) AS telegram,
    (SELECT json_group_array(json(order_value)) FROM (
      SELECT order_value FROM related_orders WHERE account_id=a.user_id ORDER BY position
    )) AS orders,
@@ -203,7 +204,9 @@ async function pageAccounts(db:QueueDb,page:PageItem[]){
   });
   const entry=slimQueueAccount({id:row.user_id,name:row.name,revision:row.revision,updatedAt:row.updated_at,state},selected.get(row.user_id)!);
   const requests=JSON.parse(row.requests) as Record<string,OperatorQueueRequest>;
-  return Object.keys(requests).length?{...entry,requests}:entry;
+  const telegramByOrder=Object.fromEntries(Object.entries(JSON.parse(row.telegram??'{}') as Record<string,string>)
+   .filter(([,name])=>telegramPublicProfile(name)));
+  return {...entry,...(Object.keys(requests).length?{requests}:{}),...(allowTelegram?{telegramByOrder}:{})};
  });
 }
 
@@ -233,7 +236,7 @@ export async function operatorQueue(db:QueueDb,query:OperatorQueueQuery):Promise
    (SELECT json_group_array(json_object('id',id,'accountId',account_id,'createdAt',created_at,'batchId',batch_id)) FROM page) AS page_json
   FROM order_facts`).bind(...params).all<OperatorQueueCounts&{total:number;page_json:string}>();
  const keys=JSON.parse(summary.page_json) as PageItem[],page=keys.slice(0,limit);
- const accounts=await pageAccounts(db,page);
+ const accounts=await pageAccounts(db,page,query.allowTelegram);
  return {
   accounts,orderIds:page.map(item=>item.id),counts:countFields(summary),total:summary.total,
   nextCursor:keys.length>limit?queueCursor(page[page.length-1]):null,

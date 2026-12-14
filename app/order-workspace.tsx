@@ -51,6 +51,7 @@ import { toast } from "@/lib/market/toast";
 import { readableVariant } from "@/lib/market/nike-size-chart";
 import { CopyText } from "./copy-text";
 import { useMarket } from "@/lib/market/store";
+import { telegramPublicProfile } from "@/lib/auth/telegram-contact";
 import { hasPermission } from "@/lib/market/access";
 import { formatStorePrice } from "@/lib/market/store-price";
 import { mergeQueueAccounts, operatorNextStep, operatorQueueTabs, operatorQueueTasks, operatorStepOverdue, orderIdleDays, queueMatches, queueSearchFields, slimQueueAccount, type OperatorQueueCounts, type OperatorQueueResponse, type OperatorQueueTask, type OperatorStepKey } from "@/lib/market/operator-queue";
@@ -295,6 +296,16 @@ function OperatorDelivery({ order, locale }: { order: Order; locale: Locale }) {
     <CopyText what="address" locale={locale} text={shipAddressText(address)} />
   </section>;
 }
+function OrderTelegramLink({username,locale}:{username:string;locale:Locale}) {
+  const href=telegramPublicProfile(username);
+  if(!href)return null;
+  return <a className="ops-telegram-link" href={href} target="_blank" rel="noopener noreferrer">
+    <MessageCircle size={15} aria-hidden="true"/>
+    <span>@{username}</span>
+    <span>{operationsCopy[locale].writeTelegram}</span>
+    <ArrowUpRight size={14} aria-hidden="true"/>
+  </a>;
+}
 function OperatorOrderContacts({order,account,locale}:{order:Order;account:OperationsAccount|undefined;locale:Locale}) {
   if (!account) return null;
   const copy=pickLocale({
@@ -302,6 +313,7 @@ function OperatorOrderContacts({order,account,locale}:{order:Order;account:Opera
     uz:{title:"Buyurtma kontaktlari",buyer:"Xaridor · akkaunt",email:"Akkaunt emaili",profilePhone:"Profildagi telefon",recipient:"Buyurtma oluvchisi",recipientPhone:"Oluvchi telefoni",notVerified:"Profilda ko‘rsatilgan · tasdiqlanmagan",missing:"Ko‘rsatilmagan",call:"Qo‘ng‘iroq qilish",write:"Yozish"},
     en:{title:"Order contacts",buyer:"Purchaser · account",email:"Account email",profilePhone:"Profile phone",recipient:"Order recipient",recipientPhone:"Recipient phone",notVerified:"Listed in profile · not verified",missing:"Not provided",call:"Call",write:"Email"},
   }, locale);
+  const username=account.telegramByOrder?.[order.id];
   const email=account.id.replace(/^email:/i,"");
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)?email:"";
   const profilePhone=account.state.communication.phone?.trim()||"";
@@ -315,6 +327,12 @@ function OperatorOrderContacts({order,account,locale}:{order:Order;account:Opera
       <div className="operator-contact-person">
         <b>{copy.buyer}</b>
         <strong>{account.name}</strong>
+        {account.telegramByOrder && (username
+          ? <div className="operator-contact-actions">
+              <OrderTelegramLink username={username} locale={locale}/>
+              <CopyText text={'@'+username} locale={locale} what="telegramUsername"/>
+            </div>
+          : <span className="operator-contact-detail">{operationsCopy[locale].missingTelegram}</span>)}
         <span className="operator-contact-detail">{copy.email}: {validEmail||copy.missing}</span>
         <span className="operator-contact-detail">{copy.profilePhone}: {profilePhone||copy.missing}{profilePhone&&<small>{copy.notVerified}</small>}</span>
         <div className="operator-contact-actions">
@@ -1352,7 +1370,8 @@ const orderDeskCopy={
 const operationsCopy=/*@__PURE__*/withCyrillic({
   ru: {
     allOrders:"Все", search:"Номер, имя, телефон или адрес", searchHint:"Также ищет по товару, номеру заявки и трек-номеру.",
-    searchTelegram:"Можно искать и по нику Telegram.", delivery:"Адрес доставки", clear:"Сбросить фильтры",
+    writeTelegram:"Написать в Telegram", missingTelegram:"Нет подтверждённого ника Telegram",
+    searchTelegram:"Telegram — ник с @ или без него, либо ссылка t.me.", delivery:"Адрес доставки", clear:"Сбросить фильтры",
     task:"Задача", allTasks:"Все задачи", taskNames:{new:"Ждут принятия",prepayment:"Ждут предоплаты",tracking:"Нужен трек-номер",pickup:"Готовы к выдаче"},
     sort:"Порядок", newest:"Сначала новые", oldest:"Сначала ранние",
     loading:"Загружаем заказы…", newRequest:"Ждёт принятия", accepted:"Заявка принята", accept:"Принять заявку",
@@ -1369,7 +1388,8 @@ const operationsCopy=/*@__PURE__*/withCyrillic({
   },
   uz: {
     allOrders:"Barchasi", search:"Raqam, ism, telefon yoki manzil", searchHint:"Mahsulot, ariza raqami va trek-raqam orqali ham qidiradi.",
-    searchTelegram:"Telegram nomi orqali ham qidirish mumkin.", delivery:"Yetkazish manzili", clear:"Filtrlarni tozalash",
+    writeTelegram:"Telegramda yozish", missingTelegram:"Tasdiqlangan Telegram nomi yo‘q",
+    searchTelegram:"Telegram nomini @ bilan yoki usiz yoki t.me havolasini kiriting.", delivery:"Yetkazish manzili", clear:"Filtrlarni tozalash",
     task:"Vazifa", allTasks:"Barcha vazifalar", taskNames:{new:"Qabul kutilmoqda",prepayment:"Oldindan to‘lov kutilmoqda",tracking:"Trek raqami kerak",pickup:"Topshirishga tayyor"},
     sort:"Tartib", newest:"Yangi buyurtmalar avval", oldest:"Eski buyurtmalar avval",
     loading:"Buyurtmalar yuklanmoqda…", newRequest:"Qabul kutilmoqda", accepted:"Ariza qabul qilindi", accept:"Arizani qabul qilish",
@@ -1386,7 +1406,8 @@ const operationsCopy=/*@__PURE__*/withCyrillic({
   },
   en: {
     allOrders:"All", search:"Number, name, phone or address", searchHint:"Also searches by product, request number and tracking number.",
-    searchTelegram:"Telegram usernames are searchable too.", delivery:"Delivery address", clear:"Clear filters",
+    writeTelegram:"Message on Telegram", missingTelegram:"No verified Telegram username",
+    searchTelegram:"Search Telegram by username with or without @, or by t.me link.", delivery:"Delivery address", clear:"Clear filters",
     task:"Task", allTasks:"All tasks", taskNames:{new:"Awaiting acceptance",prepayment:"Awaiting prepayment",tracking:"Tracking needed",pickup:"Ready for pickup"},
     sort:"Sort", newest:"Newest first", oldest:"Oldest first",
     loading:"Loading orders…", newRequest:"Awaiting acceptance", accepted:"Request accepted", accept:"Accept request",
@@ -1894,7 +1915,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
         setOpsAccounts((current) =>
           current.map((item) =>
             item.id === data.account!.id && item.revision <= data.account!.revision
-              ? {...slimQueueAccount(data.account!, new Set(item.state.orders.map((order) => order.id))),requests:item.requests} : item,
+              ? {...slimQueueAccount(data.account!, new Set(item.state.orders.map((order) => order.id))),requests:item.requests,telegramByOrder:item.telegramByOrder} : item,
           ),
         );
       if (response.ok && (opsStage || opsTask || opsQuery)) setOpsRefreshVersion((version) => version + 1);
@@ -2242,6 +2263,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
           return <OrderGroupCard key={group.key} group={group} locale={locale} pricing={pricing} busy={busy} allowanceUsd={firstLive ? allowanceFor(firstLive) : undefined} passports={passportNotes.get(group.key) ?? []} parcel={parcel} onPay={pay} entries={state.entries} />;
         }) : filtered.map((o) => {
           const account = orderAccount.get(o.id);
+          const telegramName = account?.telegramByOrder?.[o.id];
           const request = o.batchId ? account?.requests?.[o.batchId] : undefined;
           const awaitingAcceptance = Boolean(request && request.operatorConfirmedAt === null && !o.cancelled && o.status < 5);
           const reviewed = Boolean(request && (request.confirmedAt !== null || request.operatorConfirmedAt !== null));
@@ -2261,6 +2283,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
             <summary className="compact-order-summary">
               <ProductImage product={o.product} decorative locale={state.communication.language} size={240} />
                <span className="compact-order-name"><small>{o.id}{account?.name ? ` · ${account.name}` : ''}</small><b>{productTitle(o.product.name, o.product.brand)}</b><span>{readableVariant(o.variant, o.product.sourceOptions)} · {o.quantity}</span>
+                 {telegramName && <OrderTelegramLink username={telegramName} locale={locale}/>}
                  {o.parcel && <small className="ops-row-tracking">{ow.tracking} · {o.parcel.trackingNumber}</small>}
                  {o.delivery && <small className="ops-row-delivery"><MapPin size={14} aria-hidden="true"/><span>{o.delivery.recipient} · {deliveryAddressLine(o.delivery)}</span></small>}
                  {dueOnReceipt && step?.key!=="receiptPayment" && <small className="ops-row-receipt"><Wallet size={14} aria-hidden="true"/>{receipt.label}</small>}

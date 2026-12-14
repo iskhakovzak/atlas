@@ -125,7 +125,7 @@ export function queueMatches(fields:QueueSearchFields,query:string){
 
 export type OperatorQueueRequest={id:string;confirmedAt:number|null;operatorConfirmedAt:number|null};
 /** One account as the queue sends it: only the listed orders (with their store-parcel siblings) and what they need. */
-export type OperatorQueueAccount={id:string;name:string;revision:number;updatedAt:number;state:State;requests?:Record<string,OperatorQueueRequest>};
+export type OperatorQueueAccount={id:string;name:string;revision:number;updatedAt:number;state:State;telegramByOrder?:Record<string,string>;requests?:Record<string,OperatorQueueRequest>};
 export type OperatorQueueResponse={
  accounts:OperatorQueueAccount[];
  /** The page, newest first; each id is an order of one of `accounts`. */
@@ -170,7 +170,10 @@ export function queueOrder(a:{createdAt:number;accountId:string;id:string},b:{cr
 export function mergeQueueAccount(older:OperatorQueueAccount,newer:OperatorQueueAccount):OperatorQueueAccount{
  const union=<T extends {id:string}>(a:T[],b:T[])=>{const ids=new Set(b.map(item=>item.id));return [...a.filter(item=>!ids.has(item.id)),...b]};
  const requests=older.requests||newer.requests?{...older.requests,...newer.requests}:undefined;
- return {...newer,...(requests?{requests}:{}),state:{...newer.state,orders:union(older.state.orders,newer.state.orders),entries:union(older.state.entries,newer.state.entries),notifications:union(older.state.notifications,newer.state.notifications)}};
+ // Replace contacts for every refreshed order, including a handle that has disappeared.
+ const telegramByOrder={...older.telegramByOrder};
+ for(const order of newer.state.orders)delete telegramByOrder[order.id];
+ return {...newer,...(newer.telegramByOrder?{telegramByOrder:{...telegramByOrder,...newer.telegramByOrder}}:{}),...(requests?{requests}:{}),state:{...newer.state,orders:union(older.state.orders,newer.state.orders),entries:union(older.state.entries,newer.state.entries),notifications:union(older.state.notifications,newer.state.notifications)}};
 }
 /** Merges accounts of a new response into the loaded ones. */
 export function mergeQueueAccounts(loaded:OperatorQueueAccount[],incoming:OperatorQueueAccount[]){
