@@ -11,5 +11,6 @@ import { privateMetadata } from '../route-metadata';
 import '../styles/stores-pages.css';
 import '../styles/link-pages.css';
 import '../styles/catalog-cards.css';
+import '../scan.css';
 export async function generateMetadata(): Promise<Metadata> { return privateMetadata('link', await pageLocale()); }
 export default function Page(){return <Marketplace view="link" consentGhost={<ConsentGhost/>}><DevicePageReceiver/><GlobalLinkOrder/></Marketplace>;}

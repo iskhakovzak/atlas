@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/", headers: securityHeaders },
       { source: "/:path*", headers: securityHeaders },
+      // Only the static OCR worker compiles the local WASM engine. No third-party network destinations.
+      { source: "/ocr/worker.min.js", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'" }] },
       // Vinext 1.4 serves public/ files with Next.js's "public, max-age=0" (1.0 beta: max-age=3600), so the browser
       // asked again for every store logo, photo and the 15 MB OCR engine on each reuse. These files are not gated
       // by middleware and change only with a release, so they keep the hour (3 November 2026). push-sw.js and
