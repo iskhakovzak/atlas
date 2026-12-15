@@ -95,6 +95,8 @@ import {
 import { WasPrice } from "./market-ui";
 import { formatKg, formatPriceUsd, formatSum } from "@/lib/market/format";
 import { cartCopy, countryLabel, linkOrderCopy } from "@/lib/market/customer-copy";
+import { ScanAssistant } from './scan-assistant';
+import type {ScanLine} from '@/lib/market/scan-draft';
 import { orderLinkIn } from "@/lib/market/clipboard-link";
 import { readClipboardAfterTap } from "@/lib/native/bridge";
 import {PasteButton} from '@/components/paste-button';
@@ -825,7 +827,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
     // `applyChoices` reads the product just loaded; this runs once per finished load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[loadsDone]);
-  async function load(value = url, reuseRecent = false) {
+  async function load(value = url, reuseRecent = false, scan?: ScanLine) {
     const link = orderLinkIn(value);
     if (!link) {
       setLinkError(invalidLinkText);
@@ -983,6 +985,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
         // When the owner was told, the customer hears that too; a store Atlas reads keeps its retry button.
         if(!manualStore)setImportProblem({text:data.errorKind==='link'?data.error:undefined,known:data.monitored===true,retry:byHand});
         else if(data.monitored)setImportProblem({known:true});
+        if(byHand && scan && !linkIsCatalogFlow && data.errorKind!=='link'){
+          if(!data.title)setName(scan.name);
+          if(data.price===undefined&&currencies.includes(scan.currency)){setAmount(scan.amount.replace(',','.'));setCurrency(scan.currency)}
+          setManualQuantity(Math.min(10,Number(scan.qty)));
+        }
         if(byHand)setDataOpen(true);
         setShowSourceForm(false);
         return;
@@ -1018,6 +1025,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       else if (linkSeedPrice) {setAmount(String(linkSeedPrice.amount));setCurrency(linkSeedPrice.currency)}
       else if (linkDealSeed) setAmount(String(linkDealSeed.price));
       const receivedVariants = data.variants ?? [];
+      if(scan&&!receivedVariants.length&&!linkFallbackOptions.length)setManualQuantity(Math.min(10,Number(scan.qty)));
       const allImportedVariants = hasSelectableDimensions(linkFallbackOptions) && !hasSelectableDimensions(receivedVariants)
         ? linkFallbackOptions
         : receivedVariants.length
@@ -1145,6 +1153,11 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       setWeight(String(linkBoxedWeight ?? estimatedBoxedWeight(category)));
       setWeightBasis(linkBoxedWeight!==undefined?'catalog':'estimate');
       setWeightOrigin(linkIsCatalogFlow&&linkSeed?tx("Вес задан Atlas для карточки каталога","Vazn Atlas katalog kartochkasi uchun belgilagan","Weight set by Atlas for this catalog item"):linkBoxedWeight ? tx("Оценка Atlas; склад взвесит посылку","Atlas bahosi; ombor jo‘natmani tortadi","Atlas estimate; the warehouse weighs the parcel") : tx("Оценка Atlas по категории","Kategoriya bo‘yicha Atlas bahosi","Atlas estimate by category"));
+      if (scan && !linkIsCatalogFlow) {
+        setName(scan.name);
+        if(currencies.includes(scan.currency)){setAmount(scan.amount.replace(',','.'));setCurrency(scan.currency)}
+        setManualQuantity(Math.min(10, Number(scan.qty)));
+      }
       setSourceCheckStatus('failed');
       setShowSourceForm(false);
     } finally {
@@ -1667,6 +1680,9 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
       </form>}
       {(showSourceForm || (!requestedUrl && resumeChecked)) && linkError && <p id="source-url-error" className="basket-consent-error" role="alert">{linkError}</p>}
       {(showSourceForm || (!requestedUrl && resumeChecked)) && linkError === wordsNotLink(lang) && <WordsHelp text={url.trim()} locale={lang} />}
+      {!catalogMode && !inSheet && <div hidden={busy || !!source || !(showSourceForm || (!requestedUrl && resumeChecked))}>
+        <ScanAssistant key={viewer} openOrder={line=>void load(line.url,false,line)}/>
+      </div>}
       {(showSourceForm || (!requestedUrl && resumeChecked)) && !source && !busy && <><div className="lo-hints"><p>{lc.hint}</p><div className="home-hero-links"><Link href="/batch-import">{lc.batch}</Link></div></div>
         {/* Unfinished items from this device: back to the choice in one tap; the total is worked out again there. */}
         {recentDrafts.length > 0 && <section className="lo-recent" aria-labelledby="lo-recent-title">

@@ -31,6 +31,10 @@ test('every response enforces the CSP and refuses to be framed', async () => {
   // The other rules only give public/ files back their hour of browser caching (vinext 1.4, 3 November 2026);
   // "/:path*" above still covers those paths, and the service worker keeps the revalidating default.
   for (const rule of rules.filter((rule) => !security.includes(rule))) {
+    if(rule.source==='/ocr/worker.min.js'){
+      assert.deepEqual(rule.headers,[{key:'Content-Security-Policy',value:"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; frame-ancestors 'none'"}]);
+      continue;
+    }
     assert.deepEqual(rule.headers, [{ key: 'Cache-Control', value: 'public, max-age=3600' }], rule.source);
     assert.notEqual(rule.source, '/push-sw.js');
   }
@@ -68,6 +72,12 @@ test('the passport OCR stays unused while the CSP blocks WebAssembly', () => {
     for (const file of readdirSync(new URL(dir + '/', root), { recursive: true })) {
       const path = dir + '/' + file.replace(/\\/g, '/');
       if (!/\.(ts|tsx)$/.test(path) || path === 'app/passport-ocr.ts') continue;
+      if (path === 'app/scan-assistant.tsx') {
+        const source=readFileSync(new URL(path,root),'utf8');
+        assert.match(source,/workerPath:\s*['"]\/ocr\/worker\.min\.js['"],\s*workerBlobURL:\s*false/);
+        assert.doesNotMatch(source,/passport-ocr/);
+        continue;
+      }
       // Imports only (static or lazy), not comments that name the module.
       if (/(?:from\s*|import\(\s*)['"][^'"]*(?:passport-ocr|tesseract\.js)['"]/.test(readFileSync(new URL(path, root), 'utf8'))) users.push(path);
     }
