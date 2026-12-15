@@ -58,6 +58,7 @@ const entries:readonly Entry[]=[
  {ru:'Счёт на доплату не найден.',uz:'Qo‘shimcha to‘lov hisobi topilmadi. Sahifani yangilang.',en:'The extra payment invoice wasn’t found. Refresh the page.'},
  {ru:'Этот счёт больше не ждёт оплаты.',uz:'Bu hisob endi to‘lovni kutmayapti. Sahifani yangilang.',en:'This invoice is no longer awaiting payment. Refresh the page.'},
  {ru:'Заказ уже выкуплен. Автоматическая отмена недоступна.',uz:'Buyurtma allaqachon xarid qilingan, uni avtomatik bekor qilib bo‘lmaydi. Yordam xizmatiga yozing.',en:'The order has already been purchased, so it can’t be cancelled automatically. Contact support.'},
+ {ru:'Состав заявки изменился или товар уже выкуплен. Обновите очередь.',uz:'Buyurtma tarkibi o‘zgargan yoki mahsulot allaqachon xarid qilingan. Navbatni yangilang.',en:'The order has changed or an item has already been purchased. Refresh the queue.'},
  // Warehouse services the customer asks for.
  {ru:'Услуги можно запросить после приёмки товара и до взвешивания.',uz:'Xizmatlarni tovar omborga qabul qilingandan keyin va tortilishidan oldin so‘rash mumkin.',en:'Services can be requested after the item is received at the warehouse and before it’s weighed.'},
  {ru:'Сначала дождитесь ответа на текущий запрос по заказу.',uz:'Avval buyurtma bo‘yicha joriy so‘rovga javobni kuting.',en:'Wait for a reply to the current request on this order first.'},

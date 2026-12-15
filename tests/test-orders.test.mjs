@@ -162,3 +162,91 @@ test('a customer\'s paid request cannot be removed: it is cancelled instead', as
   assert.equal((await response.json()).errorCode,'err_105');
   assert.equal(parseState(h.db.sqlite.prepare('SELECT state FROM market_accounts WHERE user_id=?').get(buyer.userId).state).orders.length,2);
 });
+
+test('operator cancellation defaults to one line, batch cancellation is explicit, atomic and never attributes the decision to the buyer', async () => {
+  const {applyAction,actionSchema}=await import('../lib/market/actions.ts');
+  const {renderHistory,renderNotification}=await import('../lib/market/history-copy.ts');
+  const h=routeHarness(), original=savedCustomerRequest(h,buyer,'BATCH',false);
+  const {slimQueueAccount}=await import('../lib/market/operator-queue.ts');
+  const fromQueue=state=>slimQueueAccount({state,id:buyer.userId,name:'Test',revision:0,updatedAt:now},new Set(['BATCH-1'])).state.orders;
+  assert.equal(fromQueue({...original,orders:original.orders.map(o=>({...o,status:1,manualCheckout:true,payment:{...o.payment,status:'pending'}}))}).length,2);
+  assert.equal(fromQueue({...original,orders:original.orders.map(o=>({...o,cancelled:true}))}).length,2);
+  const single=actionSchema.parse({type:'operator-cancel',id:'BATCH-1',byStaff:true,reason:'Нет в наличии'});
+  assert.equal(applyAction(original,single,true).orders.filter(o=>o.cancelled).length,1);
+  const action=actionSchema.parse({...single,batchSize:2});
+  assert.throws(()=>applyAction(original,action,false));
+  assert.throws(()=>applyAction(original,{...action,batchSize:3},true));
+  const purchased={...original,orders:original.orders.map((o,i)=>i?{...o,status:1}:o)};
+  assert.throws(()=>applyAction(purchased,action,true));
+  assert.ok(purchased.orders.every(o=>!o.cancelled));
+  const next=applyAction(original,action,true);
+  assert.ok(next.orders.every(o=>o.cancelled));
+  assert.match(renderHistory(next.orders[0].history.at(-1),'ru'),/оператором: Нет в наличии/);
+  assert.match(renderNotification(next.notifications[0],'ru').message,/отменён оператором/);
+  assert.equal(next.entries.length,0);
+});
+
+async function purgeFixture(own=false) {
+  const h=routeHarness(),db=h.db.sqlite;
+  const personal=savedTestOrders(h,primary,'TEST');
+  const target=own?primary:buyer;
+  let original=personal;
+  if(!own){
+    original=savedCustomerRequest(h,buyer,'CANCEL',false);
+    const {cancelOrderByStaff}=await import('../lib/market/domain.ts');
+    original=cancelOrderByStaff(original,'CANCEL-1',undefined,now+500,true,2);
+    db.prepare('UPDATE market_accounts SET state=? WHERE user_id=?').run(JSON.stringify(original),buyer.userId);
+  }
+  await writeProjection(h.db,target.userId,original,{now});
+  const first=original.orders[0];
+  db.prepare('INSERT OR IGNORE INTO market_order_requests(id,account_id,batch_id,order_id,created_at) VALUES (?,?,?,?,?)')
+    .run('req-purge',target.userId,first.batchId,first.id,now);
+  const api=await h.route('app/api/operations/test-orders/route.ts');
+  const cookie=h.signIn(primary);
+  const write=(body,options={})=>h.call(api.POST,{method:'POST',cookie,body,...options});
+  const archived=await write({kind:'archive',accountId:target.userId,orderId:first.id,revision:0,confirm:true});
+  assert.equal(archived.status,200,await archived.clone().text());
+  const entry=(await archived.json()).archived[0];
+  assert.equal(entry.canPurge,true);
+  const purge={kind:'purge',id:entry.id,accountId:target.userId,orderId:first.id,confirm:true};
+  const restore={kind:'restore',id:entry.id,accountId:target.userId,revision:1};
+  return {db,h,write,purge,restore,first};
+}
+
+for(const own of [false,true])test('permanent deletion only from archive, '+(own?'own trial':'cancelled unpaid request'),async()=>{
+  const {db,h,write,purge,restore,first}=await purgeFixture(own);
+  assert.equal((await write(purge,{cookie:h.signIn(buyer)})).status,403);
+  assert.equal((await write(purge,{origin:'https://other.atlas.test'})).status,403);
+  assert.equal((await write({...purge,confirm:false})).status,400);
+  assert.equal((await write({...purge,orderId:'wrong'})).status,409);
+  assert.equal((await write({...purge,accountId:'email:unknown@atlas.test'})).status,404);
+  const done=await write(purge);
+  assert.equal(done.status,200,await done.clone().text());
+  assert.deepEqual((await done.json()).archived,[]);
+  for(const table of ['market_order_records','market_order_events','market_order_fee_lines','market_order_finance','market_order_requests']){
+    const key=table==='market_order_records'?'id':'order_id';
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM '+table+' WHERE '+key+'=?').get(first.id).n,0,table);
+  }
+  assert.equal((await write(restore)).status,404);
+  assert.equal((await write(purge)).status,404);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='order.purge'").get().n,1);
+});
+
+test('a restored order cannot be purged by another open tab',async()=>{
+  const {db,write,purge,restore}=await purgeFixture();
+  assert.equal((await write(restore)).status,200);
+  assert.equal((await write(purge)).status,404);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM market_order_records').get().n,2);
+});
+
+test('purge rolls back on database errors and never removes ledger records',async()=>{
+  const {db,write,purge,restore,first}=await purgeFixture();
+  db.exec("CREATE TRIGGER refuse_purge BEFORE DELETE ON market_settings BEGIN SELECT RAISE(ABORT,'refuse'); END");
+  assert.equal((await write(purge)).status,503);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM market_order_records').get().n,2);
+  db.exec('DROP TRIGGER refuse_purge');
+  db.prepare("INSERT INTO market_ledger_entries(id,kind,amount_uzs,occurred_on,order_id,created_by,created_at) VALUES ('fixture','carrier',3000,'2026-12-15',?,?,?)").run(first.id,primary.userId,now);
+  assert.equal((await write(purge)).status,409);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='order.purge'").get().n,0);
+  assert.equal((await write(restore)).status,200);
+});

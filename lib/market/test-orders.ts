@@ -9,11 +9,21 @@ export function testOrderGroup(state: State, order: Order) {
 }
 
 /** Only orders before buyout. Archived trials must leave the account's available balance unchanged. */
-export function canArchiveTestOrders(state: State, orders: Order[]) {
+export function canArchiveTestOrders(state: Pick<State,'entries'>, orders: Order[]) {
   if (!orders.length || orders.some(order => order.status !== 0 || order.parcel || order.balanceUsed > 0 || order.payment?.method === 'balance')) return false;
   const ids = new Set(orders.map(order => order.id));
   return !state.entries.some(entry => entry.orderId && ids.has(entry.orderId) &&
     (entry.debit === 'customer-credit' || entry.credit === 'customer-credit'));
+}
+
+// Cancellation does not imply a payment. A refunded or manually paid line still has a financial history.
+export function removableRequest(state: Pick<State,'entries'>, orders: Order[], ownTest=false) {
+  if (!canArchiveTestOrders(state,orders)) return false;
+  const ids = new Set(orders.map(order=>order.id));
+  if (orders.some(order=>order.extraCharges?.some(charge=>charge.status==='paid'))) return false;
+  if (ownTest && orders.every(order=>!order.manualCheckout)) return true;
+  return orders.every(order=>!order.payment || order.payment.status==='pending')
+    && !state.entries.some(entry=>entry.orderId && ids.has(entry.orderId));
 }
 
 export function splitTestOrders(state: State, orders: Order[]) {

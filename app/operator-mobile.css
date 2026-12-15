@@ -445,3 +445,8 @@
 }
 .site-main[data-view="operations"] .ops-telegram-link span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .site-main[data-view="operations"] .ops-telegram-link:hover { text-decoration: underline; }
+
+.ops-test-order-list .ops-purge { min-height:44px; color:var(--danger); }
+.ops-purge-lines { max-height:35vh; overflow:auto; overflow-wrap:anywhere; margin:0; padding-inline-start:20px; }
+.ops-cancel-all { display:flex; align-items:center; gap:10px; min-height:44px; cursor:pointer; }
+.ops-cancel-all input { flex:none; width:18px; height:18px; }

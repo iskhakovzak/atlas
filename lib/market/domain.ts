@@ -3696,13 +3696,17 @@ export function cancelOrder(state: State, id: string, now = Date.now()): State {
   };
 }
 /**
- * An operator cancels an order the customer asked to cancel (by Telegram, phone or support), before the purchase:
- * the same money rules as `cancelOrder` (only recorded funds go back to the internal balance; an operator-recorded
- * payment goes to refund review), plus a history line and a notice saying it was the customer's request. The order
- * leaves the work queue. Customers have no cancel button since 6.10.2026, so this is how a cancellation is done.
+ * Cancel one line or all remaining lines before purchase under the same refund rules as cancelOrder.
+ * Legacy actions record a customer request. Staff-initiated cancellations use neutral wording.
  */
-export function cancelOrderByStaff(state: State, id: string, reason?: string, now = Date.now()): State {
+export function cancelOrderByStaff(state: State, id: string, reason?: string, now = Date.now(), byStaff=false, batchSize?:number): State {
   const before = getOrder(state, id);
+  if (batchSize !== undefined) {
+    const pending = state.orders.filter(o=>o.batchId===before.batchId && !o.cancelled);
+    if (!before.batchId || before.cancelled || pending.length!==batchSize || pending.some(o=>o.status!==0))
+      throw Error("Состав заявки изменился или товар уже выкуплен. Обновите очередь.");
+    return pending.reduce((current,line)=>cancelOrderByStaff(current,line.id,reason,now,byStaff),state);
+  }
   if (before.cancelled) return state;
   const { internal: refund, manual } = cancellationAmounts(state, before);
   const cancelled = cancelOrder(state, id, now);
@@ -3711,11 +3715,11 @@ export function cancelOrderByStaff(state: State, id: string, reason?: string, no
   const order = getOrder(cancelled, id);
   const marked = replace(cancelled, {
     ...order,
-    history: [...order.history, { at: now, text: `Заказ отменён оператором по просьбе покупателя${note ? `: ${note}` : ""}.`, code: "cancel-by-staff", ...(note ? { params: { reason: note } } : {}) }],
+    history: [...order.history, { at: now, text: `Заказ отменён оператором${byStaff ? "" : " по просьбе покупателя"}${note ? `: ${note}` : ""}.`, code: byStaff ? "cancel-by-operator" : "cancel-by-staff", ...(note ? { params: { reason: note } } : {}) }],
   });
   const product = order.product.name.slice(0, 80);
   const funds = refund ? ` Сумма ${money(refund)} учтена на внутреннем балансе Atlas.` : manual ? " Возврат оформит администратор." : "";
-  return withNotification(marked, "Заказ отменён", `«${product}» отменён по вашей просьбе.${funds}`.slice(0, 300), id, now, { code: "order-cancelled-by-staff", params: { ...params, product } });
+  return withNotification(marked, "Заказ отменён", `«${product}» отменён ${byStaff ? "оператором" : "по вашей просьбе"}.${funds}`.slice(0, 300), id, now, { code: byStaff ? "order-cancelled-by-operator" : "order-cancelled-by-staff", params: { ...params, product } });
 }
 
 export function validateSource(value: string): string {
