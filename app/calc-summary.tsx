@@ -1,7 +1,7 @@
 'use client';
 import {useId,useState} from 'react';
 import {Check,HandCoins,Scale,ShieldCheck,Star,Zap} from 'lucide-react';
-import {formatKg,formatPercent,formatSum,formatUsd} from '@/lib/market/format';
+import {formatKg,formatPercent,formatPriceUsd,formatSum,formatUsd} from '@/lib/market/format';
 import {calcCopy} from '@/lib/market/calc-copy';
 import {allowanceAfterCartUsd,courierAllowanceUsd} from '@/lib/market/customs';
 import {customsDutySoum,deliveryPerKgUsdFor,customsHelpDifference,orderBill,sellerShippingUsd,storeOrderShipping,tariff,flatStoreShippingUsd,type CartItem,type CartCustoms,type CustomsEstimate,type DeliverySpeed,type Pricing,type Quote,type SavedDeliveryProfile} from '@/lib/market/domain';
@@ -29,10 +29,11 @@ export function StoreDeliveryNote({items, locale, pricing}:{items:CartItem[];loc
  const linked=items.filter(item=>item.product.sourceUrl&&sellerShippingUsd(item.product)===undefined);
  if(!linked.length)return null;
  const subtotal=linked.reduce((sum,item)=>sum+item.product.usd*item.quantity,0);
- const {chargeUsd,remainingUsd}=storeOrderShipping(subtotal,pricing);
+ // One parcel is one store (or one brand family): its own threshold, else the operator's (lib/market/store-shipping.ts).
+ const {chargeUsd,remainingUsd}=storeOrderShipping(subtotal,pricing,linked[0].product);
  const c=storeDeliveryCopy[locale];
  return <p className="basket-store-delivery" aria-live="polite" aria-atomic="true">
-  {chargeUsd>0 ? <><strong>{c.charge} — {formatUsd(chargeUsd,locale)}</strong><span>{c.remaining} {formatUsd(remainingUsd,locale)}</span></> : <strong>{c.free}</strong>}
+  {chargeUsd>0 ? <><strong>{c.charge} — {formatPriceUsd(chargeUsd,locale)}</strong>{remainingUsd!==null&&<span>{c.remaining} {formatPriceUsd(remainingUsd,locale)}</span>}</> : <strong>{c.free}</strong>}
  </p>;
 }
 

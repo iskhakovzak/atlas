@@ -34,15 +34,15 @@ test('mint priority: the parcel, then the allowance, then the waived store-deliv
   assert.deepEqual(kinds(limit), ['limit', 'sizes']);
   assert.equal(limit[0].text, 'В лимите $200');
   assert.equal(limit[1].text, '3 размера');
-  // At $100 the default delivery reserve is waived.
+  // At $100 the store's delivery is free: Nike's own threshold, $50 (lib/market/store-shipping.ts, 15.12.2026).
   const free = signalsFor(item, guest);
   assert.deepEqual(kinds(free), ['free-shipping', 'sizes']);
   assert.equal(free[0].tone, 'mint');
-  assert.match(free[0].hint, /\$100/);
+  assert.match(free[0].hint, /\$50/);
   // Below the threshold the hold applies, so nothing is free and nothing is coloured.
   assert.deepEqual(kinds(signalsFor(itemOf({ usd: 20 }), guest)), []);
   // A store that states its delivery price has no "free" chip either.
-  assert.deepEqual(kinds(signalsFor(itemOf({ sourceShippingEstimated: false, sourceShippingUsd: 0 }), guest)), []);
+  assert.deepEqual(kinds(signalsFor(itemOf({ usd: 40, sourceShippingEstimated: false, sourceShippingUsd: 0 }), guest)), []);
 });
 
 test('a guest never sees "within the allowance"', () => {

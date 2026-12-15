@@ -9,7 +9,7 @@ export type CalcCopy = {
   blocks: { product: string; price: string; storeShipping: string; country: string; weight: string; customs: string; comment: string };
   price: string; currency: string; storeShippingAmount: string; storeShippingUnknown: string; storeShippingStated: string; useStated: string;
   vat: string;
-  storeShippingRule: (freeFrom: string, fee: string) => string; category: string; boxedWeight: string;
+  storeShippingRule: (freeFrom: string, fee: string) => string; /** The store delivers to the warehouse free at any sum (store-shipping.ts). */ storeShippingFree: string; /** The store charges every order (Zara US). */ storeShippingAlways: (fee: string) => string; category: string; boxedWeight: string;
   weightStore: string; weightEstimate: (category: string) => string; weightTitle: string; weightCustomer: string; weightCatalog: string;
   /** `packaging`: the per-parcel packaging allowance (world.packagingKg), formatted for the locale. */
   weightRule: (packaging: string) => string; parcelWeight: (kg: string) => string;
@@ -50,6 +50,8 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
     price: 'Цена', currency: 'Валюта', storeShippingAmount: 'Сумма доставки', storeShippingUnknown: 'Магазин не указал доставку', storeShippingStated: 'Указана магазином', useStated: 'Использовать доставку со страницы',
     vat: "НДС 12%",
     storeShippingRule: (freeFrom, fee) => `Доставка до склада стоит ${fee} за заказ из одного магазина дешевле ${freeFrom}. От ${freeFrom} доставка до склада бесплатна.`,
+    storeShippingFree: 'Этот магазин доставляет до склада бесплатно при любой сумме заказа.',
+    storeShippingAlways: fee => `Доставка до склада стоит ${fee} за каждый заказ из этого магазина: бесплатной доставки у него нет.`,
     category: 'Категория', boxedWeight: 'Вес с коробкой',
     weightStore: 'Вес с упаковкой указан магазином.', weightEstimate: category => `Оценка Atlas для категории «${category}» — исправьте, если знаете точнее.`, weightTitle: 'Оценка Atlas по названию товара — исправьте, если знаете точнее.', weightCustomer: 'Вес указан вами.', weightCatalog: 'Вес задан Atlas для товара каталога.',
     weightRule: packaging => `К весу посылки добавляем ${packaging} кг на упаковку — один раз на посылку из одного магазина. Минимум — 1 кг. Склад взвесит посылку: если она легче — разницу вернём на баланс, если тяжелее — доплата только с вашего согласия.`, parcelWeight: kg => `Платный вес посылки: ${kg} кг`,
@@ -69,7 +71,7 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
       feeRule: percent => `${percent} от цены товаров`,
       deliveryRule: (perKg, packaging) => `${perKg} за кг, плюс ${packaging} кг упаковки, минимум 1 кг`,
       reserveRule: 'запас на вес; остаток вернём на баланс',
-      storeRule: (freeFrom, hold) => `Доставка магазина до склада стоит ${hold} за заказ дешевле ${freeFrom} из одного магазина. От ${freeFrom} она бесплатна.`,
+      storeRule: (freeFrom, hold) => `Доставка магазина до склада стоит ${hold} за заказ дешевле ${freeFrom} из одного магазина. От ${freeFrom} она бесплатна. У многих магазинов США порог свой, часто ниже: его покажем в расчёте по ссылке.`,
       customsRule: allowance => `Таможенная пошлина: до ${allowance} в месяц на получателя не нужна.`,
     },
     customs: {
@@ -107,6 +109,8 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
     price: 'Narx', currency: 'Valyuta', storeShippingAmount: 'Yetkazish summasi', storeShippingUnknown: 'Do‘kon yetkazishni ko‘rsatmagan', storeShippingStated: 'Do‘kon ko‘rsatgan', useStated: 'Sahifadagi yetkazishni ishlatish',
     vat: "QQS 12%",
     storeShippingRule: (freeFrom, fee) => `Bitta do‘kondan ${freeFrom} dan arzon buyurtmani omborgacha yetkazish ${fee}, ${freeFrom} yoki undan boshlab bepul.`,
+    storeShippingFree: 'Bu do‘kon omborgacha istalgan summadagi buyurtmani bepul yetkazadi.',
+    storeShippingAlways: fee => `Shu do‘kondan har bir buyurtmani omborgacha yetkazish ${fee}: bepul yetkazish yo‘q.`,
     category: 'Kategoriya', boxedWeight: 'Qutisi bilan vazni',
     weightStore: 'Qadoqli vaznni do‘kon ko‘rsatgan.', weightEstimate: category => `«${category}» uchun Atlas bahosi — aniqroq bilsangiz, tuzating.`, weightTitle: 'Tovar nomi bo‘yicha Atlas bahosi — aniqroq bilsangiz, tuzating.', weightCustomer: 'Vaznni siz kiritdingiz.', weightCatalog: 'Katalog tovari vaznini Atlas belgilagan.',
     weightRule: packaging => `Jo‘natma vazniga qadoq uchun ${packaging} kg qo‘shamiz — bitta do‘kondan kelgan jo‘natmaga bir marta. Kamida 1 kg. Ombor jo‘natmani tortadi: yengil chiqsa — farqni balansga qaytaramiz, og‘ir chiqsa — qo‘shimcha to‘lov faqat sizning roziligingiz bilan.`, parcelWeight: kg => `Jo‘natmaning pullik vazni: ${kg} kg`,
@@ -126,7 +130,7 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
       feeRule: percent => `tovarlar narxining ${percent}`,
       deliveryRule: (perKg, packaging) => `har kg uchun ${perKg}, qadoq uchun ${packaging} kg, kamida 1 kg`,
       reserveRule: 'og‘irlik uchun zaxira; qolgani balansga qaytadi',
-      storeRule: (freeFrom, hold) => `Bitta do‘kondan ${freeFrom} dan arzon buyurtmani omborgacha yetkazish ${hold}, ${freeFrom} yoki undan boshlab bepul.`,
+      storeRule: (freeFrom, hold) => `Bitta do‘kondan ${freeFrom} dan arzon buyurtmani omborgacha yetkazish ${hold}, ${freeFrom} yoki undan boshlab bepul. AQShning ko‘p do‘konlarida chegara o‘zgacha, ko‘pincha pastroq: uni havola bo‘yicha hisobda ko‘rsatamiz.`,
       customsRule: allowance => `Bojxona to‘lovi: bitta oluvchiga oyiga ${allowance} gacha kerak emas.`,
     },
     customs: {
@@ -164,6 +168,8 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
     price: 'Price', currency: 'Currency', storeShippingAmount: 'Delivery amount', storeShippingUnknown: 'The store did not state delivery', storeShippingStated: 'Stated by the store', useStated: 'Use the delivery from the page',
     vat: "VAT (12%)",
     storeShippingRule: (freeFrom, fee) => `Delivery to the warehouse costs ${fee} per store order under ${freeFrom} and is free from ${freeFrom}.`,
+    storeShippingFree: 'This store delivers to the warehouse free at any order total.',
+    storeShippingAlways: fee => `Delivery to the warehouse costs ${fee} for every order from this store: it has no free delivery.`,
     category: 'Category', boxedWeight: 'Weight with box',
     weightStore: 'The store states the packed weight.', weightEstimate: category => `Atlas estimate for “${category}” — correct it if you know better.`, weightTitle: 'Atlas estimate from the product name — correct it if you know better.', weightCustomer: 'You entered the weight.', weightCatalog: 'Atlas set the weight for this catalog item.',
     weightRule: packaging => `We add ${packaging} kg for packaging to the parcel weight — once per parcel from one store. Minimum 1 kg. The warehouse weighs the parcel: if it is lighter, the difference goes back to your balance; if heavier, any extra payment needs your consent.`, parcelWeight: kg => `Billable parcel weight: ${kg} kg`,
@@ -183,7 +189,7 @@ export const calcCopy: Record<Locale, CalcCopy> = /*@__PURE__*/withCyrillic({
       feeRule: percent => `${percent} of the price of the items`,
       deliveryRule: (perKg, packaging) => `${perKg} per kg, plus ${packaging} kg packaging, at least 1 kg`,
       reserveRule: 'a weight buffer; what is left returns to your balance',
-      storeRule: (freeFrom, hold) => `Delivery to the warehouse costs ${hold} per store order under ${freeFrom} and is free from ${freeFrom}.`,
+      storeRule: (freeFrom, hold) => `Delivery to the warehouse costs ${hold} per store order under ${freeFrom} and is free from ${freeFrom}. Many US stores have their own, often lower threshold: the link estimate shows it.`,
       customsRule: allowance => `Customs duty: not needed up to ${allowance} a month per recipient.`,
     },
     customs: {
