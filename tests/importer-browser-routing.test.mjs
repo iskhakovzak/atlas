@@ -191,3 +191,51 @@ test('a gateway failure on Sephora is a retried network error, never "the store 
   assert.equal(calls, 2);
   assert.equal(product.price, 17.5);
 });
+
+test('US VPS replaces the retired proxy for a public store when the PC times out, keeping redirects manual', async t => {
+  const h = routeHarness({
+    ATLAS_US_VPS_FALLBACK:'1', ATLAS_TASHKENT_PROXY_URL:gateway, ATLAS_TASHKENT_PROXY_SECRET:fixtureSecret,
+    ATLAS_IMPORT_PROXY_URL:oldUsProxy, ATLAS_IMPORT_PROXY_SECRET:fixtureSecret,
+  });
+  t.after(()=>h.db.sqlite.close());
+  const {merchantRequest}=await h.route('lib/importer/worker-fetch.ts');
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (input,init)=>{
+    calls.push(String(input));
+    if (String(input)===gateway) throw new DOMException('timeout','TimeoutError');
+    assert.equal(init.redirect,'manual');
+    assert.equal(init.credentials,'omit');
+    return new Response('store page');
+  });
+  const url='https://www.apple.com/shop/buy-iphone';
+  const result=await merchantRequest(url);
+  assert.deepEqual(calls,[gateway,url]);
+  assert.equal(result.headers.get('x-atlas-egress'),'direct');
+  assert.equal(result.headers.get('x-atlas-route'),'us-vps');
+  assert.equal(await result.text(),'store page');
+});
+
+test('US VPS fallback leaves browser-only, location-specific and private requests on their original routes', async t => {
+  const h=routeHarness({
+    ATLAS_US_VPS_FALLBACK:'1', ATLAS_TASHKENT_PROXY_URL:gateway, ATLAS_TASHKENT_PROXY_SECRET:fixtureSecret,
+    ATLAS_IMPORT_PROXY_URL:oldUsProxy, ATLAS_IMPORT_PROXY_SECRET:fixtureSecret,
+  });
+  t.after(()=>h.db.sqlite.close());
+  const {merchantRequest}=await h.route('lib/importer/worker-fetch.ts');
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async input=>{
+    calls.push(String(input));
+    return proxyReply(String(input)===gateway?403:200);
+  });
+  await merchantRequest(products[0]);
+  assert.deepEqual(calls.splice(0),[gateway]);
+  for (const [url,init] of [
+    ['https://www.amazon.com/dp/B09XS7JWHH',{}],
+    ['https://www.apple.com/shop/',{headers:{cookie:'a=b'}}],
+    ['https://www.gap.com/',{headers:{authorization:'fixture'}}],
+    ['https://www.zara.com/',{method:'POST',body:'fixture'}],
+  ]) {
+    await merchantRequest(url,init);
+    assert.deepEqual(calls.splice(0),[gateway,oldUsProxy],url);
+  }
+});

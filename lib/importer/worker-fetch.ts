@@ -1,20 +1,22 @@
 import {casioUkWatchModel} from './source-identity.ts';
 import {env} from 'cloudflare:workers';
 import {createMerchantProxyFetch} from './proxy-client.mjs';
-import {withDirectFallback} from './egress.ts';
+import {locationIndependent, markDirectEgress, withDirectFallback} from './egress.ts';
 import {amazonLocationFor,isAmazonUsUrl,type MerchantFetch} from './fetch.ts';
 import type {EbayBrowseConfig} from './ebay.ts';
 import {targetApiHost} from './target.ts';
 import {hmApiHost} from './hm.ts';
 import {createEbayAwareMerchantFetch} from './ebay-transport.ts';
 import {createRouteMemory, withMerchantRoutes, type MerchantRoute} from './route-ladder.ts';
-import {isBrowserStoreHost, needsLongGatewayTurn} from './stores.ts';
+import {isBrowserStoreHost, isSupportedStoreHost, needsLongGatewayTurn} from './stores.ts';
 import {macysProductId} from './source-identity.ts';
 import type {BrightDataPurpose, BrightDataRuntime} from './brightdata.ts';
 import {d1BrightDataJobs, readBrightDataSettings, type D1Like} from './brightdata-d1.ts';
 
 // Routes that just refused a store are skipped for a few minutes (the next product of that store answers sooner).
 const routeMemory=createRouteMemory();
+// Keep failures of the legacy proxy and cookie-bearing sessions out of the public VPS route, and vice versa.
+const publicRouteMemory=createRouteMemory({ttlMs:30_000});
 let cached:{endpoint:string;secret:string;fetcher:(input:string|URL,init?:RequestInit)=>Promise<Response>}|undefined;
 
 function prefersTashkentGateway(target: URL) {
@@ -34,7 +36,7 @@ const pageRequest:MerchantFetch=createEbayAwareMerchantFetch(
 async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Response>{
   const endpoint=env.ATLAS_IMPORT_PROXY_URL?.trim()??'';
   const secret=env.ATLAS_IMPORT_PROXY_SECRET??'';
-  const routing=env as unknown as {ATLAS_TASHKENT_PROXY_URL?:string;ATLAS_TASHKENT_PROXY_SECRET?:string;ATLAS_RESIDENTIAL_PROXY_URL?:string;ATLAS_RESIDENTIAL_PROXY_SECRET?:string;ATLAS_AMAZON_US_VPS_DIRECT?:string;ATLAS_OH_POLLY_US_VPS_DIRECT?:string;ATLAS_TARGET_US_VPS_DIRECT?:string};
+  const routing=env as unknown as {ATLAS_TASHKENT_PROXY_URL?:string;ATLAS_TASHKENT_PROXY_SECRET?:string;ATLAS_RESIDENTIAL_PROXY_URL?:string;ATLAS_RESIDENTIAL_PROXY_SECRET?:string;ATLAS_AMAZON_US_VPS_DIRECT?:string;ATLAS_OH_POLLY_US_VPS_DIRECT?:string;ATLAS_TARGET_US_VPS_DIRECT?:string;ATLAS_US_VPS_FALLBACK?:string};
   const tashkent=routing.ATLAS_TASHKENT_PROXY_URL?.trim()??'';
   const tashkentSecret=routing.ATLAS_TASHKENT_PROXY_SECRET??'';
   const residential=routing.ATLAS_RESIDENTIAL_PROXY_URL?.trim()??'';
@@ -63,6 +65,15 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
   const preferTashkent=Boolean(tashkent)&&(prefersTashkentGateway(target)||casioUkProduct);
   if(tashkent||tashkentSecret||residential||residentialSecret||localAmazon||localOhPolly||localTarget||hmApi){
     if(Boolean(tashkent)!==Boolean(tashkentSecret)||Boolean(residential)!==Boolean(residentialSecret)||Boolean(endpoint)!==Boolean(secret))throw new Error('Importer route is not fully configured.');
+    // On Contabo the retired US proxy can consume the entire remaining deadline after a PC timeout.
+    // Replace only its public GET leg. Keep the gateway for browser-only pages and the existing
+    // session routes for location-specific prices, cookies, API tokens and POSTs.
+    const headers=new Headers(init?.headers);
+    const publicFallback=routing.ATLAS_US_VPS_FALLBACK==='1' && Boolean(tashkent && endpoint)
+      && !localAmazon && !localOhPolly && !localTarget && !hmApi && !preferTashkent && !chanelUsProduct
+      && locationIndependent(target.hostname) && isSupportedStoreHost(target.hostname)
+      && target.protocol==='https:' && !target.username && !target.password && !target.port && !target.hash
+      && (init?.method??'GET').toUpperCase()==='GET' && !init?.body && !headers.has('cookie') && !headers.has('authorization');
     const routes:MerchantRoute[]=[];
     if(localOhPolly||localTarget||hmApi)routes.push({name:'us-vps',fetch});
     // A 1 MB Amazon page from the VPS takes 1-3 s: its turn is long enough for it before the gateway is asked.
@@ -74,11 +85,14 @@ async function merchantRequest(input:string|URL,init?:RequestInit):Promise<Respo
       attemptMs:target=>chanelUsProduct||casioUkProduct||needsLongGatewayTurn(target.hostname)?9_000:undefined,
     });
     if(localAmazon&&!amazonVpsFirst)routes.push({name:'us-vps',fetch});
+    else if(publicFallback)routes.push({name:'us-vps',fetch:async (url,options)=>
+      markDirectEgress(await fetch(url,{...options,redirect:'manual',credentials:'omit'}))});
     else if(endpoint&&!localAmazon&&!localOhPolly&&!localTarget&&!hmApi&&!preferTashkent)routes.push({name:'us-vps',fetch:createMerchantProxyFetch({endpoint,secret})});
     if(residential)routes.push({name:'residential',fetch:createMerchantProxyFetch({endpoint:residential,secret:residentialSecret})});
-    const routed=withMerchantRoutes(routes,undefined,preferTashkent||chanelUsProduct?undefined:routeMemory);
+    const memory=publicFallback?publicRouteMemory:preferTashkent||chanelUsProduct?undefined:routeMemory;
+    const routed=withMerchantRoutes(routes,undefined,memory);
     // amazon.de already has the VPS's own request in its ladder; another one outside it would split the session.
-    return (preferTashkent||amazonVpsFirst?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
+    return (preferTashkent||amazonVpsFirst||publicFallback?routed:withDirectFallback(routed,(target,options)=>fetch(target,options)))(input,init);
   }
   if(!endpoint&&!secret)return fetch(input,init);
   if(!endpoint||!secret)throw new Error('Importer egress proxy is not fully configured.');

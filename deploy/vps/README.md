@@ -78,6 +78,8 @@ Install the two unit files from this directory after deploying the corresponding
 - `atlas-catalog-refresh.timer` — раз в час (случайная задержка до 5 минут): `scripts/vps-catalog-refresh.mjs` → `/api/internal/catalog-refresh` с `ATLAS_CATALOG_REFRESH_SECRET`. Маршрут проверяет карточки, которым пора, проводит задания Bright Data в учёт и удаляет партию старых сканов паспортов. Проверка наличия каждые 2 минуты держит ту же аренду, поэтому ответ 409 повторяется каждые 15 секунд до трёх минут.
 - `atlas-import-monitor.timer` — каждые 10 минут: `scripts/vps-import-monitor.mjs` → `/api/internal/import-monitor` с отдельным `ATLAS_IMPORT_MONITOR_SECRET`. Запрос передаёт `X-Forwarded-Host: atlasmarket.uz` и `X-Forwarded-Proto: https` (сервер доверяет им для своих имён, `VINEXT_TRUSTED_HOSTS`), поэтому маршрут считает вызов рабочим сайтом и отправляет владельцу 🔴/🟢 о шлюзе и сводку в 10:00 по Ташкенту.
 
+В журнале задания status=415 означает ожидаемый ответ шлюза на пустой POST. После сбоя запрос повторяется через секунду. Поле attempts показывает число запросов, ms показывает общее время с ожиданием. Состояние recovering означает первую успешную проверку после сбоя. Бот подтвердит восстановление при следующей успешной плановой проверке. Для публичных GET поддерживаемых магазинов без региональных ограничений образ включает ATLAS_US_VPS_FALLBACK=1. Для возврата прежнего маршрута задайте ATLAS_US_VPS_FALLBACK=0 в окружении контейнера.
+
 Установка — в разделе «Установка таймеров 8.12.2026» ниже. Перед откатом на сборку без `scripts/vps-catalog-refresh.mjs` и `scripts/vps-import-monitor.mjs` отключите оба таймера.
 
 ### Установка таймеров 8.12.2026
