@@ -59,6 +59,7 @@ import {
   type Product,
 } from "@/lib/market/domain";
 import { calcCopy, type CalcCopy } from "@/lib/market/calc-copy";
+import { productCautions, productCautionText } from "@/lib/market/product-cautions";
 import { productCustomsPreview } from "@/lib/market/allowance";
 import { BlankBill, sumQuotes } from "./calc-summary";
 import { CustomsHow } from "./customs-how";
@@ -1936,6 +1937,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
               {checking
                 ? <p className="pd-usd">{lc.storePrice}: <span className="lo-skel lo-skel-price" aria-hidden="true" /></p>
                 : sourceCheckStatus === "manual" && !(Number(amount) > 0) ? null : <p className="pd-usd lo-reveal">{lc.storePrice}: <b>{storePriceText}</b>{discount && <WasPrice was={discount.was} percent={discount.percent} format={sourceFormat} />}</p>}
+              {/* Voltage of US appliances and the 100 ml rule for perfume and sprays (lib/market/product-cautions.ts, 16.12.2026). */}
+              {!checking && name && productCautions({ name, country, facets: seed?.facets }).map((caution) => <p key={caution} className="lo-note" role="note"><Info size={16} aria-hidden="true" /><span>{productCautionText(caution, lang)}</span></p>)}
               {!checking && sourceCheckStatus === "failed" && <p className="lo-note warn" role="status"><AlertCircle size={16} aria-hidden="true" />{soldOutAtStore ? soldOutText : importProblem ? importProblem.text ?? tx('Не получилось загрузить автоматически — заполните вручную, мы проверим цену.','Avtomatik yuklab bo‘lmadi — qo‘lda to‘ldiring, narxni tekshiramiz.','We couldn’t load it automatically — fill it in by hand and we’ll check the price.') : tx('Автоматическая проверка не завершена. Сохранённые данные предварительные.','Avtomatik tekshirish tugamadi. Saqlangan ma’lumotlar taxminiy.','Automatic verification is incomplete. Saved details are preliminary.')}{!soldOutAtStore && importProblem?.known ? ' ' + ownerKnows : ''}</p>}
               {!checking && sourceCheckStatus === "failed" && !soldOutAtStore && quoteHref && <QuoteViaTelegram href={quoteHref} tx={tx}/>}
             </div>
