@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {
-  classifyImportError, customerLines, digestMessage, eventMessage, gatewayAlive, recordGatewayProbe, recordImport,
+  classifyImportError, customerLines, digestMessage, eventMessage, gatewayAlive, probeGateway, recordGatewayProbe, recordImport,
   sendDailyDigest, staleMarkMs, storeOfHost, tashkentDayStart,
 } from '../lib/market/import-monitor.ts';
 
@@ -151,18 +151,51 @@ test('flood: guests are told once per store and reason in 30 minutes, then with 
   assert.equal(h.sqlite.prepare("SELECT COUNT(*) AS n FROM market_rate_limits WHERE key LIKE '%phone:%' OR key LIKE '%998901234567%'").get().n, 0);
 });
 
-test('the gateway: 🔴 at once when it does not answer, once; 🟢 when it answers (415 is up)', async () => {
+test('only the gateway response is healthy, retry a lost probe without a false outage', async () => {
   const h = harness();
-  assert.equal(gatewayAlive({configured: true, status: 415, ms: 50}), true);
-  assert.equal(gatewayAlive({configured: true, status: 530, ms: 50}), false);
-  assert.equal(await recordGatewayProbe(h.deps(), {configured: false, status: 0, ms: 0}), 'not-configured');
-  assert.equal(await recordGatewayProbe(h.deps(), {configured: true, status: 0, ms: 8000}), 'down');
-  await recordGatewayProbe(h.deps(), {configured: true, status: 530, ms: 100});
-  assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0], /^🔴 Шлюз импорта не отвечает \(нет ответа за 8 с\)/);
-  h.state.now += 30 * 60_000;
-  assert.equal(await recordGatewayProbe(h.deps(), {configured: true, status: 415, ms: 90}), 'up');
-  assert.match(h.sent[1], /^🟢 Шлюз импорта снова отвечает\. Не работал 30 мин\.$/);
+  const endpoint = 'https://gateway.example.com/v1/fetch';
+  const calls = [];
+  const request = async (url, init) => {
+    calls.push({url, method: init.method, redirect: init.redirect, body: init.body});
+    if (calls.length === 1) throw new TypeError('fetch failed');
+    return new Response('', {status: 415});
+  };
+  for (const status of [0, 200, 301, 403, 404, 502, 530]) assert.equal(gatewayAlive({configured: true, status}), false);
+  assert.equal(await recordGatewayProbe(h.deps(), await probeGateway('', request)), 'not-configured');
+  const probe = await probeGateway(endpoint, request);
+  assert.equal(probe.attempts, 2);
+  assert.equal(await recordGatewayProbe(h.deps(), probe), 'up');
+  assert.equal((await probeGateway(endpoint, request)).attempts, 1);
+  assert.deepEqual(calls, Array(3).fill({url:endpoint, method:'POST', redirect:'manual', body:undefined}));
+  assert.equal(h.sent.length, 0);
+});
+
+test('two failed requests raise one alert. Success, failure and success do not flap it', async () => {
+  const h = harness();
+  const bad = await probeGateway('https://gateway.example.com/v1/fetch', async () => new Response('', {status:502}));
+  assert.equal(bad.attempts,2);
+  const ok = {configured:true, status:415, ms:650};
+  const run = (probe, minutes = 10) => {
+    h.state.now += minutes * 60_000;
+    return recordGatewayProbe(h.deps(),probe);
+  };
+  assert.equal(await run(bad),'down');
+  assert.match(h.sent[0], /^🔴 Шлюз импорта недоступен \(HTTP 502\)/);
+  assert.equal(await run(ok),'recovering');
+  assert.equal(await run(ok,0),'recovering','duplicate timer call');
+  assert.equal(await run(bad),'down');
+  assert.equal(await run(ok),'recovering');
+  assert.equal(await run(ok,20),'recovering','missed timer');
+  assert.equal(h.sent.length,1);
+  await sendDailyDigest(h.deps());
+  assert.match(h.sent[1], /Ждём повторную проверку/);
+  assert.doesNotMatch(h.sent[1], /Сейчас всё работает|не работает: шлюз/);
+  assert.equal(await run(ok),'up');
+  assert.equal(await run(ok),'up');
+  assert.match(h.sent[2], /^🟢 Шлюз импорта снова отвечает.*1 ч\./);
+  assert.equal(h.sent.length,3);
+  assert.equal(await run(bad),'down');
+  assert.equal(h.sent.length,4);
 });
 
 test('the summary goes out once a day after 10:00 Tashkent, about yesterday', async () => {

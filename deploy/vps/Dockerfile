@@ -14,6 +14,8 @@ ENV ATLAS_AMAZON_US_VPS_DIRECT=1
 ENV ATLAS_OH_POLLY_US_VPS_DIRECT=1
 # Target US product pages and their public product service use Contabo US egress.
 ENV ATLAS_TARGET_US_VPS_DIRECT=1
+# Public, location-independent GETs can use this US host instead of waiting for the retired proxy.
+ENV ATLAS_US_VPS_FALLBACK=1
 USER node
 EXPOSE 3000
 CMD ["node","node_modules/vinext/dist/cli.js","start","--port","3000","--hostname","0.0.0.0"]

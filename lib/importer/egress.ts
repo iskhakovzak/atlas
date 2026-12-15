@@ -12,10 +12,14 @@ export type EgressFetch = (input: string | URL, init?: RequestInit) => Promise<R
 /** Hosts whose answers depend on a US location; a direct retry would quietly change what the customer is quoted. */
 const locationBound = /(^|\.)(amazon\.com|target\.com|walmart\.com|bestbuy\.com)$/i;
 
+export function locationIndependent(host: string) {
+  return Boolean(host) && !locationBound.test(host);
+}
+
 export function directRetryAllowed(input: string | URL, response: Response | undefined, failure?: unknown) {
   let host = '';
   try { host = new URL(input instanceof URL ? input.href : String(input)).hostname.toLowerCase().replace(/^www\./, ''); } catch { return false; }
-  if (!host || locationBound.test(host)) return false;
+  if (!locationIndependent(host)) return false;
   if (response) return response.status === 429;
   // The proxy itself refused or is saturated (its own 429/503) — the store was never asked.
   if (failure instanceof TypeError || failure instanceof Error && /\((429|503)\)/.test(failure.message)) return true;

@@ -267,26 +267,61 @@ export async function recordImport(deps: MonitorDeps, event: ImportEvent) {
   }
 }
 
-/** What the gateway probe saw: an HTTP answer from the gateway itself, or none (status 0). */
-export type GatewayProbe = {configured: boolean; status: number; ms: number};
+export type GatewayProbe = {configured: boolean; status: number; ms: number; attempts?: number};
 
-/** The gateway answers when it gives any status below 500: it refuses a bare POST with 415 by design. */
-export const gatewayAlive = (probe: GatewayProbe) => probe.status > 0 && probe.status < 500;
+// Only the signed gateway's JSON-only endpoint answers this empty request with 415.
+// A tunnel login page, a redirect or an edge 403 must not announce recovery.
+export const gatewayAlive = (probe: GatewayProbe) => probe.configured && probe.status === 415;
 
-/** The 10-minute gateway check: 🔴 at once when it does not answer, 🟢 when it answers again. */
+export async function probeGateway(endpoint: string, request = fetch): Promise<GatewayProbe> {
+  if (!endpoint) return {configured: false, status: 0, ms: 0, attempts: 0};
+  const started = Date.now();
+  const attempt = async (attempts: number) => {
+    let status = 0;
+    try {
+      const response = await request(endpoint, {method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(8000)});
+      status = response.status;
+      await response.body?.cancel();
+    } catch { /* A failed connection has no HTTP status. */ }
+    return {configured: true, status, ms: Date.now() - started, attempts};
+  };
+  const first = await attempt(1);
+  if (gatewayAlive(first)) return first;
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  return attempt(2);
+}
+
+const recoveryKey = 'import-monitor:gateway-recovery';
+const minute = 60_000;
+
+/** One incident across intermittent tunnel failures. A duplicate job cannot confirm its own recovery. */
 export async function recordGatewayProbe(deps: MonitorDeps, probe: GatewayProbe) {
   const {db, send, now} = deps;
   if (!probe.configured) return 'not-configured';
-  if (gatewayAlive(probe)) {
-    const since = await markUp(db, gatewayHost);
-    if (since !== undefined) await send(`🟢 Шлюз импорта снова отвечает. Не работал ${minutesText(now - since)}.`);
-    return 'up';
+  const key = downKey(gatewayHost);
+  if (!gatewayAlive(probe)) {
+    await db.prepare('DELETE FROM market_settings WHERE key=?').bind(recoveryKey).run();
+    if (await markDown(db, gatewayHost, now)) {
+      const seen = probe.status ? `HTTP ${probe.status}` : `нет ответа за ${Math.max(1, Math.round(probe.ms / 1000))} с`;
+      await send(`🔴 Шлюз импорта недоступен (${seen}).\nПроверка связи с ПК не прошла. Для части магазинов может потребоваться ручной ввод. Проверьте ПК и туннель.`);
+    }
+    return 'down';
   }
-  if (await markDown(db, gatewayHost, now)) {
-    const seen = probe.status ? `ответ HTTP ${probe.status}` : `нет ответа за ${Math.round(probe.ms / 1000)} с`;
-    await send(`🔴 Шлюз импорта не отвечает (${seen}).\nМагазины, которые читает только шлюз (Walmart и другие браузерные), сейчас уходят в ручную форму. Проверьте ПК, туннель или хост шлюза.`);
-  }
-  return 'down';
+  const down = await setting(db, key);
+  if (down === undefined) return 'up';
+  // Keep the first good sample only within the normal 10-minute schedule. A missed run starts over.
+  const good = await db.prepare(`INSERT INTO market_settings (key,value,updated_at,updated_by) VALUES (?,?,?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+    WHERE market_settings.updated_at < ? OR market_settings.updated_at < ?
+    RETURNING key`).bind(recoveryKey, String(now), now, 'import-monitor', now - 15 * minute, Number(down)).first();
+  if (good) return 'recovering';
+  const cleared = await db.prepare(`DELETE FROM market_settings WHERE key=? AND value=?
+    AND EXISTS (SELECT 1 FROM market_settings WHERE key=? AND updated_at BETWEEN ? AND ?)
+    RETURNING value`).bind(key, down, recoveryKey, now - 15 * minute, now - 5 * minute).first();
+  if (!cleared) return 'recovering';
+  await db.prepare('DELETE FROM market_settings WHERE key=?').bind(recoveryKey).run();
+  await send(`🟢 Шлюз импорта снова отвечает. Две успешные проверки подряд. С начала сбоя прошло ${minutesText(now - Number(down))}.`);
+  return 'up';
 }
 
 /** Midnight in Tashkent (UTC+5, no daylight saving) of the day `now` falls on. */
@@ -313,8 +348,13 @@ export async function sendDailyDigest(deps: MonitorDeps) {
   // during the 31.10.2026 server outage, while it imported fine. Its mark is lifted once and said so; the next two
   // failures in a row mark it again.
   const down: {host: string; since: number}[] = [], lifted: string[] = [];
+  let recovering = false;
   for (const row of marks) {
     const host = row.key.slice(downKey('').length), since = Number(row.value);
+    if (host === gatewayHost && Number(await setting(db, recoveryKey)) >= Math.max(since, now - 15 * minute)) {
+      recovering = true;
+      continue;
+    }
     const last = host === gatewayHost || now - since < staleMarkMs ? undefined
       : await db.prepare("SELECT MAX(created_at) AS at FROM market_import_outcomes WHERE host=? AND kind<>'quote'").bind(host).first<{at: number | null}>();
     if (last && (last.at ?? 0) < now - staleMarkMs) {
@@ -322,14 +362,14 @@ export async function sendDailyDigest(deps: MonitorDeps) {
       lifted.push(host);
     } else down.push({host, since});
   }
-  await send(digestMessage(tashkentDate(today - day), rows, down, now, lifted));
+  await send(digestMessage(tashkentDate(today - day), rows, down, now, lifted, recovering));
   return 'sent-now';
 }
 
 /** A down mark with no import attempt for this long is lifted by the daily summary (it says so once). */
 export const staleMarkMs = 7 * day;
 
-export function digestMessage(date: string, rows: {host: string; kind: ImportOutcomeKind; count: number}[], down: {host: string; since: number}[], now: number, lifted: string[] = []) {
+export function digestMessage(date: string, rows: {host: string; kind: ImportOutcomeKind; count: number}[], down: {host: string; since: number}[], now: number, lifted: string[] = [], recovering = false) {
   const total = (kind: ImportOutcomeKind) => rows.filter(row => row.kind === kind).reduce((sum, row) => sum + row.count, 0);
   const top = (kind: ImportOutcomeKind) => rows.filter(row => row.kind === kind).sort((a, b) => b.count - a.count)
     .slice(0, 10).map(row => `${escapeHtml(storeName(row.host))} ×${row.count}`).join(', ');
@@ -340,7 +380,8 @@ export function digestMessage(date: string, rows: {host: string; kind: ImportOut
   const offered = total('quote') + total('quote-offered');
   if (offered) lines.push(`Расчёт вручную в Telegram: предложили ${offered}, отправили ${total('quote')}${total('quote') ? ' — ' + top('quote') : ''}`);
   if (down.length) lines.push(`Сейчас не работает: ${down.map(item => `${item.host === gatewayHost ? 'шлюз' : escapeHtml(storeName(item.host))} (${minutesText(now - item.since)})`).join(', ')}`);
-  else lines.push('Сейчас всё работает.');
+  if (recovering) lines.push('Шлюз ответил. Ждём повторную проверку связи.');
+  if (!down.length && !recovering) lines.push('Сейчас всё работает.');
   if (lifted.length) lines.push(`Сняты старые отметки «не работает» (неделю никто не пробовал, статус неизвестен): ${lifted.map(host => escapeHtml(storeName(host))).join(', ')}`);
   return lines.join('\n');
 }
