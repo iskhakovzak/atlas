@@ -5,10 +5,10 @@ import { ArrowRight, ArrowUpRight, ChevronDown, Clock3, Info, Link2 } from 'luci
 import Link from '@/components/site-link';
 import { PasteButton } from '@/components/paste-button';
 import { useMarket } from '@/lib/market/store';
-import { tariff, flatStoreShippingUsd, validateSource, type Pricing } from '@/lib/market/domain';
+import { storeShippingRule, validateSource, type Pricing } from '@/lib/market/domain';
 import { customsParams } from '@/lib/market/customs';
 import { deliverySpeedCopy } from '@/lib/market/delivery-speed';
-import { formatUsd } from '@/lib/market/format';
+import { formatPriceUsd, formatUsd } from '@/lib/market/format';
 import { tashkentDay } from '@/lib/market/world';
 import { storesCopy } from '@/lib/market/stores-copy';
 import { storeNote } from '@/lib/market/store-notes';
@@ -108,7 +108,8 @@ export function StoreAbout({ slug }: { slug: string }) {
   const main = brand.storefronts[0];
   const t = storeCountryTerms(pricing, main.country, locale);
   const allowanceUsd = allowanceToday(pricing);
-  const freeFromUsd = pricing.storeShippingFreeFromUsd ?? tariff.storeShippingFreeFromUsd;
+  // The store's own free-delivery threshold to the warehouse (lib/market/store-shipping.ts), else the operator's rule.
+  const storeRule = storeShippingRule(pricing, { sourceUrl: storefrontUrl(main.root), country: storeCountryNames[main.country].ru });
   const note = storeNote(brand.key, locale, { days: t.expressDays, limit: formatUsd(allowanceUsd, locale) });
   const similar = storeBrands.filter((other) => other.focus === brand.focus && other.key !== brand.key)
     .sort((a, b) => Number(b.country === brand.country) - Number(a.country === brand.country) || byRank(a, b)).slice(0, 8);
@@ -126,7 +127,7 @@ export function StoreAbout({ slug }: { slug: string }) {
         <h3>{t.region ? c.termsTitle(c.fromCountry[t.region]) : c.termsGeneric}</h3>
         {t.region ? <dl>
           <div><dt>{c.termsLabels.weight}</dt><dd>{c.minParcel}</dd></div>
-          <div><dt>{c.termsLabels.storeShipping}</dt><dd>{c.storeShippingRule(formatUsd(freeFromUsd, locale), formatUsd(flatStoreShippingUsd, locale))}</dd></div>
+          <div><dt>{c.termsLabels.storeShipping}</dt><dd>{storeRule.freeFromUsd === null ? c.storeShippingAlways(formatPriceUsd(storeRule.chargeUsd, locale)) : storeRule.freeFromUsd > 0 ? c.storeShippingRule(formatPriceUsd(storeRule.freeFromUsd, locale), formatPriceUsd(storeRule.chargeUsd, locale)) : c.storeShippingFree}</dd></div>
           <div><dt>{c.termsLabels.customs}</dt><dd>{c.dutyLimit(formatUsd(allowanceUsd, locale))}</dd></div>
         </dl> : <p>{c.termsPending}</p>}
         {!t.currencySupported && t.currency && <p className="store-about-warn">{c.currencyUnsupported(t.currency)}</p>}

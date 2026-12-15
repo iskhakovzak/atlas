@@ -21,6 +21,15 @@ function parseKg(text:string){
  const value=Number(text.replace(',','.').trim());
  return Number.isFinite(value)&&value>=.01&&value<=50?value:null;
 }
+/** One side of the box in cm, as the warehouse measures it (domain.ts settle(): up to 300 cm); empty or wrong is no side. */
+function parseCm(text:string){
+ const value=Number(text.replace(',','.').trim());
+ return text.trim()&&Number.isFinite(value)&&value>0&&value<=300?value:null;
+}
+/** The volumetric weight of a box, kg, rounded up to 10 g: length × width × height / the tariff's divisor (settle()). */
+export function volumetricKg(sides:readonly [number,number,number],divisor:number){
+ return Math.ceil(sides[0]*sides[1]*sides[2]/divisor*100-1e-8)/100;
+}
 
 /**
  * /delivery (redesign stage 8, 1 November 2026): one card per dispatch country with its own price per kg and days for
@@ -59,7 +68,10 @@ export function DeliveryView(){
     <section className="delivery-card" aria-labelledby="delivery-weight-title">
      <span className="delivery-card-icon" aria-hidden="true"><Scale size={20}/></span>
      <h2 id="delivery-weight-title">{c.weightTitle}</h2>
-     <ul className="delivery-rules">{c.weightRules.map(rule=><li key={rule}>{rule}</li>)}</ul>
+     <ul className="delivery-rules">{c.weightRules.map(rule=><li key={rule}>{rule}</li>)}
+      <li>{c.volumeRule(String(pricing.divisor))}</li>
+      <li>{c.volumeExample(formatKg(Math.max(2,volumetricKg([60,40,40],pricing.divisor)),locale))}</li>
+     </ul>
     </section>
     {courier&&<section className="delivery-card" aria-labelledby="delivery-courier-title">
      <span className="delivery-card-icon" aria-hidden="true"><Truck size={20}/></span>
@@ -99,11 +111,17 @@ function DeliveryCalculator({rows,locale}:{rows:TariffRow[];locale:Locale}){
  const [weight,setWeight]=useState('1,2');
  // Starts at the speed a new cart starts with (express since 29.11.2026), so the sum here is the cart's.
  const [speed,setSpeed]=useState<DeliverySpeed>(defaultDeliverySpeed);
+ // The box's sides, optional: with all three the greater of the two weights is billed, as the warehouse bills it.
+ const [sides,setSides]=useState<[string,string,string]>(['','','']);
  const row=rows.find(entry=>entry.region.id===region)??rows[0];
  const kg=parseKg(weight);
+ const cm=sides.map(parseCm);
+ const volume=cm.every(side=>side!==null)?volumetricKg(cm as [number,number,number],pricing.divisor):null;
  // The same country label the rates card reads (tariffRows): one with its own override wins.
  const country=row?.region.countries.find(name=>pricing.countryOverrides?.[name])??row?.region.countries[0];
- const billed=kg===null?null:combinedShipmentWeight(kg);
+ const actual=kg===null?null:combinedShipmentWeight(kg);
+ const byVolume=actual!==null&&volume!==null&&volume>actual;
+ const billed=actual===null?null:byVolume?volume:actual;
  // The order's delivery line (domain.ts price()): ceil(billed × soum per kg) plus the delivery margin on it.
  const resolved=pricingForCountry(pricing,country);
  const base=billed===null?0:Math.ceil(billed*perKgSoumFor(resolved,speed));
@@ -127,6 +145,15 @@ function DeliveryCalculator({rows,locale}:{rows:TariffRow[];locale:Locale}){
     <small id={id+'-weight-hint'}>{kg===null?c.calcInvalid:c.calcWeightHint}</small>
    </div>
   </div>
+  <fieldset className="delivery-size">
+   <legend>{c.calcSize}</legend>
+   <div className="delivery-size-fields">{c.calcSides.map((label,index)=><label key={label} className="field">
+    <span>{label}</span>
+    <input type="text" inputMode="decimal" autoComplete="off" maxLength={5} value={sides[index]} aria-invalid={Boolean(sides[index].trim())&&cm[index]===null||undefined}
+     onChange={event=>{const value=event.target.value;setSides(current=>current.map((side,at)=>at===index?value:side) as [string,string,string]);}}/>
+   </label>)}</div>
+   <small>{c.calcSizeHint}</small>
+  </fieldset>
   <fieldset className="delivery-speeds">
    <legend>{c.calcSpeed}</legend>
    <div className="delivery-speeds-track">{deliverySpeeds.map(option=><label key={option} className="delivery-speed">
@@ -139,7 +166,7 @@ function DeliveryCalculator({rows,locale}:{rows:TariffRow[];locale:Locale}){
     <span className="delivery-calc-label">{c.calcTotal}</span>
     <b className="delivery-calc-usd">{formatUsd(usd,locale)}</b>
     <span className="delivery-calc-sum">{c.calcSum(formatSum(sum,locale))}</span>
-    <span className="delivery-calc-meta">{c.calcBilled(formatKg(billed,locale))} · {c.calcBilledNote}{days?` · ${c.days(days[0],days[1])}`:''}</span>
+    <span className="delivery-calc-meta">{c.calcBilled(formatKg(billed,locale))} · {byVolume?c.calcVolume(formatKg(actual??0,locale)):c.calcBilledNote}{days?` · ${c.days(days[0],days[1])}`:''}</span>
    </>}
   </div>
   <Link className="btn primary delivery-calc-cta" href="/order-by-link"><Link2 size={18} aria-hidden="true"/>{c.calcCta}<ArrowRight size={18} aria-hidden="true"/></Link>

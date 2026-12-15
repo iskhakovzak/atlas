@@ -49,7 +49,7 @@ export function cheapestUsd(product: Product, pricing: Pricing) {
  * flat rule), the safe-arrival guarantee a new parcel starts with (at least its minimum), and VAT on the whole.
  */
 export function catalogCosts(product: Product, usd: number, pricing: Pricing, speed: DeliverySpeed) {
-  const storeUsd = product.sourceUrl ? sellerShippingUsd(product) ?? storeOrderShippingUsd(usd, pricing) : 0;
+  const storeUsd = product.sourceUrl ? sellerShippingUsd(product) ?? storeOrderShippingUsd(usd, pricing, product) : 0;
   const net = price(usd, product.weight, 1, storeUsd, pricingForCountry(pricing, product.country), speed);
   const line = { id: 'catalog-card', product: { ...product, usd }, quantity: 1, requestedServiceIds: defaultCartServiceIds(pricing), quote: { ...net, fx: pricing.fx } };
   const guarantee = (valueServiceFees([line], pricing).get(line.id) ?? []).reduce((sum, fee) => sum + fee.amount, 0);

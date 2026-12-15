@@ -50,6 +50,7 @@ import {
   storeParcelKey,
   storeDiscount,
   storeShippingEstimateUsd,
+  storeShippingRule,
   orderBill,
   flatStoreShippingUsd,
   tariff,
@@ -1443,6 +1444,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   }
   // The transit window uses the same speed as the quote. Unknown dispatch countries have no published window.
   const hasDeliveryWindow = deliveryRegions.some(region => region.countries.includes(country));
+  const linkStoreRule = storeShippingRule(pricing, { sourceUrl: source || url, country });
   const speedRange = hasDeliveryWindow && orderable && !nothingToChoose && !soldOutAtStore ? daysRangeFor(pricing, [country], previewSpeed) : null;
   const speedFaster = previewSpeed === "standard" && hasDeliveryWindow ? fasterText(pricing, [country], lang) : "";
   const speedLine = <p className="lo-speed">
@@ -1566,7 +1568,8 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
           </fieldset>
           <fieldset className="lo-block">
             <legend>{k.blocks.storeShipping}</legend>
-            <p className="micro">{k.storeShippingRule(freeFrom, holdText)}</p>
+            {/* This store's own threshold (lib/market/store-shipping.ts), else the operator's rule. */}
+            <p className="micro">{linkStoreRule.freeFromUsd === null ? k.storeShippingAlways(formatPriceUsd(linkStoreRule.chargeUsd, lang)) : linkStoreRule.freeFromUsd > 0 ? k.storeShippingRule(formatPriceUsd(linkStoreRule.freeFromUsd, lang), formatPriceUsd(linkStoreRule.chargeUsd, lang)) : k.storeShippingFree}</p>
           </fieldset>
           <fieldset className="lo-block">
             <legend>{k.blocks.country}</legend>

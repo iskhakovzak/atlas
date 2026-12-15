@@ -1,5 +1,5 @@
-import { storeOrderShippingUsd, tariff, type Pricing } from './domain.ts';
-import { formatSum, formatUsd, ruPlural } from './format.ts';
+import { storeOrderShippingUsd, storeShippingRule, type Pricing } from './domain.ts';
+import { formatPriceUsd, formatSum, formatUsd, ruPlural } from './format.ts';
 import { storeLabel, type CatalogItem } from './catalog-query.ts';
 import type { Locale } from './i18n.ts';
 import {toCyrillic,withCyrillic} from './uz-cyrl.ts';
@@ -41,6 +41,7 @@ const copy = /*@__PURE__*/withCyrillic({
     limitHint: 'По вашим заказам в Atlas за этот месяц; оценка, пошлину считает таможня при ввозе.',
     freeShipping: 'Доставка магазина бесплатно',
     freeShippingHint: (freeFrom: string) => `Доставка до склада бесплатна при заказе из этого магазина от ${freeFrom}.`,
+    freeShippingAlways: 'Этот магазин доставляет до склада бесплатно при любой сумме.',
     cart: 'Уже в корзине',
     stale: 'Сверим перед заказом',
     staleHint: 'Цена на дату снимка',
@@ -57,6 +58,7 @@ const copy = /*@__PURE__*/withCyrillic({
     limitHint: 'Shu oydagi Atlas buyurtmalaringiz bo‘yicha; taxminiy, bojni olib kirishda bojxona hisoblaydi.',
     freeShipping: 'Do‘kon yetkazishi bepul',
     freeShippingHint: (freeFrom: string) => `Shu do‘kondan ${freeFrom} yoki qimmatroq buyurtmada omborgacha yetkazish bepul.`,
+    freeShippingAlways: 'Bu do‘kon omborgacha istalgan summada bepul yetkazadi.',
     cart: 'Savatda bor',
     stale: 'Buyurtmadan oldin tekshiramiz',
     staleHint: 'Narx snapshot sanasiga',
@@ -73,6 +75,7 @@ const copy = /*@__PURE__*/withCyrillic({
     limitHint: 'Based on your Atlas orders this month; an estimate, customs assesses duty on import.',
     freeShipping: 'Free store delivery',
     freeShippingHint: (freeFrom: string) => `Delivery to the warehouse is free on orders of ${freeFrom} or more from this store.`,
+    freeShippingAlways: 'This store delivers to the warehouse free at any total.',
     cart: 'Already in your cart',
     stale: 'Checked before you order',
     staleHint: 'Price as of the snapshot date',
@@ -108,9 +111,10 @@ export function signalsFor(item: CatalogItem, ctx: SignalContext): Signal[] {
   if (!coloured && member && usd !== undefined && item.fresh && usd <= ctx.remainingUsd! + 1e-9) {
     coloured = { kind: 'limit', tone: 'mint', text: c.limit(formatUsd(ctx.dutyLimitUsd, ctx.locale)), hint: c.limitHint };
   }
-  if (!coloured && usd !== undefined && product.sourceUrl && storeOrderShippingUsd(usd, ctx.pricing) === 0) {
-    const freeFrom = formatUsd(ctx.pricing.storeShippingFreeFromUsd ?? tariff.storeShippingFreeFromUsd, ctx.locale);
-    coloured = { kind: 'free-shipping', tone: 'mint', text: c.freeShipping, hint: c.freeShippingHint(freeFrom) };
+  if (!coloured && usd !== undefined && product.sourceUrl && storeOrderShippingUsd(usd, ctx.pricing, product) === 0) {
+    // The store's own threshold (store-shipping.ts), else the operator's.
+    const rule = storeShippingRule(ctx.pricing, product);
+    coloured = { kind: 'free-shipping', tone: 'mint', text: c.freeShipping, hint: rule.freeFromUsd ? c.freeShippingHint(formatPriceUsd(rule.freeFromUsd, ctx.locale)) : c.freeShippingAlways };
   }
 
   const neutral: Signal[] = [];

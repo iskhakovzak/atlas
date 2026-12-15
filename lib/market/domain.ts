@@ -8,6 +8,7 @@ import { promoDiscount, promoErrors, promoKinds, type AppliedPromo } from "./pro
 import { buildCheckoutSnapshot, checkoutSnapshotSchema } from "./checkout-snapshot.ts";
 import { orderVatRateBps, splitVat } from "./vat-scenario.ts";
 import { launchContactSchema } from "./launch-contact.ts";
+import { storeFamilyHost, storeHostOf, storeShippingRuleFor } from "./store-shipping.ts";
 
 export const money = (n: number) =>
   new Intl.NumberFormat("ru-RU").format(n) + " сум";
@@ -1490,15 +1491,13 @@ export function declineWarehouseService(state: State, id: string, requestId: str
   return withNotification(next, "Услуга недоступна", `${request.title.ru}: ${note}${refund ? ` Возвращено на баланс: ${money(refund)}.` : ""}`.slice(0, 300), id, now, { code: "service-declined", params: { ...serviceParams(request), reason: note, ...(refund ? { refund } : {}) } });
 }
 
-/** One store order: the same store host shipping from the same country. */
+/**
+ * One store order: the same store host shipping from the same country. Brands that share one checkout (Gap, Old Navy,
+ * Banana Republic, Athleta: lib/market/store-shipping.ts) are one store: one order at the store and one parcel.
+ */
 export function storeParcelKey(item: { id: string; product: Pick<Product, "sourceUrl" | "country"> }) {
-  if (!item.product.sourceUrl) return `item:${item.id}`;
-  try {
-    const host = new URL(item.product.sourceUrl).hostname.toLowerCase().replace(/^www\./, "");
-    return `store:${host}:${item.product.country ?? ""}`;
-  } catch {
-    return `item:${item.id}`;
-  }
+  const host = storeHostOf(item.product.sourceUrl);
+  return host ? `store:${storeFamilyHost(host)}:${item.product.country ?? ""}` : `item:${item.id}`;
 }
 
 /**
@@ -1526,12 +1525,23 @@ export const unknownStoreShippingUsd = 10;
 export function storeShippingEstimateUsd(estimatedUsd: number | undefined) {
   return estimatedUsd ?? unknownStoreShippingUsd;
 }
-export function storeOrderShipping(subtotalUsd: number, config: Pricing = tariff) {
-  const remainingUsd = Math.max(0, Math.round((config.storeShippingFreeFromUsd ?? defaultStoreShippingFreeFromUsd) * 100) - Math.round(subtotalUsd * 100)) / 100;
-  return { remainingUsd, chargeUsd: remainingUsd > 0 ? flatStoreShippingUsd : 0 };
+/**
+ * The store's own delivery to the Atlas warehouse (store-shipping.ts), else the operator's rule: free from the threshold,
+ * $7.99 below. `freeFromUsd` 0 is always free, null never free (Zara US charges every order).
+ */
+export function storeShippingRule(config: Pick<Pricing, "storeShippingFreeFromUsd"> = tariff, store?: { sourceUrl?: string | null; country?: string | null }): { freeFromUsd: number | null; chargeUsd: number; own: boolean } {
+  const own = storeShippingRuleFor(store);
+  return own ? { ...own, own: true } : { freeFromUsd: config.storeShippingFreeFromUsd ?? defaultStoreShippingFreeFromUsd, chargeUsd: flatStoreShippingUsd, own: false };
 }
-export function storeOrderShippingUsd(subtotalUsd: number, config: Pricing = tariff) {
-  return storeOrderShipping(subtotalUsd, config).chargeUsd;
+/** The store delivery of one store order of `subtotalUsd`, and how much is left until it is free (null: it never is). */
+export function storeOrderShipping(subtotalUsd: number, config: Pricing = tariff, store?: { sourceUrl?: string | null; country?: string | null }): { remainingUsd: number | null; chargeUsd: number } {
+  const rule = storeShippingRule(config, store);
+  if (rule.freeFromUsd === null) return { remainingUsd: null, chargeUsd: rule.chargeUsd };
+  const remainingUsd = Math.max(0, Math.round(rule.freeFromUsd * 100) - Math.round(subtotalUsd * 100)) / 100;
+  return { remainingUsd, chargeUsd: remainingUsd > 0 ? rule.chargeUsd : 0 };
+}
+export function storeOrderShippingUsd(subtotalUsd: number, config: Pricing = tariff, store?: { sourceUrl?: string | null; country?: string | null }) {
+  return storeOrderShipping(subtotalUsd, config, store).chargeUsd;
 }
 export function storeShippingUsd(product: Pick<Product, "sourceShippingUsd" | "sourceShippingEstimated">) {
   return product.sourceShippingEstimated ? 0 : product.sourceShippingUsd ?? 0;
@@ -1651,7 +1661,7 @@ export function repriceCart(items: CartItem[], now = Date.now(), config: Pricing
     });
     if (!indexes.length) continue;
     const subtotal = indexes.reduce((sum, index) => sum + next[index].product.usd * next[index].quantity, 0);
-    const charge = Math.ceil(storeOrderShippingUsd(subtotal, config) * config.fx);
+    const charge = Math.ceil(storeOrderShippingUsd(subtotal, config, next[indexes[0]].product) * config.fx);
     let left = charge;
     indexes.forEach((index, position) => {
       const item = next[index];

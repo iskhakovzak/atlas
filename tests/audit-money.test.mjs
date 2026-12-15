@@ -291,10 +291,11 @@ test('6: each eBay seller is its own store order and charges the delivery it sta
   const unknown = addToCart(blank(), ebay('666', 30, 'sellerE', 0), 'A', 1000);
   const flat = addToCart(blank(), { ...unknown.cart[0].product, sourceShippingEstimated: true }, 'A', 1000);
   assert.equal(flat.cart[0].quote.sourceShipping, Math.ceil(7.99 * tariff.fx));
-  // An ordinary store (no seller) keeps one store order with the flat rule under $100.
+  // An ordinary store (no seller) keeps one store order with its own rule (15.12.2026: Nike, $5 under $50).
   let nike = addToCart(blank(), product('n1', 30, 0.5), 'A', 1000);
+  assert.equal(sum(nike.cart.map((line) => line.quote.sourceShipping)), Math.ceil(5 * tariff.fx));
   nike = addToCart(nike, product('n2', 30, 0.5), 'A', 1000);
-  assert.equal(sum(nike.cart.map((line) => line.quote.sourceShipping)), Math.ceil(7.99 * tariff.fx));
+  assert.equal(sum(nike.cart.map((line) => line.quote.sourceShipping)), 0);
 });
 
 /** A $450 order with the duty prepaid through Atlas and VAT, paid. */
