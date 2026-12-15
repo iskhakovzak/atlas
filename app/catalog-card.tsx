@@ -17,7 +17,7 @@ import { browserStorage, productPath, rememberPendingFavorite } from '@/lib/mark
 import { loginPath } from '@/lib/auth/return-to';
 import type { Locale } from '@/lib/market/i18n';
 import { brandForHost } from '@/lib/market/store-brands';
-import { departmentLabel, displayBrand, nameWithoutBrand, productTitle, upperFirst } from '@/lib/market/product-name';
+import { displayBrand, kindLabel, nameWithoutBrand, productTitle, upperFirst } from '@/lib/market/product-name';
 import { useMarket } from '@/lib/market/store';
 import { preloadCatalogProduct } from '@/lib/market/catalog-product-client';
 import { ProductImage } from './market-ui';
@@ -78,7 +78,8 @@ export function CatalogCard({ item, locale, lang, select, saved, canSave, saving
   // "men"/"women" leave the shown title; the card says it as a small label (owner, 2 November 2026). The title is
   // recased for display: "adidas ADIDAS CRAZY LITE AOP TANK Top" reads "adidas Crazy Lite AOP Tank Top" (3 November).
   const name = productTitle(product.name, product.brand);
-  const department = (() => { const text = departmentLabel(product, locale === 'ru' || locale === 'en' ? locale : 'uz'); return locale === 'oz' ? uzText(locale, text) : text; })();
+  // What the item is and for whom in the shopper's language («Носки для мужчин», 15.12.2026): the titles are the stores' English.
+  const department = (() => { const text = kindLabel(product, locale === 'ru' || locale === 'en' ? locale : 'uz'); return locale === 'oz' ? uzText(locale, text) : text; })();
   const needsPrice = product.priceNeedsConfirmation === true;
   const hasRecordedPrice = needsPrice && product.sourcePrice !== undefined && Boolean(product.sourceCurrency);
   const category = cc.categories[product.category] ?? product.category;

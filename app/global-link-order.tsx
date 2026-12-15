@@ -67,7 +67,7 @@ import { countries, currencies, currencyForCountry, toUsd, paddedWeight, packagi
 import { describeSingleColorway } from "@/lib/market/variant-colorway";
 import { compareSizes } from "@/lib/market/size-order";
 import { brandForHost, heroStores, storeBrands, storefrontLabel, storefrontUrl } from "@/lib/market/store-brands";
-import { departmentLabel, displayBrand, displayOptionValue, productTitle } from "@/lib/market/product-name";
+import { displayBrand, displayOptionValue, kindLabel, productTitle } from "@/lib/market/product-name";
 import { browserStorage as catalogStorage, catalogItemHref, productPath, rememberPendingFavorite } from "@/lib/market/catalog-links";
 import { ShareButton } from "./share-button";
 import { WordsHelp, wordsNotLink } from "./words-help";
@@ -1307,7 +1307,7 @@ export function ProductOrder({ mode = "link", product, inSheet = false, chosenVa
   const hostBrand = sourceHost ? brandForHost(sourceHost) : undefined;
   const brandShown = displayBrand(brand, storeName, hostBrand?.focus === "marketplace" ? hostBrand.name : undefined);
   // "men"/"women" leave the shown title and join the brand line as a label (owner, 2 November 2026).
-  const departmentText = (() => { const text = departmentLabel({ name, brand, facets: seed?.facets }, lang === "ru" || lang === "en" ? lang : "uz"); return lang === "oz" ? uzText(lang, text) : text; })();
+  const departmentText = (() => { const text = kindLabel({ name, brand, facets: seed?.facets }, lang === "ru" || lang === "en" ? lang : "uz"); return lang === "oz" ? uzText(lang, text) : text; })();
   // Recased for display ("ADIDAS CRAZY LITE" → "Crazy Lite"); the stored name and the order keep the store's text.
   const color = mode === "catalog" ? singleCatalogColorLabel(product?.facets, lang) : undefined;
   const shownName = productTitle(name, brand, { color });

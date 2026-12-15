@@ -15,7 +15,7 @@ import {PhotoWait} from './product-gallery';
 import {SumHero} from './product-detail';
 import {useFullCatalogProduct} from '@/lib/market/catalog-product-client';
 import {retryOriginal,sizedImage} from '@/lib/market/image-size';
-import {departmentLabel,displayBrand,productTitle} from '@/lib/market/product-name';
+import {displayBrand,kindLabel,productTitle} from '@/lib/market/product-name';
 import {brandForHost,storefrontLabel} from '@/lib/market/store-brands';
 import {officialBadgeLabel,officialListing,officialStoreText} from '@/lib/market/official-stores';
 import {uzText} from '@/lib/market/uz-cyrl';
@@ -91,7 +91,7 @@ function ProductWaiting({product,failed,retry,locale}:{product:Product;failed:bo
   let host='';try{host=product.sourceUrl?new URL(product.sourceUrl).hostname.replace(/^www./,''):''}catch{/* no store address */}
   const storeName=host?storefrontLabel(host,locale):'',hostBrand=host?brandForHost(host):undefined;
   const brandShown=displayBrand(product.brand,storeName,hostBrand?.focus==='marketplace'?hostBrand.name:undefined);
-  const department=(()=>{const text=departmentLabel(product as MerchantFind,locale==='ru'||locale==='en'?locale:'uz');return locale==='oz'?uzText(locale,text):text})();
+  const department=(()=>{const text=kindLabel(product as MerchantFind,locale==='ru'||locale==='en'?locale:'uz');return locale==='oz'?uzText(locale,text):text})();
   const brandLine=[brandShown&&brandShown!==storeName?brandShown:'',storeName,department].filter(Boolean).join(' · ');
   const officialMark=host?officialListing({...product,store:host},hostBrand):undefined;
   const officialOnMarketplace=officialMark&&hostBrand?.focus==='marketplace'?officialMark:undefined;

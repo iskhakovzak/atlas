@@ -32,6 +32,13 @@ export function catalogHasOneStore(products: readonly MerchantFind[]): boolean {
   return stores.size === 1;
 }
 
+/** The two facets the card's kind label needs, or undefined. */
+function facetsOf(product: object): { v: number; type?: string; department?: string } | undefined {
+  const facets = (product as { facets?: { v?: number; type?: string; department?: string } }).facets;
+  if (!facets || (!facets.type && !facets.department)) return undefined;
+  return { v: facets.v ?? 1, ...(facets.type ? { type: facets.type } : {}), ...(facets.department ? { department: facets.department } : {}) };
+}
+
 /** What CatalogCard reads from an item, nothing else: the card is replaced by the full one when the catalog arrives. */
 export function slimCatalogItem(item: CatalogItem): CatalogItem {
   const p = item.product;
@@ -43,6 +50,8 @@ export function slimCatalogItem(item: CatalogItem): CatalogItem {
     ...(p.sourceCurrency ? { sourceCurrency: p.sourceCurrency } : {}),
     ...(p.confirmedAt !== undefined ? { confirmedAt: p.confirmedAt } : {}),
     ...(p.sourceSellerId ? { sourceSellerId: p.sourceSellerId } : {}),
+    // The card's «Носки для мужчин» reads the type and the department only (product-name.ts kindLabel, 15.12.2026).
+    ...(facetsOf(p) ? { facets: facetsOf(p) } : {}),
     // The «from» price and the official eBay store read the options' summary only (lib/market/catalog-summary.ts).
     listing: true,
     ...(p.variantSummary ? { variantSummary: { ...(p.variantSummary.lowestPrice !== undefined ? { lowestPrice: p.variantSummary.lowestPrice } : {}), ...(p.variantSummary.priceSpread ? { priceSpread: true } : {}), ...(p.variantSummary.sellers ? { sellers: p.variantSummary.sellers } : {}) } } : {}),

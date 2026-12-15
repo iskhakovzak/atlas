@@ -78,6 +78,52 @@ export function departmentLabel(product: { name: string; brand?: string; facets?
   return key && departmentText[key] ? departmentText[key][locale] : '';
 }
 
+/**
+ * What the item is, in the shopper's language, for a product type the facets know (owner, 15.12.2026: the stores'
+ * titles are English, «adidas men M C CUSHIONED 3 3-PACK QUARTER»; the card says «Носки для мужчин» beside the brand).
+ * Clothing, shoes and accessories only: a phone or a cream has no "for whom" and its title says enough.
+ */
+const typeNouns: Record<string, { ru: string; uz: string; en: string }> = {
+  sneakers: { ru: 'Кроссовки', uz: 'krossovka', en: 'Sneakers' }, cleats: { ru: 'Бутсы', uz: 'butsa', en: 'Cleats' },
+  slides: { ru: 'Шлёпанцы', uz: 'shippak', en: 'Slides' }, boots: { ru: 'Ботинки', uz: 'botinka', en: 'Boots' },
+  shoes: { ru: 'Туфли', uz: 'tufli', en: 'Shoes' }, tshirts: { ru: 'Футболка', uz: 'futbolka', en: 'T-shirt' },
+  tanks: { ru: 'Майка', uz: 'mayka', en: 'Tank top' }, shirts: { ru: 'Рубашка', uz: 'ko‘ylak', en: 'Shirt' },
+  jerseys: { ru: 'Джерси', uz: 'jersi', en: 'Jersey' }, hoodies: { ru: 'Худи', uz: 'xudi', en: 'Hoodie' },
+  sweaters: { ru: 'Свитер', uz: 'sviter', en: 'Sweater' }, jackets: { ru: 'Куртка', uz: 'kurtka', en: 'Jacket' },
+  coats: { ru: 'Верхняя одежда', uz: 'ustki kiyim', en: 'Coat' }, pants: { ru: 'Брюки', uz: 'shim', en: 'Pants' },
+  jeans: { ru: 'Джинсы', uz: 'jinsi shim', en: 'Jeans' }, shorts: { ru: 'Шорты', uz: 'shorti', en: 'Shorts' },
+  leggings: { ru: 'Леггинсы', uz: 'leggins', en: 'Leggings' }, skirts: { ru: 'Юбка', uz: 'yubka', en: 'Skirt' },
+  dresses: { ru: 'Платье', uz: 'libos', en: 'Dress' }, sets: { ru: 'Костюм', uz: 'kostyum', en: 'Set' },
+  underwear: { ru: 'Бельё', uz: 'ichki kiyim', en: 'Underwear' }, bras: { ru: 'Спортивный топ', uz: 'sport topi', en: 'Sports bra' },
+  socks: { ru: 'Носки', uz: 'paypoq', en: 'Socks' }, swimwear: { ru: 'Купальник', uz: 'suzish kiyimi', en: 'Swimwear' },
+  bags: { ru: 'Сумка', uz: 'sumka', en: 'Bag' }, backpacks: { ru: 'Рюкзак', uz: 'ryukzak', en: 'Backpack' },
+  caps: { ru: 'Кепка', uz: 'kepka', en: 'Cap' }, beanies: { ru: 'Шапка', uz: 'shapka', en: 'Beanie' },
+  gloves: { ru: 'Перчатки', uz: 'qo‘lqop', en: 'Gloves' }, scarves: { ru: 'Шарф', uz: 'sharf', en: 'Scarf' },
+  belts: { ru: 'Ремень', uz: 'kamar', en: 'Belt' }, 'shin-guards': { ru: 'Щитки', uz: 'boldir himoyasi', en: 'Shin guards' },
+  balls: { ru: 'Мяч', uz: 'to‘p', en: 'Ball' },
+};
+/** "for whom" after the noun: no agreement to get wrong («Носки для мужчин», «Куртка для женщин»). */
+const forWhom: Record<NameDepartment, { ru: string; uz: string; en: string }> = {
+  men: { ru: 'для мужчин', uz: 'Erkaklar uchun', en: 'for men' },
+  women: { ru: 'для женщин', uz: 'Ayollar uchun', en: 'for women' },
+  kids: { ru: 'для детей', uz: 'Bolalar uchun', en: 'for kids' },
+  baby: { ru: 'для малышей', uz: 'Chaqaloqlar uchun', en: 'for babies' },
+  unisex: { ru: 'унисекс', uz: 'Uniseks', en: 'unisex' },
+};
+/**
+ * The card's label of what the item is and for whom: «Носки для мужчин», «Erkaklar uchun paypoq», «Jacket for women»;
+ * only the noun without a department, only the department («Мужское») without a known type. Latin uz; the caller
+ * converts for oz.
+ */
+export function kindLabel(product: { name: string; brand?: string; facets?: { department?: string; type?: string } }, locale: 'ru' | 'uz' | 'en'): string {
+  const noun = product.facets?.type ? typeNouns[product.facets.type]?.[locale] : undefined;
+  if (!noun) return departmentLabel(product, locale);
+  const key = (product.facets?.department ?? departmentInName(product.name, product.brand)) as NameDepartment | undefined;
+  const who = key ? forWhom[key]?.[locale] : undefined;
+  if (locale === 'uz') return who ? `${who} ${noun}` : noun.charAt(0).toUpperCase() + noun.slice(1);
+  return who ? `${noun} ${who}` : noun;
+}
+
 /* ------------------------------------------------------------------------------------------------------------------
  * Display casing (owner, 3 November 2026: «Названия при импорте — часть капсом, часть маленькими, так же и размеры.
  * Везде нормализуй красиво»). Stores write "adidas ADIDAS CRAZY LITE AOP TANK Top" or "nike air max 90"; the screens
