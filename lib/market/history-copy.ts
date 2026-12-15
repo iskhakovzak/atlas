@@ -190,6 +190,11 @@ const historyCopy: Record<string, Copy> = {
     uz: () => 'Buyurtma to‘lovdan oldin bekor qilindi. Pul yechilmagan.',
     en: () => 'Order cancelled before payment. Nothing was charged.',
   }),
+  'cancel-by-operator': /*@__PURE__*/withCyrillic({
+    ru: v => `Заказ отменён оператором${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
+    uz: v => `Buyurtma operator tomonidan bekor qilindi${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
+    en: v => `An operator cancelled the order${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
+  }),
   'cancel-by-staff': /*@__PURE__*/withCyrillic({
     ru: v => `Заказ отменён оператором по просьбе покупателя${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
     uz: v => `Buyurtma xaridorning iltimosiga ko‘ra operator tomonidan bekor qilindi${v.has('reason') ? `: ${v.text('reason')}` : ''}.`,
@@ -278,6 +283,11 @@ const noticeTitles: Record<string, Record<Locale, string>> = {
 };
 type NoticeCopy = { title: Record<Locale, string> | Copy; message: Copy };
 const noticeCopy: Record<string, NoticeCopy> = {
+  'order-cancelled-by-operator': { title: noticeTitles.cancelled, message: /*@__PURE__*/withCyrillic({
+    ru: v => `«${v.text('product')}» отменён оператором.${v.has('refund') ? ` Сумма ${v.sum('refund')} учтена на внутреннем балансе Atlas.` : v.has('manual') ? ' Возврат оформит администратор.' : ''}`,
+    uz: v => `«${v.text('product')}» operator tomonidan bekor qilindi.${v.has('refund') ? ` ${v.sum('refund')} Atlas ichki balansida qayd etildi.` : v.has('manual') ? ' Qaytarishni administrator rasmiylashtiradi.' : ''}`,
+    en: v => `“${v.text('product')}” was cancelled by an operator.${v.has('refund') ? ` ${v.sum('refund')} was recorded in the Atlas internal balance.` : v.has('manual') ? ' An administrator will arrange the refund.' : ''}`,
+  }) },
   'order-cancelled-by-staff': { title: noticeTitles.cancelled, message: /*@__PURE__*/withCyrillic({
     ru: v => `«${v.text('product')}» отменён по вашей просьбе.${v.has('refund') ? ` Сумма ${v.sum('refund')} учтена на внутреннем балансе Atlas.` : v.has('manual') ? ' Возврат оформит администратор.' : ''}`,
     uz: v => `«${v.text('product')}» iltimosingizga ko‘ra bekor qilindi.${v.has('refund') ? ` ${v.sum('refund')} Atlas ichki balansida qayd etildi.` : v.has('manual') ? ' Qaytarishni administrator rasmiylashtiradi.' : ''}`,

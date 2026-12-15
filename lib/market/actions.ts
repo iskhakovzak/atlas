@@ -228,8 +228,8 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("extra-charge-cancel"), id, chargeId: z.string().min(1).max(40) }),
   z.object({ type: z.literal("extra-charge-pay"), id, chargeId: z.string().min(1).max(40), amount }),
   z.object({ type: z.literal("cancel"), id }),
-  // The operator cancels before the purchase at the customer's request (the customer has no cancel button).
-  z.object({ type: z.literal("operator-cancel"), id, reason: z.string().trim().max(200).optional() }),
+  // Staff can cancel a line or explicitly select the remaining pre-purchase lines in this request.
+  z.object({ type: z.literal("operator-cancel"), id, byStaff: z.literal(true).optional(), batchSize: z.number().int().min(2).optional(), reason: z.string().trim().max(200).optional() }),
   z.object({ type: z.literal("cart-delivery-speed"), speed: deliverySpeedSchema }),
   z.object({ type: z.literal("notifications-read") }),
   // Passport details are typed as text (13.10.2026: no scans); `documentId` only names an older scan, the server assigns one otherwise.
@@ -554,7 +554,7 @@ export function applyAction(
     case "cancel":
       return cancelOrder(s, a.id);
     case "operator-cancel":
-      return cancelOrderByStaff(s, a.id, a.reason);
+      return cancelOrderByStaff(s, a.id, a.reason, Date.now(), a.byStaff, a.batchSize);
     case "cart-delivery-speed":
       return setCartDeliverySpeed(s, a.speed, Date.now(), pricing);
     case "notifications-read":

@@ -142,8 +142,9 @@ export type OperatorQueueResponse={
 export function slimQueueAccount(account:{id:string;name:string;revision:number;updatedAt:number;state:State},orderIds:ReadonlySet<string>):OperatorQueueAccount{
  const listed=account.state.orders.filter(order=>orderIds.has(order.id));
  const keep=new Set(listed.flatMap(order=>parcelOrders(account.state,order).map(item=>item.id)));
- const pendingBatches=new Set(listed.filter(order=>order.manualCheckout&&!order.cancelled&&order.payment?.status==='pending').map(order=>order.batchId).filter(Boolean));
- // Receipt balance and eligibility use the entire checkout, including allocations held on cancelled siblings.
+ const pendingBatches=new Set(listed.filter(order=>order.status===0 ||
+   (order.manualCheckout&&!order.cancelled&&order.payment?.status==='pending')).map(order=>order.batchId).filter(Boolean));
+ // Removal and receipt eligibility use the whole checkout, including cancelled siblings.
  for(const order of account.state.orders)if(order.batchId&&pendingBatches.has(order.batchId))keep.add(order.id);
  for(const order of listed)keep.add(order.id);
  const orders=account.state.orders.filter(order=>keep.has(order.id));

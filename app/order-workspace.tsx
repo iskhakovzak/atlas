@@ -51,6 +51,7 @@ import { toast } from "@/lib/market/toast";
 import { readableVariant } from "@/lib/market/nike-size-chart";
 import { CopyText } from "./copy-text";
 import { useMarket } from "@/lib/market/store";
+import { removableRequest, testOrderGroup } from "@/lib/market/test-orders";
 import { telegramPublicProfile } from "@/lib/auth/telegram-contact";
 import { hasPermission } from "@/lib/market/access";
 import { formatStorePrice } from "@/lib/market/store-price";
@@ -1439,8 +1440,8 @@ const testOrderCopy = /*@__PURE__*/withCyrillic({
     restore: "Восстановить",
     removed: "Заказ удалён из очереди.",
     restored: "Заказ возвращён в очередь.",
-    refresh: "Список тестовых заказов обновлён. Проверьте данные и повторите действие.",
-    error: "Не удалось подтвердить изменение. Проверьте список тестовых заказов перед повтором.",
+    refresh: "Список заказов обновлён. Проверьте данные и повторите действие.",
+    error: "Не удалось подтвердить изменение. Проверьте список заказов перед повтором.",
   },
   uz: {
     remove: "Sinov buyurtmasini o‘chirish",
@@ -1475,12 +1476,12 @@ const testOrderCopy = /*@__PURE__*/withCyrillic({
 const staffOrderCopy = /*@__PURE__*/withCyrillic({
   ru: {
     cancel: "Отменить заказ",
-    cancelTitle: "Отменить заказ по просьбе покупателя?",
-    cancelBody: "Заказ уйдёт из очереди, покупатель получит уведомление. Если он платил, сумма вернётся на внутренний баланс Atlas; оплата, отмеченная вручную, уйдёт на проверку возврата.",
+    cancelTitle: "Отменить заказ?",
+    cancelBody: "Покупатель увидит отмену в кабинете. Оплату, отмеченную вручную, администратор проверит для возврата. Остальные внесённые средства вернутся на внутренний баланс Atlas.",
     reason: "Причина для покупателя (необязательно)",
     reasonPlaceholder: "Например: передумал, нашёл дешевле",
     cancelled: "Заказ отменён, покупатель уведомлён.",
-    remove: "Удалить из очереди",
+    remove: "Удалить заказ",
     removeTitle: "Удалить заказ без оплаты?",
     removeBody: (count: number) => `Заявка (позиций: ${count}) исчезнет из очереди и из кабинета покупателя, уведомления не будет. Вернуть её можно в «Удалённые заказы». Если покупатель платил, используйте «Отменить заказ».`,
     back: "Назад",
@@ -1488,7 +1489,7 @@ const staffOrderCopy = /*@__PURE__*/withCyrillic({
   },
   uz: {
     cancel: "Buyurtmani bekor qilish",
-    cancelTitle: "Buyurtma xaridorning iltimosiga ko‘ra bekor qilinsinmi?",
+    cancelTitle: "Buyurtma bekor qilinsinmi?",
     cancelBody: "Buyurtma navbatdan chiqadi, xaridor xabar oladi. Agar u to‘lagan bo‘lsa, summa Atlas ichki balansiga qaytadi; qo‘lda belgilangan to‘lov qaytarish tekshiruviga o‘tadi.",
     reason: "Xaridor uchun sabab (ixtiyoriy)",
     reasonPlaceholder: "Masalan: fikridan qaytdi, arzonroq topdi",
@@ -1501,7 +1502,7 @@ const staffOrderCopy = /*@__PURE__*/withCyrillic({
   },
   en: {
     cancel: "Cancel order",
-    cancelTitle: "Cancel this order at the customer’s request?",
+    cancelTitle: "Cancel this order?",
     cancelBody: "The order leaves the queue and the customer is notified. Anything they paid goes back to the Atlas internal balance; a payment recorded by hand goes to refund review.",
     reason: "Reason for the customer (optional)",
     reasonPlaceholder: "For example: changed their mind, found it cheaper",
@@ -1513,16 +1514,19 @@ const staffOrderCopy = /*@__PURE__*/withCyrillic({
     recipient: "Recipient",
   },
 });
-/** An unpaid order before purchase, quick check for showing "Remove": the server checks the whole request again. */
-const removableUnpaid = (order: Order) => order.status === 0 && !order.cancelled && !order.parcel && !(order.balanceUsed > 0)
-  && order.payment?.status !== "paid" && order.payment?.method !== "balance";
-
+const deletionCopy = withCyrillic({
+  ru:{purge:"Удалить навсегда",title:"Удалить заявку навсегда?",body:"Восстановить перечисленные позиции будет невозможно. Запись о действии останется в журнале.",done:"Заявка удалена навсегда.",failed:"Не удалось удалить заявку. Проверьте её состояние и учёт платежей.",all:"Отменить все позиции заявки",single:"Будет отменена только выбранная позиция."},
+  uz:{purge:"Butunlay o‘chirish",title:"Ariza butunlay o‘chirilsinmi?",body:"Quyidagi pozitsiyalarni tiklab bo‘lmaydi. Amal jurnalda qoladi.",done:"Ariza butunlay o‘chirildi.",failed:"O‘chirish amalga oshmadi. Ariza va to‘lovlarni tekshiring.",all:"Arizaning barcha pozitsiyalarini bekor qilish",single:"Faqat tanlangan pozitsiya bekor qilinadi."},
+  en:{purge:"Delete permanently",title:"Permanently delete this request?",body:"The items below cannot be restored. The action stays in the audit log.",done:"Request permanently deleted.",failed:"Could not delete this request. Check its status and payments.",all:"Cancel all items in the request",single:"Only this item will be cancelled."},
+});
+type CancellationTarget = { id:string; name:string; batchSize:number };
 type TestOrderArchive = {
   revision: number;
   eligible: Record<string, number>;
-  archived: { id: string; accountId?: string; own?: boolean; archivedAt: number; orders: { id: string; name: string; recipient?: string }[] }[];
+  archived: { id: string; accountId?: string; own?: boolean; canPurge?: boolean; archivedAt: number; orders: { id: string; name: string; recipient?: string }[] }[];
 };
 type TestOrderChange = { kind: "archive"; orderId: string; revision: number; confirm: true; accountId?: string }
+  | { kind: "purge"; id:string; orderId:string; accountId:string; confirm:true }
   | { kind: "restore"; id: string; revision: number; accountId?: string };
 
 function linkedOrderId() {
@@ -1536,15 +1540,17 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const [expanded,setExpanded]=useState<string[]>([]);
   const [archiveSnapshot, setArchiveSnapshot] = useState<{ owner: string; data: TestOrderArchive } | null>(null);
   const [testOrderToRemove, setTestOrderToRemove] = useState<{ id: string; count: number; revision: number; accountId?: string } | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<{ id: string; name: string } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<CancellationTarget | null>(null);
+  const [purgeTarget,setPurgeTarget]=useState<TestOrderArchive["archived"][number]|null>(null);
+  const [cancelAll,setCancelAll]=useState(false);
   const [cancelReason, setCancelReason] = useState("");
   // The dialogs keep their last subject while they fade out, so the closing frame does not switch to the other text.
   const [shownRemoval, setShownRemoval] = useState<{ id: string; count: number; revision: number; accountId?: string } | null>(null);
   const removal = testOrderToRemove ?? shownRemoval;
   const askRemoval = (value: { id: string; count: number; revision: number; accountId?: string }) => { setShownRemoval(value); setTestOrderToRemove(value); };
-  const [shownCancel, setShownCancel] = useState<{ id: string; name: string } | null>(null);
+  const [shownCancel, setShownCancel] = useState<CancellationTarget | null>(null);
   const cancelSubject = cancelTarget ?? shownCancel;
-  const askCancel = (value: { id: string; name: string }) => { setShownCancel(value); setCancelTarget(value); };
+  const askCancel = (value: CancellationTarget) => { setCancelAll(false); setShownCancel(value); setCancelTarget(value); };
   const archive = archiveSnapshot?.owner === archiveOwner ? archiveSnapshot?.data : undefined;
   const archivedOrderIds = useMemo(() => new Set(archive?.archived.flatMap(entry => entry.orders.map(order => order.id))), [archive]);
   const archiveRead = useRef(0);
@@ -1752,6 +1758,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
   const ops=operationsCopy[locale];
   const testCopy = testOrderCopy[locale];
   const staffCopy = staffOrderCopy[locale];
+  const deletion = deletionCopy[locale];
   const ow = {...customerOrderCopy[locale],...customerOrderDisclosureCopy[locale],emptyDescription:customerOrderEmptyCopy[locale]};
   const displayStatuses = localizedParcelStages(locale);
   const wc=pickLocale({ru:{customerOver:"ВАШИ ПОКУПКИ В ПУТИ",customerTitle:"От магазина до вашей двери.",customerIntro:"Статусы, расчёты и история каждого заказа.",operatorOver:"РАБОЧЕЕ МЕСТО ОПЕРАТОРА",operatorTitle:"Всё готово к следующему шагу.",operatorIntro:"Выкупайте, принимайте на склад и согласовывайте исключения.",customerView:"Вид покупателя",operatorView:"Открыть обработку",active:"В работе",attention:"Нужно решение",done:"Завершённые",searchCustomer:"Номер или товар",searchOperator:"Номер, товар или покупатель"},uz:{customerOver:"BUYURTMALARINGIZ YO‘LDA",customerTitle:"Do‘kondan eshigingizgacha.",customerIntro:"Har bir buyurtmaning holati, hisobi va tarixi.",operatorOver:"OPERATOR ISH JOYI",operatorTitle:"Keyingi qadam uchun hammasi tayyor.",operatorIntro:"Xaridni, ombor qabulini va istisnolarni boshqaring.",customerView:"Mijoz ko‘rinishi",operatorView:"Qayta ishlashni ochish",active:"Jarayonda",attention:"Qaror kerak",done:"Yakunlangan",searchCustomer:"Raqam yoki tovar",searchOperator:"Raqam, tovar yoki mijoz"},en:{customerOver:"YOUR PURCHASES IN TRANSIT",customerTitle:"From the store to your door.",customerIntro:"Status, calculation and history for every order.",operatorOver:"OPERATOR WORKSPACE",operatorTitle:"Everything is ready for the next step.",operatorIntro:"Manage purchase, warehouse intake and exceptions.",customerView:"Customer view",operatorView:"Open processing",active:"In progress",attention:"Decision needed",done:"Completed",searchCustomer:"Order number or item",searchOperator:"Order number, item or customer"}}, state.communication.language);
@@ -1871,16 +1878,17 @@ export function OrdersView({ operations }: { operations: boolean }) {
         toast.success(testCopy.removed);
       } else {
         archiveSummary.current?.focus();
-        toast.success(testCopy.restored);
+        toast.success(change.kind==="purge"?deletion.done:testCopy.restored);
       }
       void refresh();
     } catch {
       const refreshed = await refreshTestOrders();
-      toast.error(conflict && refreshed ? testCopy.refresh : testCopy.error);
+      toast.error(change.kind==="purge" ? deletion.failed : conflict && refreshed ? testCopy.refresh : testCopy.error);
     } finally {
       queueRequest.current++;
       setOpsRefreshVersion(version => version + 1);
       setTestOrderToRemove(null);
+      setPurgeTarget(null);
       setBusy(false);
       orderWrite.current = false;
     }
@@ -1918,7 +1926,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
               ? {...slimQueueAccount(data.account!, new Set(item.state.orders.map((order) => order.id))),requests:item.requests,telegramByOrder:item.telegramByOrder} : item,
           ),
         );
-      if (response.ok && (opsStage || opsTask || opsQuery)) setOpsRefreshVersion((version) => version + 1);
+      if (response.ok && (opsStage || opsTask || opsQuery || action.type==="operator-cancel")) setOpsRefreshVersion((version) => version + 1);
       else void refreshCounts();
       if (!response.ok) {
          toast.error(data.error ?? (locale === "ru" ? "Не удалось сохранить действие." : isUzbek(locale) ? uzText(locale, "Amalni saqlab bo‘lmadi.") : "Could not save the action."));
@@ -2197,6 +2205,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
               </div>
               <button type="button" className="btn secondary" disabled={busy}
                 onClick={() => void changeTestOrders({ kind: "restore", id: entry.id, revision: archive.revision, ...(entry.accountId && !entry.own ? { accountId: entry.accountId } : {}) })}>{testCopy.restore}</button>
+              {entry.canPurge && entry.accountId && <button className="text-button ops-purge" type="button" disabled={busy} onClick={()=>setPurgeTarget(entry)}>{deletion.purge}</button>}
             </li>)}
           </ul>
         </> : <p className="micro">{testCopy.empty}</p>}
@@ -2263,6 +2272,11 @@ export function OrdersView({ operations }: { operations: boolean }) {
           return <OrderGroupCard key={group.key} group={group} locale={locale} pricing={pricing} busy={busy} allowanceUsd={firstLive ? allowanceFor(firstLive) : undefined} passports={passportNotes.get(group.key) ?? []} parcel={parcel} onPay={pay} entries={state.entries} />;
         }) : filtered.map((o) => {
           const account = orderAccount.get(o.id);
+          const group=account && o.status===0 ? testOrderGroup(account.state,o) : [];
+          const liveGroup=group.filter(line=>!line.cancelled);
+          const cancelable=canAdvance && o.status===0 && !o.cancelled;
+          const ownTest=archive?.eligible[o.id]??0;
+          const removable=archive && account && (ownTest>0 || removableRequest(account.state,group));
           const telegramName = account?.telegramByOrder?.[o.id];
           const request = o.batchId ? account?.requests?.[o.batchId] : undefined;
           const awaitingAcceptance = Boolean(request && request.operatorConfirmedAt === null && !o.cancelled && o.status < 5);
@@ -2330,6 +2344,16 @@ export function OrdersView({ operations }: { operations: boolean }) {
                       : displayStatuses[parcelStageOf(o)]}
               </span>
             </div>
+            {(cancelable || removable) && <div className="ops-order-drop">
+              {cancelable && <button type="button" className="text-button ops-order-cancel" disabled={busy} onClick={()=>{
+                setCancelReason("");
+                askCancel({id:o.id,name:productTitle(o.product.name,o.product.brand),batchSize:liveGroup.every(line=>line.status===0)?liveGroup.length:1});
+              }}>{staffCopy.cancel}</button>}
+              {removable && <button type="button" className="text-button ops-test-order-remove" disabled={busy} onClick={event=>{
+                archiveTrigger.current=event.currentTarget;
+                askRemoval(ownTest ? {id:o.id,count:ownTest,revision:archive.revision} : {id:o.id,count:group.length,revision:account.revision,accountId:account.id});
+              }}>{ownTest?testCopy.remove:staffCopy.remove}</button>}
+            </div>}
             <Tabs defaultValue="work" className="ops-order-desk" activationMode="manual">
               <TabsList aria-label={desk.sections} className="ops-order-desk-tabs">
                 <TabsTrigger value="work"><ClipboardList size={16} aria-hidden="true"/>{desk.work}</TabsTrigger>
@@ -2718,21 +2742,6 @@ export function OrdersView({ operations }: { operations: boolean }) {
             </div>
               </TabsContent>
             </Tabs>
-            {archive && archive.eligible[o.id] > 0 && <button type="button" className="text-button ops-test-order-remove" disabled={busy} onClick={event => {
-              archiveTrigger.current = event.currentTarget;
-              askRemoval({ id: o.id, count: archive.eligible[o.id], revision: archive.revision });
-            }}>{testCopy.remove}</button>}
-            {(canAdvance && o.status === 0 && !o.cancelled || archive && !(archive.eligible[o.id] > 0) && account && removableUnpaid(o)) && <div className="ops-order-drop">
-              {canAdvance && o.status === 0 && !o.cancelled && <button type="button" className="text-button ops-order-cancel" disabled={busy} onClick={() => {
-                setCancelReason("");
-                askCancel({ id: o.id, name: productTitle(o.product.name, o.product.brand) });
-              }}>{staffCopy.cancel}</button>}
-              {archive && !(archive.eligible[o.id] > 0) && account && removableUnpaid(o) && <button type="button" className="text-button ops-test-order-remove" disabled={busy} onClick={event => {
-                archiveTrigger.current = event.currentTarget;
-                const lines = o.batchId ? account.state.orders.filter(line => line.batchId === o.batchId).length : 1;
-                askRemoval({ id: o.id, count: Math.max(1, lines), revision: account.revision, accountId: account.id });
-              }}>{staffCopy.remove}</button>}
-            </div>}
             </div>}
           </details>
           );
@@ -2744,6 +2753,20 @@ export function OrdersView({ operations }: { operations: boolean }) {
       {operations && canSetTracking && trackingOrder && (
         <OperatorTrackingEditor key={trackingOrder.id} order={trackingOrder} locale={locale} run={runOrderAction} onClose={() => setTrackingOrderId(null)} />
       )}
+      {operations && <AlertDialog open={Boolean(archive && purgeTarget)} onOpenChange={open=>{if(!open&&!busy)setPurgeTarget(null)}}>
+        <AlertDialogContent onCloseAutoFocus={event=>{event.preventDefault();archiveSummary.current?.focus()}}>
+          <AlertDialogTitle>{deletion.title}</AlertDialogTitle>
+          <AlertDialogDescription>{deletion.body}</AlertDialogDescription>
+          <ul className="ops-purge-lines">{purgeTarget?.orders.map(item=><li key={item.id}><b>{item.id}</b> · {item.name}{item.recipient&&` · ${item.recipient}`}</li>)}</ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>{staffCopy.back}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} variant="destructive" onClick={event=>{
+              event.preventDefault();
+              if(purgeTarget?.accountId && purgeTarget.orders.length) void changeTestOrders({kind:"purge",id:purgeTarget.id,accountId:purgeTarget.accountId,orderId:purgeTarget.orders[0].id,confirm:true});
+            }}>{busy?ow.saving:deletion.purge}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>}
       {operations && <AlertDialog open={Boolean(archive && testOrderToRemove)} onOpenChange={open => { if (!open && !busy) setTestOrderToRemove(null); }}>
         <AlertDialogContent onCloseAutoFocus={event => {
           event.preventDefault();
@@ -2753,7 +2776,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
           archiveTrigger.current = null;
         }}>
           <AlertDialogTitle>{removal?.accountId ? staffCopy.removeTitle : testCopy.title}</AlertDialogTitle>
-          <AlertDialogDescription>{removal && (removal.accountId ? staffCopy.removeBody(removal.count) : testCopy.description(removal.count))}</AlertDialogDescription>
+          <AlertDialogDescription>{removal && <b>{removal.id} · </b>}{removal && (removal.accountId ? staffCopy.removeBody(removal.count) : testCopy.description(removal.count))}</AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{ops.back}</AlertDialogCancel>
             <AlertDialogAction disabled={busy} variant="destructive" onClick={event => {
@@ -2766,7 +2789,11 @@ export function OrdersView({ operations }: { operations: boolean }) {
       {operations && <AlertDialog open={Boolean(cancelTarget)} onOpenChange={open => { if (!open && !busy) setCancelTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogTitle>{staffCopy.cancelTitle}</AlertDialogTitle>
-          <AlertDialogDescription>{cancelSubject ? `${cancelSubject.name}. ${staffCopy.cancelBody}` : staffCopy.cancelBody}</AlertDialogDescription>
+          <AlertDialogDescription>{cancelSubject ? `${cancelSubject.id} · ${cancelSubject.name}. ${staffCopy.cancelBody}` : staffCopy.cancelBody}</AlertDialogDescription>
+          {cancelSubject && cancelSubject.batchSize>1 && <div>
+            <label className="ops-cancel-all"><input type="checkbox" checked={cancelAll} disabled={busy} onChange={event=>setCancelAll(event.target.checked)}/>{deletion.all} ({cancelSubject.batchSize})</label>
+            {!cancelAll && <small>{deletion.single}</small>}
+          </div>}
           <div className="field">
             <label htmlFor="ops-cancel-reason">{staffCopy.reason}</label>
             <input id="ops-cancel-reason" maxLength={200} value={cancelReason} placeholder={staffCopy.reasonPlaceholder} onChange={event => setCancelReason(event.target.value)} />
@@ -2779,7 +2806,7 @@ export function OrdersView({ operations }: { operations: boolean }) {
               const reason = cancelReason.trim();
               setBusy(true);
               try {
-                if (await runOrderAction({ type: "operator-cancel", id: cancelTarget.id, ...(reason ? { reason } : {}) })) {
+                if (await runOrderAction({ type: "operator-cancel", id: cancelTarget.id, byStaff:true, ...(cancelAll && cancelTarget.batchSize>1 ? {batchSize:cancelTarget.batchSize}:{}), ...(reason ? { reason } : {}) })) {
                   toast.success(staffCopy.cancelled);
                   setCancelTarget(null);
                 }
