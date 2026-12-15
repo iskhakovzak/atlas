@@ -1,6 +1,7 @@
 import Marketplace from '../../marketplace';
 import { CatalogView } from '../../catalog-view';
 import { StoreAbout, StoreHead } from '../../store-page';
+import { StoreGuide } from '../../store-guide';
 import { JsonLd } from '../../json-ld';
 import { cache } from 'react';
 import type { Metadata } from 'next';
@@ -65,7 +66,7 @@ export default async function Page({ params, searchParams }: Props) {
     {itemPaths.length > 0 && <JsonLd data={collectionPage({ path: storePath(brand.key), requested, name: brand.name, itemPaths })} />}
     <CatalogSeed value={seed}>
       <CatalogView mode="catalog" initial={initial} firstPage={firstPage?.(initial, locale)} lang={lang}
-        store={{ slug: brand.key, count, head: <StoreHead slug={brand.key} count={count} />, foot: <StoreAbout slug={brand.key} /> }} />
+        store={{ slug: brand.key, count, head: <StoreHead slug={brand.key} count={count} />, foot: <><StoreGuide slug={brand.key} name={brand.name} locale={locale} /><StoreAbout slug={brand.key} /></> }} />
     </CatalogSeed>
   </Marketplace>;
 }

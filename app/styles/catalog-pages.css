@@ -602,7 +602,21 @@ html[data-theme="dark"] .pcard-save:focus-visible { outline-color: var(--c-brand
 .store-about-similar > .text-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--link); font-size: var(--fs-14); font-weight: var(--fw-semibold); }
 .store-about-legal { max-width: 90ch; margin: 0; color: var(--text-2); font-size: var(--fs-13); line-height: var(--lh-body); }
 
+/* A popular store's buying guide (app/store-guide.tsx, 15.12.2026): four cards of short points, then the questions. */
+.store-guide { display: grid; gap: var(--space-4); margin: var(--space-10) 0 0; }
+.store-guide h2 { margin: 0; color: var(--text); font-size: var(--fs-24); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-title); }
+.store-guide-lead { max-width: 72ch; margin: 0; color: var(--text-2); font-size: var(--fs-16); line-height: var(--lh-body); }
+.store-guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+.store-guide-card { display: grid; gap: var(--space-3); padding: var(--space-6); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-2); }
+.store-guide-card h3, .store-guide-faq-title { margin: 0; color: var(--text); font-size: var(--fs-18); font-weight: var(--fw-semibold); }
+.store-guide-card ul { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-5); color: var(--text); font-size: var(--fs-14); line-height: var(--lh-body); }
+.store-guide-card li::marker { color: var(--text-2); }
+.store-guide-faq-title { margin-top: var(--space-4); }
+.store-guide .store-guide-faq { margin-top: 0; }
+
 @media (max-width: 760px) {
+  .store-guide-grid { grid-template-columns: minmax(0, 1fr); }
+  .store-guide-card { padding: var(--space-5) var(--space-4); }
   .catalog-stores-row { margin-inline: -16px; padding-inline: 16px; scroll-padding-inline: 16px; }
   .catalog-stores-row :is(button, a) { width: 68px; min-height: 88px; }
   .catalog-stores-logo { width: 52px; height: 52px; }
